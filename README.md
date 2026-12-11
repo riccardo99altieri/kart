@@ -2,9 +2,11 @@
 
 Gioco di kart per smartphone, installabile come app. Versione beta: un circuito di prova, un kart, undici strumenti (cinque anche in versione tripla), grafica a colori pieni senza texture.
 
-**Per giocare:** doppio clic su `Avvia gioco.cmd`. Su PC si usano frecce (o A/D), spazio per lo strumento, Esc per la pausa.
+**Per giocare:** https://riccardo99altieri.github.io/kart/
 
-Per installarlo sul telefono serve un indirizzo HTTPS: basta pubblicare la cartella `dist` (la crea `npm run build`) su un qualsiasi hosting statico. Dopo la prima apertura funziona anche senza rete.
+Dal telefono si installa col pulsante "Installa" nel garage (su iPhone: Condividi, poi Aggiungi alla schermata Home). Dopo la prima apertura funziona anche senza rete. Su PC si usano frecce (o A/D), spazio per lo strumento, Esc per la pausa.
+
+Ogni push su `main` fa girare i test e ripubblica il gioco da solo. Per provarlo in locale: doppio clic su `Avvia gioco.cmd`.
 
 | Comando | A cosa serve |
 | --- | --- |
