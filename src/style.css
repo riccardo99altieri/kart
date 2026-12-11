@@ -1,3 +1,12 @@
+/* Parkir Liar ha solo le lettere senza accento: per à è é ì ò ù º il browser ripiega su Lilita One */
+@font-face {
+  font-family: 'Parkir Liar';
+  src: url('./fonts/ParkirLiar.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
 :root {
   --ink: #241b3d;
   --night: #2a1d52;
@@ -13,7 +22,7 @@
   --sr: max(16px, env(safe-area-inset-right));
   --sb: max(12px, env(safe-area-inset-bottom));
   --st: max(10px, env(safe-area-inset-top));
-  --title: 'Lilita One', 'Arial Rounded MT Bold', sans-serif;
+  --title: 'Parkir Liar', 'Lilita One', 'Arial Rounded MT Bold', sans-serif;
   --text: 'Nunito', system-ui, sans-serif;
 }
 

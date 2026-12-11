@@ -27,3 +27,7 @@ Ogni push su `main` fa girare i test e ripubblica il gioco da solo. Per provarlo
 ## Modelli (Blender)
 
 Il kart sta in `assets/kart-basico.glb`, generato da Gemini in Antigravity con lo script `assets/sorgenti/crea_kart.py`, che gira in Blender senza interfaccia. Le regole che un modello deve seguire sono in `assets/SPECIFICHE-KART.md`: pezzi separati e nomi fissi, perché il gioco lo deforma in base alle statistiche (`buildLook()` in `src/sim/stats.js`, `src/render/kartView.js`). Una skin nuova deve seguire le stesse regole.
+
+## Font
+
+I titoli e i numeri usano Parkir Liar di Khurasan (gratis anche per uso commerciale, vedi `src/fonts/LICENZA.txt`). Non ha le vocali accentate né il simbolo º: per quelle il browser ripiega da solo su Lilita One. Il testo piccolo resta Nunito.
