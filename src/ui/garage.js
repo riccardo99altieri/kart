@@ -1,8 +1,6 @@
 import { STAT_KEYS, STAT_MAX, STAT_POINTS } from '../sim/config.js';
 import { pointsUsed } from '../sim/stats.js';
-import { TRACKS } from '../sim/tracks.js';
 import { store } from './store.js';
-import { trackIcon } from './trackIcon.js';
 
 const $ = (s) => document.querySelector(s);
 
@@ -17,7 +15,6 @@ export class Garage {
   constructor({ onChange, onStart }) {
     this.build = store.current;
     this.onChange = onChange;
-    this.paintTracks();
     this.rows = {};
     const box = $('#stats');
     for (const k of STAT_KEYS) {
@@ -57,23 +54,6 @@ export class Garage {
     this.paintLevel();
     this.paint();
     this.paintBuilds();
-  }
-
-  /** Scelta del circuito: una mappina per ciascuno. */
-  paintTracks() {
-    const box = $('#tracks');
-    box.replaceChildren(...TRACKS.map((t) => {
-      const b = document.createElement('button');
-      b.className = 'track';
-      b.type = 'button';
-      b.setAttribute('role', 'radio');
-      b.innerHTML = `${trackIcon(t)}<b></b>`;
-      b.lastChild.textContent = t.name;
-      b.title = t.blurb ?? t.name;
-      b.addEventListener('click', () => { store.track = t.id; this.paintTracks(); });
-      b.setAttribute('aria-checked', t.id === store.track);
-      return b;
-    }));
   }
 
   set(key, value) {
