@@ -18,12 +18,40 @@
   <canvas id="view"></canvas>
   <div id="loading"><p>Scaldo i motori…</p></div>
 
+  <!-- HOME -->
+  <section id="home" class="screen">
+    <div class="turntable"></div>
+    <div class="logo" aria-label="Kart"><h1>Kart</h1><span>Derapa. Raccogli. Vinci.</span></div>
+    <nav id="menu" aria-label="Modalità di gioco">
+      <button class="mode go" data-mode="quick">
+        <span class="mode-icon" data-icon="flag"></span>
+        <span class="mode-text"><strong>Partita veloce</strong><small>Sfida 7 piloti controllati dalla CPU</small></span>
+      </button>
+      <button class="mode soon" data-mode="gp" aria-disabled="true">
+        <span class="mode-icon" data-icon="cup"></span>
+        <span class="mode-text"><strong>Gran premio</strong><small>Una coppa, più circuiti</small></span>
+        <em>Presto</em>
+      </button>
+      <button class="mode soon" data-mode="online" aria-disabled="true">
+        <span class="mode-icon" data-icon="people"></span>
+        <span class="mode-text"><strong>Multiplayer</strong><small>Corri contro altri giocatori</small></span>
+        <em>Presto</em>
+      </button>
+      <button class="mode soon" data-mode="time" aria-disabled="true">
+        <span class="mode-icon" data-icon="clock"></span>
+        <span class="mode-text"><strong>Prova a tempo</strong><small>Da solo contro il cronometro</small></span>
+        <em>Presto</em>
+      </button>
+    </nav>
+    <button id="install" class="ghost" hidden>Installa</button>
+  </section>
+
   <!-- GARAGE -->
   <section id="garage" class="screen">
-    <div id="turntable"></div>
+    <div class="turntable"></div>
     <header>
+      <button id="back" class="ghost" aria-label="Torna al menu">‹ Menu</button>
       <h1>Garage</h1>
-      <button id="install" class="ghost" hidden>Installa</button>
     </header>
     <div id="builds" aria-label="Build salvate"></div>
     <div class="panel">
@@ -63,12 +91,14 @@
       <button id="resume" class="main">Riprendi</button>
       <button data-go="restart" class="plain">Ricomincia</button>
       <button data-go="garage" class="plain">Torna al garage</button>
+      <button data-go="home" class="plain">Menu principale</button>
     </div>
 
     <div id="results" class="sheet">
       <h2 id="results-title"></h2>
       <ol id="ranking"></ol>
       <div class="sheet-row">
+        <button data-go="home" class="plain">Menu</button>
         <button data-go="garage" class="plain">Garage</button>
         <button data-go="restart" class="main">Rivincita</button>
       </div>

@@ -36,6 +36,11 @@ export const ICONS = {
 };
 
 export const UI = {
+  flag: svg(`<path d="M16 58V8" ${line('currentColor', 6)}/><path d="M16 10h34l-7 12 7 12H16z" fill="currentColor" ${line('currentColor', 4)}/>`),
+  cup: svg(`<path d="M18 8h28v18a14 14 0 0 1-28 0z" fill="currentColor" ${line('currentColor', 4)}/><path d="M18 14H8c0 10 4 15 11 16M46 14h10c0 10-4 15-11 16" fill="none" ${line('currentColor', 4.5)}/><path d="M32 40v10M21 56h22" ${line('currentColor', 6)}/>`),
+  people: svg(`<circle cx="22" cy="22" r="9" fill="currentColor"/><circle cx="43" cy="25" r="7" fill="currentColor" opacity=".7"/><path d="M6 52c0-11 7-18 16-18s16 7 16 18z" fill="currentColor"/><path d="M42 36c9 0 16 6 16 16H44c0-6-1-12-6-14z" fill="currentColor" opacity=".7"/>`),
+  clock: svg(`<path d="M24 5h16M32 5v8" ${line('currentColor', 5)}/><circle cx="32" cy="36" r="22" fill="none" ${line('currentColor', 6)}/><path d="M32 36V22M32 36l9 6" ${line('currentColor', 5)}/>`),
+
   left: svg(`<path d="M42 12L16 32l26 20z" fill="currentColor" stroke="currentColor" stroke-width="6" stroke-linejoin="round"/>`),
   right: svg(`<path d="M22 12l26 20-26 20z" fill="currentColor" stroke="currentColor" stroke-width="6" stroke-linejoin="round"/>`),
   pause: svg(`<path d="M22 14v36M42 14v36" stroke="currentColor" stroke-width="10" stroke-linecap="round"/>`),

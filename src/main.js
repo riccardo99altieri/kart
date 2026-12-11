@@ -10,7 +10,7 @@ import { TEST_TRACK } from './sim/tracks.js';
 import { makeRng } from './sim/util.js';
 import { loadKartModel } from './render/kartModel.js';
 import { GarageView, RaceView, Stage } from './render/stage.js';
-import { Garage } from './ui/garage.js';
+import { Garage, toast } from './ui/garage.js';
 import { formatTime, Hud } from './ui/hud.js';
 import { UI } from './ui/icons.js';
 import { Input } from './ui/input.js';
@@ -29,9 +29,10 @@ const LEVEL = { easy: [0.3, 0.9], normal: [0.65, 0.955], hard: [0.95, 1] };
 const stage = new Stage($('#view'));
 const track = buildTrack(TEST_TRACK);
 const input = new Input($('#pad'), { onItem: fire, onPause: () => pause(!game?.paused) });
-let game = null; // gara in corso, null = garage
+let game = null; // gara in corso, null = home o garage
 let showroom = null;
 
+for (const el of document.querySelectorAll('[data-icon]')) el.innerHTML = UI[el.dataset.icon];
 for (const [id, icon] of [['#arrow-l', UI.left], ['#arrow-r', UI.right], ['#pause', UI.pause], ['#turn-icon', UI.rotate]]) $(id).innerHTML = icon;
 
 const garage = new Garage({ onChange: (b) => showroom?.setBuild(b), onStart: startRace });
@@ -40,10 +41,24 @@ function show(name) {
   document.body.dataset.screen = name;
 }
 
-function openGarage() {
+/** Il kart sulla pedana è lo stesso per home e garage: si cambia solo schermata. */
+function openScreen(name) {
   endRace();
-  showroom = new GarageView(stage, garage.build, MY_COLOR);
-  show('garage');
+  showroom ??= new GarageView(stage, garage.build, MY_COLOR);
+  show(name);
+}
+const openHome = () => openScreen('home');
+const openGarage = () => openScreen('garage');
+
+// solo "Partita veloce" è pronta: le altre modalità avvisano che arriveranno
+const MODES = {
+  quick: openGarage,
+  gp: () => soon('Gran premio'),
+  online: () => soon('Multiplayer'),
+  time: () => soon('Prova a tempo'),
+};
+function soon(name) {
+  toast(`${name}: disponibile a breve`);
 }
 
 /** Build casuale da 20 punti per un avversario. */
@@ -185,16 +200,28 @@ $('#pause').addEventListener('click', () => pause(true));
 $('#resume').addEventListener('click', () => pause(false));
 for (const b of document.querySelectorAll('[data-go=restart]')) b.addEventListener('click', startRace);
 for (const b of document.querySelectorAll('[data-go=garage]')) b.addEventListener('click', openGarage);
+for (const b of document.querySelectorAll('[data-go=home]')) b.addEventListener('click', openHome);
+$('#back').addEventListener('click', openHome);
+for (const b of document.querySelectorAll('.mode')) {
+  b.addEventListener('click', () => {
+    if (b.classList.contains('soon')) {
+      b.classList.remove('shake');
+      void b.offsetWidth;
+      b.classList.add('shake');
+    }
+    MODES[b.dataset.mode]();
+  });
+}
 document.addEventListener('visibilitychange', () => { if (document.hidden) pause(true); });
 document.addEventListener('contextmenu', (e) => e.preventDefault());
 document.addEventListener('gesturestart', (e) => e.preventDefault());
 
-// nel garage il kart si gira trascinando
-$('#turntable').addEventListener('pointermove', (e) => { if (showroom && e.buttons) showroom.drag = e.movementX * 0.004; });
+// in home e nel garage il kart si gira trascinando
+for (const t of document.querySelectorAll('.turntable')) t.addEventListener('pointermove', (e) => { if (showroom && e.buttons) showroom.drag = e.movementX * 0.004; });
 
 setupInstall();
 loadKartModel().then(() => {
-  openGarage();
+  openHome();
   requestAnimationFrame(frame);
 }, (err) => {
   console.error(err);

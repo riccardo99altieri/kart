@@ -42,6 +42,11 @@ try {
   await wait(2500);
   console.log('service worker attivo:', await js('navigator.serviceWorker.ready.then(r => !!r.active)'));
   console.log('problemi di installazione:', JSON.stringify((await cdp('Page.getInstallabilityErrors')).installabilityErrors));
+  await shot('home.png');
+  console.log('parte dalla home:', await js('document.body.dataset.screen === "home"'));
+  await js('document.querySelector(".mode.soon").click()'); await wait(300);
+  console.log('modalità non pronta:', await js('document.querySelector("#toast").textContent'), '| resto in home:', await js('document.body.dataset.screen === "home"'));
+  await js('document.querySelector(".mode.go").click()'); await wait(300);
   await shot('garage.png');
 
   // gara vera, con tocchi veri
@@ -81,7 +86,7 @@ try {
   errors.length = 0;
   await cdp('Page.navigate', { url });
   await wait(2000);
-  console.log('senza rete si apre:', await js('document.body.dataset.screen === "garage"'));
+  console.log('senza rete si apre:', await js('document.body.dataset.screen === "home"'));
   await shot('offline.png');
   console.log('errori:', errors.length ? errors : 'nessuno');
 } finally {
