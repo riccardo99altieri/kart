@@ -1,4 +1,4 @@
-import { DRIFT, GRAVITY, HIT, ITEM, SPEED, STEER } from './config.js';
+import { BUMP, DRIFT, GRAVITY, HIT, ITEM, SPEED, STEER } from './config.js';
 import { buildParams } from './stats.js';
 import { segDist } from './track.js';
 import { clamp, wrapAngle } from './util.js';
@@ -308,13 +308,13 @@ export function collideKarts(a, b, emit) {
     (Math.cos(a.mh) * a.v + a.ez - Math.cos(b.mh) * b.v - b.ez) * nz;
   if (rel <= 0) return;
   const power = 5 + rel * 1.1;
-  a.ex -= nx * power * shareA * 1.3;
-  a.ez -= nz * power * shareA * 1.3;
-  b.ex += nx * power * (1 - shareA) * 1.3;
-  b.ez += nz * power * (1 - shareA) * 1.3;
-  // chi è più leggero ci rimette anche un po' di velocità
-  a.v *= 1 - 0.16 * shareA;
-  b.v *= 1 - 0.16 * (1 - shareA);
+  a.ex -= nx * power * shareA * BUMP.push;
+  a.ez -= nz * power * shareA * BUMP.push;
+  b.ex += nx * power * (1 - shareA) * BUMP.push;
+  b.ez += nz * power * (1 - shareA) * BUMP.push;
+  // chi è più leggero ci rimette anche velocità
+  a.v *= 1 - BUMP.speedLoss * shareA;
+  b.v *= 1 - BUMP.speedLoss * (1 - shareA);
   emit({ type: 'bump', a: a.id, b: b.id, power, x: a.x + nx * a.p.radius, z: a.z + nz * a.p.radius });
 }
 

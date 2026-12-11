@@ -130,11 +130,11 @@ test('candela viola: fiamme viola quasi subito, per 20 secondi', () => {
   assert.equal(ITEM.plug.t, 20);
 });
 
-test('fuoristrada: si rallenta, il peso aiuta, gli strumenti giusti annullano', () => {
+test('fuoristrada: si rallenta, il peso rallenta di più, gli strumenti giusti annullano', () => {
   const speed = (build, setup = () => {}) => { const k = moving(build); setup(k); drive(k, 1, 0, mud); return k.v / k.p.vmax; };
   const light = speed({ weight: 0, speed: 7, accel: 7, drift: 6 });
   const heavy = speed({ weight: 10, speed: 4, accel: 3, drift: 3 });
-  assert.ok(light < 0.6 && heavy > light + 0.2);
+  assert.ok(light < 0.75 && heavy < light - 0.05);
   assert.ok(speed(EVEN, (k) => (k.tyres = ITEM.tyres.t)) > 0.99, 'gomme tassellate');
   assert.ok(speed(EVEN, (k) => (k.energy = 7)) > 0.99, 'energy drink');
   assert.ok(speed(EVEN, (k) => Object.assign(k, { boostT: 1.25, boostMul: 1.4, boostSafe: true })) > 0.99, 'nitro');
@@ -233,7 +233,7 @@ test('molle: due salti, e ogni atterraggio colpisce chi è vicino', () => {
   const [a, b] = race.order;
   give(race, a, 'spring');
   let top = 0;
-  const ev = run(race, 2.3, () => { top = Math.max(top, a.y); if (a.hops === 1 && a.vy > 0 && b.stats.hits === 0) Object.assign(b, { x: a.x + 3, z: a.z }); });
+  const ev = run(race, 2.3, () => { top = Math.max(top, a.y); if (a.hops === 1 && b.stats.hits === 0) Object.assign(b, { x: a.x + 3, z: a.z }); });
   assert.equal(ev.filter((e) => e.type === 'jump' && e.kart === a.id).length, 2);
   assert.equal(ev.filter((e) => e.type === 'shockwave').length, 2);
   assert.ok(top > 3);
@@ -272,7 +272,7 @@ test('build: 20 punti, da 0 a 10, anche se il salvataggio è rovinato', () => {
 test('le statistiche cambiano fisica e aspetto nel verso giusto', () => {
   const lo = { weight: 0, speed: 0, accel: 0, drift: 0 }, hi = { weight: 10, speed: 10, accel: 10, drift: 10 };
   const a = buildParams(lo), b = buildParams(hi);
-  assert.ok(b.mass > a.mass && b.offroadKeep > a.offroadKeep && b.vmax > a.vmax && b.tau < a.tau && b.chargeTime < a.chargeTime && b.boostPower > a.boostPower);
+  assert.ok(b.mass > a.mass && b.offroadKeep < a.offroadKeep && b.vmax > a.vmax && b.tau < a.tau && b.chargeTime < a.chargeTime && b.boostPower > a.boostPower);
   const only = (k) => buildLook({ ...lo, [k]: 10 });
   const base = buildLook(lo);
   assert.ok(only('weight').size > base.size);

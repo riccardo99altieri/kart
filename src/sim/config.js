@@ -13,7 +13,7 @@ export const STAT_CURVE = 0.25; // rendimenti decrescenti: 0 = lineare
 // Tarati con `npm run balance`: rilancialo dopo ogni modifica.
 export const STAT_EFFECT = {
   mass: [0.7, 1.8], // peso: chi viene sbalzato negli scontri
-  offroadKeep: [0.54, 0.81], // peso: quanta velocità resta nel fuoristrada
+  offroadKeep: [0.70, 0.60], // peso: quanta velocità resta nel fuoristrada (più pesi, più rallenti)
   vmax: [31.8, 33.2], // velocità massima
   tau: [2.0, 0.9], // accelerazione: più basso = riparte prima
   chargeTime: [1.18, 0.84], // derapata: moltiplicatore del tempo di carica
@@ -56,6 +56,9 @@ export const SPEED = {
 };
 
 export const HIT = { spin: 1.15, immune: 1.6 };
+
+// Urti tra kart: chi è più leggero viene sbalzato di più e perde più velocità.
+export const BUMP = { push: 1.6, speedLoss: 0.5 };
 
 export const ITEM = {
   roulette: 1.1,

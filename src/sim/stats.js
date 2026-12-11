@@ -30,7 +30,7 @@ export function buildParams(b) {
     tau: at('tau', 'accel'),
     chargeTime: at('chargeTime', 'drift'),
     boostPower: at('boostPower', 'drift'),
-    radius: 1.1 * buildLook(b).size,
+    radius: 1.1 * (1 + (buildLook(b).size - 1) * 0.5), // l'ingombro negli urti cresce meno della sagoma
   };
 }
 
