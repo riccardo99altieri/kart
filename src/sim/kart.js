@@ -12,9 +12,10 @@ export function createKart(id, build, extra = {}) {
     mh: 0, // dove sta andando davvero
     v: 0,
     ex: 0, ez: 0, // spinta da urti, si smorza da sola
-    steer: 0, // inclinazione delle ruote: resta dove la lasci
+    steer: 0, // inclinazione delle ruote: in derapata resta dove la lasci, altrimenti torna dritta
     dir: 0, // comando premuto: -1, 0, 1
     drifting: false, charge: 0, level: 0,
+    slide: 0, // quanto il kart scivola (0-1): sale piano, nessuno scatto
     boostT: 0, boostMul: 1, boostSafe: false, // boostSafe: ignora il fuoristrada
     spin: 0, immune: 0, shrink: 0, shrinkMax: 1,
     energy: 0, plane: 0, plug: 0, tyres: 0, hops: 0,
@@ -63,14 +64,32 @@ function stopDrift(k) {
 function updateSteer(k, dt) {
   const d = k.dir;
   if (d === 0) {
-    const zone = k.drifting ? STEER.driftZone : STEER.straightZone;
-    if (Math.abs(k.steer) <= zone) k.steer = 0;
+    if (k.drifting) {
+      // in derapata le ruote restano dove le lasci (a meno di essere già quasi dritte)
+      if (Math.abs(k.steer) <= STEER.driftZone) k.steer = 0;
+    } else {
+      // niente derapata: le ruote tornano dritte da sole
+      const back = STEER.rateReturn * dt;
+      k.steer = Math.abs(k.steer) <= back ? 0 : k.steer - Math.sign(k.steer) * back;
+    }
     return;
   }
   const back = k.steer * d < 0;
   let rate = back ? STEER.rateBack : STEER.rate;
   if (Math.abs(k.steer) < STEER.driftZone && (back || k.drifting)) rate *= STEER.zoneRate;
   k.steer = clamp(k.steer + d * rate * dt, -1, 1);
+}
+
+/** 0 = grip normale, 1 = derapata piena. Sale piano con l'inclinazione, senza scatti. */
+function updateSlide(k, dt) {
+  let target = 0;
+  if (k.drifting) target = 1;
+  else if (!k.air && k.spin <= 0) {
+    const t = clamp((Math.abs(k.steer) - STEER.slideFrom) / (STEER.driftOn - STEER.slideFrom), 0, 1);
+    target = t * t * (3 - 2 * t);
+  }
+  k.slide += (target - k.slide) * (1 - Math.exp(-DRIFT.slideRate * dt));
+  if (k.slide < 0.001) k.slide = 0;
 }
 
 function updateDrift(k, dt, emit) {
@@ -128,11 +147,12 @@ export function stepKart(k, track, dt, emit) {
     updateSteer(k, dt);
     updateDrift(k, dt, emit);
   }
+  updateSlide(k, dt);
 
   // --- direzione ---
   const low = clamp(k.v / 9, 0, 1);
   if (!spinning) k.h = wrapAngle(k.h - turnRate(k.steer) * low * (k.air ? 0.75 : 1) * dt);
-  const grip = k.drifting ? DRIFT.gripDrift : DRIFT.grip;
+  const grip = DRIFT.grip + (DRIFT.gripDrift - DRIFT.grip) * k.slide;
   k.mh = wrapAngle(k.mh + wrapAngle(k.h - k.mh) * (1 - Math.exp(-grip * dt)));
 
   // --- velocità ---
@@ -140,7 +160,7 @@ export function stepKart(k, track, dt, emit) {
   const boosting = k.boostT > 0;
   const safe = k.energy > 0 || k.tyres > 0 || (boosting && k.boostSafe);
   let target = k.p.vmax;
-  if (k.drifting) target *= DRIFT.speedMul;
+  target *= 1 + (DRIFT.speedMul - 1) * k.slide;
   if (boosting) target *= k.boostMul;
   if (k.energy > 0) target *= ITEM.energy.mul;
   if (k.shrink > 0) target *= ITEM.lightning.mul;
@@ -303,7 +323,7 @@ const massOf = (k) => k.p.mass * (k.shrink > 0 ? 0.5 : 1) * (isDangerous(k) ? 6 
 
 export function respawn(k, track, emit) {
   const p = track.at(k.s, 0);
-  Object.assign(k, { x: p.x, z: p.z, y: 2.5, vy: 0, air: true, h: p.a, mh: p.a, v: 6, ex: 0, ez: 0, steer: 0, spin: 0, stuck: 0, wrong: 0, hops: 0, immune: 1.5 });
+  Object.assign(k, { x: p.x, z: p.z, y: 2.5, vy: 0, air: true, h: p.a, mh: p.a, v: 6, ex: 0, ez: 0, steer: 0, slide: 0, spin: 0, stuck: 0, wrong: 0, hops: 0, immune: 1.5 });
   stopDrift(k);
   emit({ type: 'respawn', kart: k.id });
 }

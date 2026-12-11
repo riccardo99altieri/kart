@@ -45,15 +45,37 @@ function run(race, secs, each) {
   return ev;
 }
 
-test('le ruote restano dove le lascio', () => {
+test('un tocco breve: le ruote tornano dritte da sole', () => {
   const k = moving();
   drive(k, 0.15, -1);
-  const s = k.steer;
-  assert.ok(s < -STEER.straightZone && s > -STEER.driftOn);
-  drive(k, 1.5);
-  assert.equal(k.steer, s);
+  assert.ok(k.steer < -STEER.straightZone && k.steer > -STEER.driftOn);
   assert.ok(!k.drifting);
-  assert.ok(Math.abs(k.h) > 0.3, 'continua a curvare da solo');
+  drive(k, 0.5);
+  assert.equal(k.steer, 0);
+  assert.ok(!k.drifting);
+});
+
+test('in derapata le ruote restano dove le lascio', () => {
+  const k = moving();
+  drive(k, 1, 1);
+  assert.ok(k.drifting);
+  const s = k.steer;
+  drive(k, 0.5);
+  assert.equal(k.steer, s);
+  assert.ok(k.drifting);
+});
+
+test('l\'ingresso in derapata è graduale: scivolamento continuo, nessuno scatto', () => {
+  const k = moving();
+  let prev = 0, maxStep = 0, drifted = false;
+  for (let t = 0; t < 1.5; t += TICK) {
+    drive(k, TICK, 1);
+    maxStep = Math.max(maxStep, Math.abs(k.slide - prev));
+    prev = k.slide;
+    if (k.drifting && !drifted) { drifted = true; assert.ok(k.slide > 0.4 && k.slide < 0.97, `slide all'ingresso ${k.slide.toFixed(2)}`); }
+  }
+  assert.ok(drifted && k.slide > 0.97);
+  assert.ok(maxStep < 0.1, `salto massimo ${maxStep.toFixed(3)}`);
 });
 
 test('oltre una certa inclinazione parte la derapata, con tre livelli', () => {

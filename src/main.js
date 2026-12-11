@@ -1,7 +1,7 @@
 import '@fontsource/lilita-one/latin-400.css';
 import '@fontsource/nunito/latin-800.css';
 import './style.css';
-import { RACERS, STAT_POINTS, TICK } from './sim/config.js';
+import { RACERS, STAT_POINTS, STEER, TICK } from './sim/config.js';
 import { createAi } from './sim/ai.js';
 import { createKart } from './sim/kart.js';
 import { createRace, stepRace, useItem } from './sim/race.js';
@@ -165,7 +165,7 @@ function tick(raw) {
 /** Durante il conto alla rovescia le ruote si possono già girare. */
 function aimBeforeStart(me) {
   if (me.dir) me.steer = Math.max(-0.5, Math.min(0.5, me.steer + me.dir * 1.5 * TICK));
-  else if (Math.abs(me.steer) < 0.12) me.steer = 0;
+  else me.steer = Math.abs(me.steer) <= STEER.rateReturn * TICK ? 0 : me.steer - Math.sign(me.steer) * STEER.rateReturn * TICK;
 }
 
 async function goFullscreen() {

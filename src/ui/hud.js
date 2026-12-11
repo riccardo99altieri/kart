@@ -42,7 +42,7 @@ export class Hud {
     this.el.steer.style.setProperty('--drift', STEER.driftOn);
     this.el.steer.style.setProperty('--zone', STEER.driftZone);
     this.prepareMap();
-    if (tutorial) this.hint('Tieni premuto a sinistra o a destra: le ruote restano dove le lasci', 60);
+    if (tutorial) this.hint('Tocca a sinistra o a destra per sterzare: tieni premuto per derapare', 60);
   }
 
   prepareMap() {
