@@ -3,7 +3,7 @@ import { wrapAngle } from '../sim/util.js';
 import { Effects, LASER_COLOR } from './effects.js';
 import { part, merge, toon } from './geo.js';
 import { FLAME, KartView } from './kartView.js';
-import { buildTrackView, SKY } from './trackView.js';
+import { buildTrackView, themeOf } from './trackView.js';
 
 /** Renderer condiviso: regola da solo la risoluzione se il telefono fatica. */
 export class Stage {
@@ -94,13 +94,16 @@ export class GarageView {
   }
 }
 
+/** Posizione del kart nel mondo: la sua altezza è relativa alla strada, che può essere in quota. */
+const HIGH = (k) => ({ x: k.x, y: k.y + k.gy, z: k.z });
+
 export class RaceView {
   constructor(stage, race, player) {
     this.stage = stage;
     this.race = race;
     this.player = player;
     this.scene = new THREE.Scene();
-    this.scene.fog = new THREE.Fog(SKY.low, 130, 420);
+    this.scene.fog = new THREE.Fog(themeOf(race.track).sky.low, 130, 420);
     lights(this.scene);
     this.track = buildTrackView(race.track);
     this.sky = this.track.getObjectByName('sky');
@@ -123,7 +126,7 @@ export class RaceView {
 
   /** Da chiamare prima di ogni passo: serve a interpolare tra due passi di fisica. */
   savePrev() {
-    for (const k of this.race.karts) this.store(`k${k.id}`, k.x, k.y, k.z, k.h);
+    for (const k of this.race.karts) this.store(`k${k.id}`, k.x, k.y + k.gy, k.z, k.h);
     for (const l of this.race.lasers) this.store(`l${l.id}`, l.x, l.y, l.z, l.a);
   }
 
@@ -148,54 +151,63 @@ export class RaceView {
     switch (e.type) {
       case 'hit':
         fx.explode(e.x, e.y, e.z, LASER_COLOR[e.kind] ?? '#ffc31f');
-        fx.puff(e.x, 0.5, e.z, 6, '#e9e2ff', 5);
+        fx.puff(e.x, (k?.gy ?? 0) + 0.5, e.z, 6, '#e9e2ff', 5);
         if (mine) this.shake = 1;
         break;
       case 'miniturbo':
-        fx.explode(k.x, 0.2, k.z, FLAME[e.level], 14, 6, k);
+        fx.explode(k.x, k.gy + 0.2, k.z, FLAME[e.level], 14, 6, k);
         break;
       case 'level':
         for (const i of [0, 1]) {
           const p = this.karts[e.kart].rearWheel(i, new THREE.Vector3());
-          fx.explode(p.x, 0, p.z, FLAME[e.level], 6, 4, k);
+          fx.explode(p.x, p.y, p.z, FLAME[e.level], 6, 4, k);
         }
         break;
       case 'burst':
         fx.explode(e.x, e.y, e.z, LASER_COLOR[e.color], 12, 6);
         break;
       case 'blast':
-        fx.explode(e.x, 0.5, e.z, LASER_COLOR.blue, 40, 14);
-        fx.ring(e.x, e.z, 8, '#8fd0ff');
+        fx.explode(e.x, (e.y ?? 0) + 0.5, e.z, LASER_COLOR.blue, 40, 14);
+        fx.ring(e.x, e.z, 8, '#8fd0ff', (e.y ?? 0) + 0.15);
         break;
       case 'ricochet':
         fx.explode(e.x, 0.6, e.z, LASER_COLOR.green, 6, 5);
         break;
       case 'shockwave':
-        fx.ring(e.x, e.z, 6.5, '#ffe27a');
-        fx.puff(e.x, 0.2, e.z, 12, '#fff3d6', 14);
+        fx.ring(e.x, e.z, 6.5, '#ffe27a', k.gy + 0.15);
+        fx.puff(e.x, k.gy + 0.2, e.z, 12, '#fff3d6', 14);
         if (mine) this.shake = Math.max(this.shake, 0.5);
         break;
       case 'jump':
-        fx.puff(k.x, 0.2, k.z, 6, '#ffffff', 4);
+        fx.puff(k.x, k.gy + 0.2, k.z, 6, '#ffffff', 4);
         break;
       case 'box':
-        fx.explode(e.x, 0.9, e.z, '#ffb400', 14, 7, k);
+        fx.explode(e.x, (e.y ?? 0) + 0.9, e.z, '#ffb400', 14, 7, k);
         break;
       case 'wall':
-        fx.explode(e.x, 0.3, e.z, '#ffd9a0', 6, 5, k);
+        fx.explode(e.x, k.gy + 0.3, e.z, '#ffd9a0', 6, 5, k);
         if (mine) this.shake = Math.max(this.shake, Math.min(0.6, e.power / 30));
         break;
       case 'bump':
-        fx.explode(e.x, 0.4, e.z, '#fff3d6', 6, 5, race.karts[e.a]);
+        fx.explode(e.x, race.karts[e.a].gy + 0.4, e.z, '#fff3d6', 6, 5, race.karts[e.a]);
         if (e.a === player.id || e.b === player.id) this.shake = Math.max(this.shake, 0.3);
         break;
       case 'struck':
-        fx.explode(k.x, 1.2, k.z, '#ffe94a', 16, 7, k);
+        fx.explode(k.x, k.gy + 1.2, k.z, '#ffe94a', 16, 7, k);
         if (mine) this.shake = 0.8;
         break;
+      case 'splash': {
+        // tonfo in acqua: schizzo e cerchio sul pelo dell'acqua
+        const y = e.y + 0.7;
+        fx.ring(e.x, e.z, 7, '#dff4ff', y + 0.1);
+        fx.explode(e.x, y, e.z, '#bdf0ff', 26, 7);
+        fx.puff(e.x, y, e.z, 14, '#ffffff', 6);
+        if (mine) this.shake = Math.max(this.shake, 0.45);
+        break;
+      }
       case 'respawn':
       case 'planeEnd':
-        fx.puff(k.x, k.y, k.z, 10, '#ffffff', 5);
+        fx.puff(k.x, k.y + k.gy, k.z, 10, '#ffffff', 5);
         break;
     }
   }
@@ -203,7 +215,7 @@ export class RaceView {
   trails(k, view, dt) {
     const { fx } = this;
     if (k.plane > 0) {
-      fx.puff(k.x - Math.sin(k.h) * 1.8, k.y + 0.4, k.z - Math.cos(k.h) * 1.8, 1, '#ffffff', 1);
+      fx.puff(k.x - Math.sin(k.h) * 1.8, k.y + k.gy + 0.4, k.z - Math.cos(k.h) * 1.8, 1, '#ffffff', 1);
       return;
     }
     const ground = !k.air && k.v > 4;
@@ -211,10 +223,11 @@ export class RaceView {
       const key = k.id * 2 + i;
       if (ground && (k.drifting || k.spin > 0)) {
         const p = view.rearWheel(i, new THREE.Vector3());
-        if (!k.offroad) fx.skid(key, p.x, p.z);
-        if (Math.random() < dt * 20) fx.puff(p.x, 0.12, p.z, 1, k.offroad ? '#d9a066' : '#ffffff', 1.4);
+        if (!k.offroad) fx.skid(key, p.x, p.y, p.z);
+        if (Math.random() < dt * 20) fx.puff(p.x, p.y + 0.12, p.z, 1, k.offroad ? '#d9a066' : '#ffffff', 1.4);
         if (k.level > 0 && Math.random() < dt * (20 + k.level * 16)) {
-          fx.sparks.add(p.x, 0.15, p.z, {
+          fx.sparks.add(p.x, p.y + 0.15, p.z, {
+            floor: k.gy + 0.05,
             vx: (Math.random() - 0.5) * 5 + Math.sin(k.mh) * k.v * 0.6, vz: (Math.random() - 0.5) * 5 + Math.cos(k.mh) * k.v * 0.6,
             vy: 2 + Math.random() * 4, g: 16, size: 0.07 + k.level * 0.035, life: 0.35, color: FLAME[k.level],
           });
@@ -223,12 +236,12 @@ export class RaceView {
         fx.endSkid(key);
         if (ground && k.offroad && Math.random() < dt * 18) {
           const p = view.rearWheel(i, new THREE.Vector3());
-          fx.puff(p.x, 0.15, p.z, 1, k.cut >= 0 ? '#d9a066' : '#a5e07a', 1.6);
+          fx.puff(p.x, p.y + 0.15, p.z, 1, k.cut >= 0 ? '#d9a066' : '#a5e07a', 1.6);
         }
       }
     }
     if (k.energy > 0 && Math.random() < dt * 40) {
-      fx.sparks.add(k.x + (Math.random() - 0.5) * 1.6, 0.4 + Math.random(), k.z + (Math.random() - 0.5) * 1.6, {
+      fx.sparks.add(k.x + (Math.random() - 0.5) * 1.6, k.gy + 0.4 + Math.random(), k.z + (Math.random() - 0.5) * 1.6, {
         vx: Math.sin(k.mh) * k.v * 0.8, vz: Math.cos(k.mh) * k.v * 0.8, vy: 2, size: 0.1, life: 0.45, color: new THREE.Color().setHSL(Math.random(), 1, 0.6),
       });
     }
@@ -239,7 +252,7 @@ export class RaceView {
     const step = frozen ? 0 : dt;
     this.race.karts.forEach((k, i) => {
       const v = this.karts[i];
-      v.update(k, this.pose(`k${k.id}`, k, k.h), step);
+      v.update(k, this.pose(`k${k.id}`, HIGH(k), k.h), step);
       if (step) this.trails(k, v, step);
     });
     this.fx.update(this.race, step, (l) => this.pose(`l${l.id}`, l, l.a));
@@ -250,13 +263,14 @@ export class RaceView {
 
   moveCamera(dt) {
     const k = this.player;
-    const p = this.pose(`k${k.id}`, k, k.h);
+    const p = this.pose(`k${k.id}`, HIGH(k), k.h);
     const cam = this.stage.camera;
     // segue la direzione di marcia, non il muso: così la derapata si vede di traverso
     this.camA = wrapAngle(this.camA + wrapAngle(k.mh - this.camA) * (1 - Math.exp(-7 * dt)));
     const rush = Math.max(0, k.v / k.p.vmax - 1);
     this.fov += (60 + Math.min(20, rush * 55) - this.fov) * Math.min(1, 6 * dt);
-    this.camY += (p.y * 0.75 - this.camY) * Math.min(1, 10 * dt);
+    // la telecamera segue la quota della strada, e solo in parte i salti
+    this.camY += (k.gy + (p.y - k.gy) * 0.75 - this.camY) * Math.min(1, 10 * dt);
     this.shake = Math.max(0, this.shake - dt * 2.4);
     const s = this.shake ** 2 * 0.35;
     const back = 5.7 + (k.plane > 0 ? 1.6 : 0);

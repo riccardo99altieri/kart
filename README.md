@@ -1,6 +1,6 @@
 # Kart
 
-Gioco di kart per smartphone, installabile come app. Versione beta: un circuito di prova, un kart, undici strumenti (cinque anche in versione tripla). Il kart ha modello e texture definitivi, pista e strumenti sono ancora a colori pieni.
+Gioco di kart per smartphone, installabile come app. Versione beta: tre circuiti (Grand'8, Isola di Monza e il circuito di prova), un kart, undici strumenti (cinque anche in versione tripla). Il kart ha modello e texture definitivi, piste e strumenti sono ancora a colori pieni.
 
 **Per giocare:** https://riccardo99altieri.github.io/kart/
 
@@ -15,13 +15,14 @@ Ogni push su `main` fa girare i test e ripubblica il gioco da solo. Per provarlo
 | `node tools/check-kart.mjs` | controlla misure, nomi e peso del modello del kart |
 | `npm run balance` | torneo tra 16 build: la posizione media ideale è 4,50 per tutte |
 | `node tools/snake.mjs` | quanto rende lo zigzag continuo in rettilineo |
+| `node tools/plot-track.mjs <id\|all>` | disegna un circuito in SVG e avvisa se i raccordi non ci stanno |
 | `node tools/check-app.mjs` | prova la versione pubblicabile in Chrome (dopo `npm run build`) |
 
 ## Dove mettere le mani
 
 - `src/sim/config.js`: tutti i numeri (sterzo, derapata, velocità, durate, effetto delle statistiche). Dopo ogni modifica alle statistiche rilancia `npm run balance`.
 - `src/sim/items.js`: strumenti e probabilità in base alla posizione (`odds`: primo, metà gruppo, ultimo).
-- `src/sim/tracks.js`: il circuito, descritto da vertici con un raggio di curva.
+- `src/sim/tracks.js`: i circuiti, descritti da vertici con un raggio di curva (`r`) e, dove serve, una quota (`y`). Un circuito può avere una scorciatoia (`shortcut`), rampe (`ramps`), fasce di terreno diverso (`areas`), barriere a quote diverse (`barriers`) e zone d'acqua dove si vola (`gaps`). Dopo ogni modifica lancia `node tools/plot-track.mjs all`.
 - `src/sim/`: le regole, senza grafica. `src/render/`: il 3D. `src/ui/`: garage, comandi e schermata di gara.
 
 ## Modelli (Blender)

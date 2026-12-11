@@ -23,10 +23,10 @@ class Particles {
     }
     scene.add(this.mesh);
   }
-  add(x, y, z, { vx = 0, vy = 0, vz = 0, size = 0.3, grow = 0, life = 0.5, color = '#fff', g = 0 }) {
+  add(x, y, z, { vx = 0, vy = 0, vz = 0, size = 0.3, grow = 0, life = 0.5, color = '#fff', g = 0, floor = 0.05 }) {
     const i = this.next;
     this.next = (i + 1) % this.items.length;
-    Object.assign(this.items[i], { x, y, z, vx, vy, vz, size, grow, life, t: 0, g, live: true });
+    Object.assign(this.items[i], { x, y, z, vx, vy, vz, size, grow, life, t: 0, g, floor, live: true });
     this.mesh.setColorAt(i, C.set(color));
     this.mesh.instanceColor.needsUpdate = true;
   }
@@ -41,7 +41,7 @@ class Particles {
       }
       p.vy -= p.g * dt;
       p.x += p.vx * dt;
-      p.y = Math.max(0.05, p.y + p.vy * dt);
+      p.y = Math.max(p.floor, p.y + p.vy * dt);
       p.z += p.vz * dt;
       const u = p.t / p.life;
       const s = (p.size + p.grow * u) * (1 - u * u);
@@ -106,14 +106,14 @@ export class Effects {
     ]);
   }
 
-  skid(key, x, z) {
+  skid(key, x, y, z) {
     const last = this.skidLast.get(key);
     if (last && Math.hypot(last[0] - x, last[1] - z) < 0.7) return;
-    this.skidLast.set(key, [x, z]);
+    this.skidLast.set(key, [x, z, y]);
     if (!last || Math.hypot(last[0] - x, last[1] - z) > 3) return;
     const d = Math.hypot(last[0] - x, last[1] - z);
     Q.setFromAxisAngle(UP, Math.atan2(x - last[0], z - last[1]));
-    M.compose(V.set((x + last[0]) / 2, 0.02, (z + last[1]) / 2), Q, S.set(1, 1, d * 1.05));
+    M.compose(V.set((x + last[0]) / 2, (y + last[2]) / 2 + 0.02, (z + last[1]) / 2), Q, S.set(1, 1, d * 1.05));
     this.skids.setMatrixAt(this.skidNext, M);
     this.skids.instanceMatrix.needsUpdate = true;
     this.skidNext = (this.skidNext + 1) % 700;
@@ -136,6 +136,7 @@ export class Effects {
     for (let i = 0; i < n; i++) {
       const a = Math.random() * 6.28, u = 0.3 + Math.random() * 0.7;
       this.sparks.add(x, y + 0.4, z, {
+        floor: Math.min(y, 0.05),
         vx: cx + Math.cos(a) * power * u, vz: cz + Math.sin(a) * power * u, vy: 3 + Math.random() * power * 0.8,
         g: 22, size: 0.08 + Math.random() * 0.12, life: 0.4 + Math.random() * 0.4, color: i % 3 ? color : '#ffffff',
       });
@@ -145,6 +146,7 @@ export class Effects {
   puff(x, y, z, n, color = '#fff', spread = 2) {
     for (let i = 0; i < n; i++) {
       this.smoke.add(x, y, z, {
+        floor: Math.min(y, 0.05),
         vx: (Math.random() - 0.5) * spread, vz: (Math.random() - 0.5) * spread, vy: 0.6 + Math.random() * 1.4,
         size: 0.12 + Math.random() * 0.1, grow: 0.34, life: 0.25 + Math.random() * 0.25, color,
       });
@@ -159,14 +161,14 @@ export class Effects {
       // ricompare crescendo, sparisce di colpo quando viene preso
       const s = b.cool > 0 ? Math.max(0, 1 - b.cool * 3) : 1;
       Q.setFromEuler(new THREE.Euler(0.35, t * 1.5 + i, 0.2));
-      this.boxGlass.setMatrixAt(i, M.compose(V.set(b.x, 1.3 + Math.sin(t * 2.4 + i) * 0.14, b.z), Q, S.setScalar(s)));
+      this.boxGlass.setMatrixAt(i, M.compose(V.set(b.x, (b.y ?? 0) + 1.3 + Math.sin(t * 2.4 + i) * 0.14, b.z), Q, S.setScalar(s)));
       Q.setFromAxisAngle(UP, t * 1.5 + i);
       this.boxMark.setMatrixAt(i, M.compose(V, Q, S.setScalar(s * 1.1)));
     });
     this.boxGlass.instanceMatrix.needsUpdate = this.boxMark.instanceMatrix.needsUpdate = true;
 
     this.sync(this.oils, race.oils, () => new THREE.Mesh(this.oilGeo, this.oilMat ??= new THREE.MeshBasicMaterial({ vertexColors: true })), (m, o) => {
-      m.position.set(o.x, 0, o.z);
+      m.position.set(o.x, o.y ?? 0, o.z);
       m.rotation.y = o.id;
       m.scale.setScalar(Math.min(1, 0.3 + o.t * 4));
     });

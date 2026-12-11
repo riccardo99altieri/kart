@@ -7,7 +7,8 @@ export function createKart(id, build, extra = {}) {
   return {
     id, build, p: buildParams(build),
     name: '', color: 0, isPlayer: false, ai: null, ...extra,
-    x: 0, y: 0, z: 0, vy: 0,
+    x: 0, y: 0, z: 0, vy: 0, // y = altezza SOPRA la strada; gy = quota della strada
+    gy: 0,
     h: 0, // dove guarda il muso
     mh: 0, // dove sta andando davvero
     v: 0,
@@ -133,6 +134,9 @@ function updateDrift(k, dt, emit) {
 /** Un passo di fisica per un kart guidato (l'aereo ha la sua funzione). */
 export function stepKart(k, track, dt, emit) {
   tickTimers(k, dt);
+  const gy = track.heightAt ? (k.cut >= 0 ? track.cutAt(k.cut).y : track.heightAt(k.s)) : 0;
+  if (k.air) k.y += k.gy - gy; // in volo la quota assoluta non deve saltare
+  k.gy = gy;
   if (k.plane > 0) return stepPlane(k, track, dt, emit);
 
   const spinning = k.spin > 0;
@@ -185,12 +189,23 @@ export function stepKart(k, track, dt, emit) {
   k.ex *= damp;
   k.ez *= damp;
 
+  // oltre il bordo aperto sul mare non c'è terreno: si cade
+  const overSea = track.inGap ? track.inGap(k.x, k.z) : false;
+  if (overSea && !k.air && k.plane <= 0) {
+    k.air = true;
+    k.vy = 0;
+  }
   if (k.air) {
     k.vy -= GRAVITY * dt;
     k.y += k.vy * dt;
-    if (k.y <= 0) land(k, emit);
+    const floor = overSea ? track.seaY : 0;
+    if (k.y <= floor) {
+      if (overSea) return splash(k, track, emit);
+      land(k, emit);
+    }
   }
-  collideWalls(k, track, dt, emit);
+  useRamps(k, track, emit);
+  if (!overSea) collideWalls(k, track, dt, emit);
 }
 
 function tickTimers(k, dt) {
@@ -204,6 +219,12 @@ export function jump(k, emit) {
   emit({ type: 'jump', kart: k.id });
 }
 
+/** Finito in acqua: si viene ripescati e rimessi in pista, con tutto il tempo perso. */
+function splash(k, track, emit) {
+  emit({ type: 'splash', kart: k.id, x: k.x, y: track.seaY, z: k.z });
+  respawn(k, track, emit);
+}
+
 function land(k, emit) {
   k.y = 0;
   k.vy = 0;
@@ -215,12 +236,28 @@ function land(k, emit) {
   }
 }
 
+/** Rampa laterale: presa in corsa nel verso giusto, manda il kart in volo. */
+function useRamps(k, track, emit) {
+  if (k.air || k.spin > 0 || k.v < 12 || !track.ramps) return;
+  for (const r of track.ramps) {
+    const q = segDist(k.x, k.z, r.a, r.b);
+    if (q.d > r.half) continue;
+    const a = Math.atan2(r.b.x - r.a.x, r.b.z - r.a.z);
+    if (Math.cos(wrapAngle(k.mh - a)) < 0.45) continue; // la si prende solo nel verso del salto
+    k.air = true;
+    k.vy = (r.vy ?? 7) * Math.min(1.35, k.v / 26);
+    emit({ type: 'jump', kart: k.id });
+    return;
+  }
+}
+
 function collideWalls(k, track, dt, emit) {
   const r = k.p.radius;
   const d = track.wallDist(k.x, k.z);
   if (d > -r) bounce(k, track.wallNormal(k.x, k.z), d + r, emit);
   for (const b of track.barriers) {
-    if (k.y > b.h) continue;
+    const rel = k.y + k.gy - (b.y0 ?? 0); // barriere a quote diverse: ponte e sottopasso
+    if (rel > b.h || rel < -1.2) continue;
     const q = segDist(k.x, k.z, b.a, b.b);
     const pen = b.r + r - q.d;
     if (pen > 0) {
@@ -288,7 +325,7 @@ function stepPlane(k, track, dt, emit) {
 
 /** Urto tra due kart: il più leggero viene sbalzato di più. */
 export function collideKarts(a, b, emit) {
-  if (Math.abs(a.y - b.y) > 1.6) return;
+  if (Math.abs(a.y + a.gy - b.y - b.gy) > 1.6) return;
   const dx = b.x - a.x, dz = b.z - a.z;
   const min = a.p.radius * scaleOf(a) + b.p.radius * scaleOf(b);
   const d = Math.hypot(dx, dz);

@@ -95,6 +95,19 @@ h1, h2 { font: 400 28px/1 var(--title); }
   scrollbar-width: none; padding: 2px;
 }
 #builds::-webkit-scrollbar { display: none; }
+#tracks {
+  position: absolute; left: var(--sl); right: 52%; top: calc(var(--st) + 50px); display: flex; gap: 8px;
+  overflow-x: auto; touch-action: pan-x; scrollbar-width: none; padding: 2px;
+}
+#tracks::-webkit-scrollbar { display: none; }
+.track {
+  flex: none; display: grid; justify-items: center; gap: 2px; padding: 5px 8px 7px; border-radius: 14px;
+  background: rgb(36 27 61 / .72); border: 2px solid transparent; color: var(--cream);
+}
+.track svg { display: block; color: #a79ad6; }
+.track b { font: 400 14px/1.1 var(--title); white-space: nowrap; }
+.track[aria-checked='true'] { border-color: var(--sun); background: var(--plum); }
+.track[aria-checked='true'] svg { color: var(--cream); }
 .chip { display: flex; flex: none; border-radius: 12px; background: var(--plum); border: 2px solid transparent; }
 .chip.same { border-color: var(--sun); }
 .chip-load { padding: 6px 2px 6px 12px; min-height: 48px; text-align: left; }
@@ -241,4 +254,5 @@ dialog input { height: 48px; border-radius: 12px; border: 2px solid var(--plum);
   .stat-name span { display: none; }
   #level button { padding: 0 5px; font-size: 12px; } #save { padding: 0 8px; font-size: 13.5px; } .panel { width: 52%; } #builds { right: 55%; }
 }
+ @media (max-height: 420px) { .track svg { height: 44px; } }
 @media (prefers-reduced-motion: reduce) { #lines { display: none; } .logo h1, .mode { animation: none; } }

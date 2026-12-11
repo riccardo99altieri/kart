@@ -1,4 +1,5 @@
 import { DEFAULT_BUILD, sanitizeBuild } from '../sim/stats.js';
+import { TRACKS } from '../sim/tracks.js';
 
 // Salvataggi sul telefono. Se la memoria è bloccata (navigazione privata) il gioco va avanti lo stesso.
 
@@ -31,6 +32,12 @@ export const store = {
   },
   /** Restituisce false se il telefono non permette di salvare. */
   saveBuilds: (list) => write('builds', list),
+
+  get track() {
+    const id = read('track', null);
+    return TRACKS.some((t) => t.id === id) ? id : TRACKS[0].id;
+  },
+  set track(v) { write('track', v); },
 
   get level() { return ['easy', 'normal', 'hard'].includes(read('level')) ? read('level') : 'normal'; },
   set level(v) { write('level', v); },

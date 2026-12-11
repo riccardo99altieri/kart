@@ -8,6 +8,9 @@ import { buildLook, buildParams, pointsUsed, sanitizeBuild } from '../src/sim/st
 import { makeRng } from '../src/sim/util.js';
 import { checkKart } from '../tools/check-kart.mjs';
 import { runRace, track } from '../tools/sim.mjs';
+import { buildTrack } from '../src/sim/track.js';
+import { TRACKS } from '../src/sim/tracks.js';
+import { createAi } from '../src/sim/ai.js';
 
 const EVEN = { weight: 5, speed: 5, accel: 5, drift: 5 };
 const plain = { wallDist: () => -99, isRoad: () => true, barriers: [] }; // asfalto infinito
@@ -303,4 +306,25 @@ test('100 gare: nessuno resta incastrato o esce dal mondo', () => {
 
 test('il modello del kart rispetta le specifiche', () => {
   assert.deepEqual(checkKart('assets/kart-basico.glb').problems, []);
+});
+
+test('ogni circuito si costruisce e si corre: nessuno resta fuori dal mondo', () => {
+  for (const def of TRACKS) {
+    const t = buildTrack(def);
+    assert.ok(t.length > 400 && t.length < 2000, `${def.id}: giro di ${Math.round(t.length)} m`);
+    for (let seed = 1; seed <= 3; seed++) {
+      const rng = makeRng(seed * 31 + 7);
+      const karts = Array.from({ length: 8 }, () => createKart(0, EVEN, { ai: createAi(rng, 0.8) }));
+      const race = createRace({ track: t, karts, seed, countdown: 0 });
+      while (race.finished < karts.length && race.time < 400) {
+        stepRace(race);
+        race.events.length = 0;
+        for (const k of karts) {
+          if (k.air || t.inGap(k.x, k.z)) continue;
+          assert.ok(t.wallDist(k.x, k.z) < 1, `${def.id}: kart fuori dal muro, seme ${seed}`);
+        }
+      }
+      assert.equal(race.finished, karts.length, `${def.id}: non arrivano tutti, seme ${seed}`);
+    }
+  }
 });

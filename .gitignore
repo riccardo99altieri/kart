@@ -4,3 +4,4 @@ dist
 assets/controllo/
 *.blend
 *.blend1
+track-*.svg

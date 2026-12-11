@@ -26,6 +26,8 @@ const canIgnoreDirt = (k) => k.energy > 0 || k.tyres > 2.5 || (k.item && ['nitro
 export function thinkAi(race, k, dt) {
   const { track, rng } = race;
   const m = k.ai;
+  // quanto manca alla scorciatoia che si prende in volo: il nitro lì serve tutto
+  const jumpIn = track.cut && track.def.shortcut.jump ? track.wrapS(track.cutFrom - k.s) : Infinity;
   if (k.spin > 0 || k.plane > 0) {
     k.dir = 0;
     m.drift = 0;
@@ -39,34 +41,49 @@ export function thinkAi(race, k, dt) {
     m.lane = (rng() - 0.5) * 8;
   }
 
-  // scorciatoia: conviene con uno strumento giusto o con un kart pesante
+  // scorciatoia: conviene con uno strumento giusto o con un kart pesante.
+  // Se ci si entra in volo (`jump`), senza turbo si finisce dritti in acqua: niente azzardi.
   if (track.cut) {
     const toCut = track.wrapS(track.cutFrom - k.s);
-    if (toCut < 45 && !m.decided) {
+    const jump = track.def.shortcut.jump;
+    if (toCut > 60 && k.cut < 0 && !(toCut > track.length - 40)) {
+      m.decided = false;
+      m.useCut = false;
+    } else if (jump && toCut < 55) {
+      // col salto serve lo slancio: la voglia si tira a sorte una volta, ma lo slancio
+      // si ricontrolla fino allo stacco, perché il mini turbo arriva all'ultimo
+      if (!m.decided) {
+        m.decided = true;
+        m.dare = rng() < 0.6 + 0.5 * m.skill;
+      }
+      const push = k.boostT > 0.3 || k.energy > 0.6 || k.item?.type === 'nitro' || (k.drifting && k.level >= 1);
+      if (toCut > 20) m.useCut = m.dare && push; // sotto i 20 m la scelta è fatta
+    } else if (!jump && toCut < 45 && !m.decided) {
       m.decided = true;
       const worth = canIgnoreDirt(k) || k.p.offroadKeep > race.cutBreakEven;
       m.useCut = worth && rng() < 0.35 + 0.6 * m.skill;
-    } else if (toCut > 60 && k.cut < 0 && !(toCut > track.length - 40)) {
-      m.decided = false;
-      m.useCut = false;
     }
   }
 
   // --- punto da raggiungere ---
   const look = 7 + k.v * 0.36;
-  const near = track.turnAhead(k.s, 26); // curva imminente
-  const far = track.turnAhead(k.s + 4, 60);
+  let near = track.turnAhead(k.s, 26); // curva imminente
+  let far = track.turnAhead(k.s + 4, 60);
   let aim;
   let curve = near;
   const inCut = k.cut >= 0;
   const toCut = track.cut ? track.wrapS(track.cutFrom - k.s) : Infinity;
-  if (m.useCut && (inCut || toCut < 14)) {
+  if (m.useCut && (inCut || toCut < (track.def.shortcut.jump ? 26 : 14))) {
     const len = track.cut.length;
     const t = inCut ? k.cut : -toCut / len;
     const ahead = t + look / len;
     aim = ahead < 1 ? track.cutAt(Math.max(ahead, 0.08)) : track.at(track.cutTo + (ahead - 1) * len, 2);
     curve = 0;
-    if (inCut && k.item && !k.tyres && !k.energy && k.boostT < 0.1 && ['nitro', 'tyres', 'energy'].includes(k.item.type)) useItem(race, k);
+    near = 0; // puntando alla scorciatoia non si deve derapare dietro alla curva
+    far = 0;
+    // nel salto il turbo serve prima di staccare, non dopo
+    const soon = track.def.shortcut.jump ? !inCut && toCut < 26 : inCut;
+    if (soon && k.item && !k.tyres && !k.energy && k.boostT < 0.1 && ['nitro', 'tyres', 'energy'].includes(k.item.type)) useItem(race, k);
   } else {
     // traiettoria: largo prima, all'interno nella curva
     let lat = m.lane * 0.6 + clamp(curve * 4.5, -5, 5);
@@ -106,7 +123,7 @@ export function thinkAi(race, k, dt) {
     m.react = 0.02 + 0.05 * (1 - m.skill);
   }
 
-  thinkItem(race, k, dt, near);
+  thinkItem(race, k, dt, near, jumpIn);
 }
 
 /** Sposta la traiettoria per prendere un blocco o schivare l'olio. */
@@ -135,7 +152,7 @@ function avoid(race, k, lat, look) {
   return lat;
 }
 
-function thinkItem(race, k, dt, near) {
+function thinkItem(race, k, dt, near, jumpIn = Infinity) {
   const m = k.ai;
   if (!k.item || k.roulette > 0) {
     m.itemT = 0.5 + race.rng() * 2.2;
@@ -154,7 +171,7 @@ function thinkItem(race, k, dt, near) {
     case 'green': go = late || race.karts.some((o) => o !== k && inSights(k, o)); break;
     case 'red': go = k.rank > 1 && (late || gap(race, k, race.order[k.rank - 2]) < 70); break;
     case 'blue': go = k.rank > 1 || late; break;
-    case 'nitro': go = straight && !k.offroad && k.boostT <= 0 && !m.useCut; break;
+    case 'nitro': go = straight && !k.offroad && k.boostT <= 0 && !m.useCut && jumpIn > 70; break;
     case 'spring': go = late || (straight && behind); break;
     case 'plug': go = Math.abs(near) > 0.3 || late; break;
     case 'tyres': go = m.useCut || late; break;

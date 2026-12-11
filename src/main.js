@@ -6,7 +6,7 @@ import { createAi } from './sim/ai.js';
 import { createKart } from './sim/kart.js';
 import { createRace, stepRace, useItem } from './sim/race.js';
 import { buildTrack } from './sim/track.js';
-import { TEST_TRACK } from './sim/tracks.js';
+import { trackById } from './sim/tracks.js';
 import { makeRng } from './sim/util.js';
 import { loadKartModel } from './render/kartModel.js';
 import { GarageView, RaceView, Stage } from './render/stage.js';
@@ -27,7 +27,12 @@ const RIVALS = [
 const LEVEL = { easy: [0.3, 0.9], normal: [0.65, 0.955], hard: [0.95, 1] };
 
 const stage = new Stage($('#view'));
-const track = buildTrack(TEST_TRACK);
+// i circuiti si costruiscono alla prima gara e restano pronti per le successive
+const built = new Map();
+const trackFor = (id) => {
+  if (!built.has(id)) built.set(id, buildTrack(trackById(id)));
+  return built.get(id);
+};
 const input = new Input($('#pad'), { onItem: fire, onPause: () => pause(!game?.paused) });
 let game = null; // gara in corso, null = home o garage
 let showroom = null;
@@ -89,7 +94,7 @@ function startRace() {
   const me = createKart(0, garage.build, { name: 'Tu', color: MY_COLOR, isPlayer: true });
   karts.splice(5, 0, me);
 
-  const race = createRace({ track, karts, seed });
+  const race = createRace({ track: trackFor(store.track), karts, seed });
   game = { race, me, view: new RaceView(stage, race, me), hud: new Hud(race, me, { tutorial: !store.taught }), acc: 0, paused: false, over: false, listT: 0 };
   input.reset();
   input.enabled = true;

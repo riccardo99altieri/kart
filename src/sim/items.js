@@ -54,7 +54,7 @@ export function useItem(race, k) {
 const laser = (race, k, type, speed, extra) => {
   const p = front(k, 2.4);
   race.lasers.push({
-    id: race.nextId++, type, owner: k.id, x: p.x, y: 0.6, z: p.z, a: k.h, speed, t: 0, idx: k.idx, ...extra,
+    id: race.nextId++, type, owner: k.id, x: p.x, y: k.gy + 0.6, z: p.z, a: k.h, speed, t: 0, idx: k.idx, ...extra,
   });
 };
 
@@ -62,7 +62,7 @@ const USE = {
   oil(race, k) {
     const p = front(k, -2.8);
     if (race.track.wallDist(p.x, p.z) > -0.5) Object.assign(p, { x: k.x, z: k.z });
-    race.oils.push({ id: race.nextId++, owner: k.id, x: p.x, z: p.z, t: 0 });
+    race.oils.push({ id: race.nextId++, owner: k.id, x: p.x, y: k.gy + 0.02, z: p.z, t: 0 });
     if (race.oils.length > 30) race.oils.shift();
   },
   green: (race, k) => laser(race, k, 'green', ITEM.greenSpeed, { bounces: 0 }),
@@ -119,7 +119,7 @@ export function stepItems(race, dt) {
     for (const k of karts) {
       if (k.y > 2.2 || k.finish || (k.x - b.x) ** 2 + (k.z - b.z) ** 2 > 5.3) continue;
       b.cool = ITEM.boxRespawn;
-      emit({ type: 'box', kart: k.id, x: b.x, z: b.z });
+      emit({ type: 'box', kart: k.id, x: b.x, y: b.y ?? 0, z: b.z });
       if (!k.item && k.roulette <= 0 && k.plane <= 0) k.roulette = ITEM.roulette;
       break;
     }
