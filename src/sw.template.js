@@ -17,8 +17,9 @@ self.addEventListener('fetch', (e) => {
   const { request } = e;
   if (request.method !== 'GET' || new URL(request.url).origin !== location.origin) return;
   if (request.mode === 'navigate') {
-    // la pagina: prima la rete, così gli aggiornamenti arrivano subito
-    e.respondWith(fetch(request).catch(() => caches.match('./', { ignoreVary: true })));
+    // la pagina: prima la rete, così gli aggiornamenti arrivano subito. 'no-cache' salta la copia
+    // che il browser tiene per 10 minuti: una pagina vecchia cercherebbe file già cancellati
+    e.respondWith(fetch(request.url, { cache: 'no-cache' }).catch(() => caches.match('./', { ignoreVary: true })));
     return;
   }
   e.respondWith(caches.match(request, { ignoreSearch: true, ignoreVary: true }).then((hit) => hit ?? fetch(request)));
