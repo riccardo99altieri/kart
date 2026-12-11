@@ -1,6 +1,6 @@
 # Kart
 
-Gioco di kart per smartphone, installabile come app. Versione beta: un circuito di prova, un kart, undici strumenti (cinque anche in versione tripla), grafica a colori pieni senza texture.
+Gioco di kart per smartphone, installabile come app. Versione beta: un circuito di prova, un kart, undici strumenti (cinque anche in versione tripla). Il kart ha modello e texture definitivi, pista e strumenti sono ancora a colori pieni.
 
 **Per giocare:** https://riccardo99altieri.github.io/kart/
 
@@ -12,6 +12,7 @@ Ogni push su `main` fa girare i test e ripubblica il gioco da solo. Per provarlo
 | --- | --- |
 | `npm run dev` | sviluppo, con aggiornamento immediato |
 | `npm test` | controlla le regole del gioco e fa correre 100 gare |
+| `node tools/check-kart.mjs` | controlla misure, nomi e peso del modello del kart |
 | `npm run balance` | torneo tra 16 build: la posizione media ideale è 4,50 per tutte |
 | `node tools/snake.mjs` | quanto rende lo zigzag continuo in rettilineo |
 | `node tools/check-app.mjs` | prova la versione pubblicabile in Chrome (dopo `npm run build`) |
@@ -23,6 +24,6 @@ Ogni push su `main` fa girare i test e ripubblica il gioco da solo. Per provarlo
 - `src/sim/tracks.js`: il circuito, descritto da vertici con un raggio di curva.
 - `src/sim/`: le regole, senza grafica. `src/render/`: il 3D. `src/ui/`: garage, comandi e schermata di gara.
 
-## Modelli definitivi (Blender)
+## Modelli (Blender)
 
-Il kart cambia forma con le statistiche, quindi una skin va consegnata a pezzi separati: scocca, muso, quattro ruote, pilota. Misure, assali e proporzioni sono in `src/render/kartView.js` e `buildLook()` in `src/sim/stats.js`.
+Il kart sta in `assets/kart-basico.glb`, generato da Gemini in Antigravity con lo script `assets/sorgenti/crea_kart.py`, che gira in Blender senza interfaccia. Le regole che un modello deve seguire sono in `assets/SPECIFICHE-KART.md`: pezzi separati e nomi fissi, perché il gioco lo deforma in base alle statistiche (`buildLook()` in `src/sim/stats.js`, `src/render/kartView.js`). Una skin nuova deve seguire le stesse regole.

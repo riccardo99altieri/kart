@@ -2,102 +2,15 @@ import * as THREE from 'three';
 import { HIT } from '../sim/config.js';
 import { buildLook } from '../sim/stats.js';
 import { loft, merge, part, toon } from './geo.js';
+import { kartPart, paintMat, trimMat } from './kartModel.js';
 
 const INK = '#241b3d';
 const CREAM = '#fff3d6';
-const STEEL = '#b9c2d6';
 const AXLE_F = 0.76;
 const AXLE_R = -0.7;
 const WHEEL = 0.3;
 
 export const FLAME = ['#ffffff', '#2fb4ff', '#ffc31f', '#b23cff']; // livelli della derapata
-
-/** Skin "Basico". Le prossime skin saranno altre funzioni con la stessa firma. */
-function basicBody(look, color) {
-  const nw = look.noseWidth;
-  const nl = look.noseLength;
-  const body = new THREE.Color(color);
-  const dark = body.clone().multiplyScalar(0.62);
-  const half = 0.46;
-  const nose = 1.22 * nl;
-  const hull = loft([
-    { z: -0.98, w: 0.32, y0: 0.2, y1: 0.46 },
-    { z: -0.78, w: 0.42, y0: 0.12, y1: 0.56 },
-    { z: -0.38, w: half, y0: 0.1, y1: 0.5 },
-    { z: -0.3, w: half, y0: 0.1, y1: 0.36 },
-    { z: 0.22, w: half * (0.4 + 0.6 * nw), y0: 0.1, y1: 0.36 },
-    { z: 0.34, w: 0.43 * nw, y0: 0.1, y1: 0.52 },
-    { z: 0.72 * nl, w: 0.38 * nw, y0: 0.12, y1: 0.44 },
-    { z: nose, w: 0.28 * nw, y0: 0.16, y1: 0.3 },
-  ]);
-  const pod = (sx) => part(loft([
-    { z: -0.32, w: 0.12, y0: 0.13, y1: 0.34 },
-    { z: 0.1, w: 0.13, y0: 0.12, y1: 0.36 },
-    { z: 0.4, w: 0.06, y0: 0.15, y1: 0.28 },
-  ]), dark, { p: [sx * 0.55, 0, 0] });
-  const tube = new THREE.CylinderGeometry(1, 1, 1, 8);
-  const parts = [
-    part(hull, body),
-    pod(1), pod(-1),
-    // striscia chiara sul muso
-    part(loft([
-      { z: 0.36, w: 0.11, y0: 0.5, y1: 0.545 },
-      { z: 0.72 * nl, w: 0.1, y0: 0.42, y1: 0.465 },
-      { z: nose - 0.02, w: 0.07, y0: 0.28, y1: 0.325 },
-    ]), CREAM),
-    // paraurti: si stringe col muso
-    part(new THREE.CapsuleGeometry(0.06, 0.62 * nw + 0.06, 3, 8), INK, { p: [0, 0.2, nose + 0.05], r: [0, 0, Math.PI / 2] }),
-    part(new THREE.CapsuleGeometry(0.055, 0.66, 3, 8), INK, { p: [0, 0.26, -1.06], r: [0, 0, Math.PI / 2] }),
-    // motore e scarichi
-    part(new THREE.BoxGeometry(0.46, 0.24, 0.3), STEEL, { p: [0, 0.64, -0.74] }),
-    part(new THREE.BoxGeometry(0.5, 0.07, 0.34), INK, { p: [0, 0.79, -0.74] }),
-    ...[-0.24, 0.24].map((x) => part(tube, STEEL, { p: [x, 0.46, -1.06], r: [Math.PI / 2 - 0.15, 0, 0], s: [0.085, 0.3, 0.085] })),
-    ...[-0.24, 0.24].map((x) => part(tube, INK, { p: [x, 0.437, -1.2], r: [Math.PI / 2 - 0.15, 0, 0], s: [0.062, 0.04, 0.062] })),
-    // sedile
-    part(loft([
-      { z: -0.5, w: 0.25, y0: 0.4, y1: 0.86 },
-      { z: -0.38, w: 0.27, y0: 0.36, y1: 0.84 },
-    ]), INK),
-    // assali
-    part(tube, INK, { p: [0, 0.3, AXLE_F], r: [0, 0, Math.PI / 2], s: [0.045, 1.24, 0.045] }),
-    part(tube, INK, { p: [0, 0.3, AXLE_R], r: [0, 0, Math.PI / 2], s: [0.055, 1.24, 0.055] }),
-  ];
-  return merge(parts);
-}
-
-function driver(color) {
-  const suit = new THREE.Color(color).offsetHSL(0.5, 0, 0.05);
-  const arm = (sx) => part(new THREE.CapsuleGeometry(0.065, 0.3, 3, 6), suit, { p: [sx * 0.21, 0.71, 0.04], r: [1.25, 0, sx * -0.35] });
-  return merge([
-    part(new THREE.CapsuleGeometry(0.2, 0.2, 4, 10), suit, { p: [0, 0.64, -0.2] }),
-    arm(1), arm(-1),
-    part(new THREE.SphereGeometry(0.3, 14, 10), CREAM, { p: [0, 1.12, -0.16], s: [1, 0.96, 1.04] }),
-    part(new THREE.SphereGeometry(0.3, 14, 6, 0, Math.PI * 2, 1.2, 0.62), INK, { p: [0, 1.12, -0.115], s: [0.96, 0.96, 1.04] }),
-    part(new THREE.BoxGeometry(0.09, 0.05, 0.56), color, { p: [0, 1.41, -0.16] }),
-    part(new THREE.TorusGeometry(0.13, 0.03, 6, 14), INK, { p: [0, 0.68, 0.24], r: [-0.5, 0, 0] }),
-  ]);
-}
-
-function wheelGeo(knobs = false) {
-  // raggio 1, larghezza 1: la scala la decide la build
-  const roll = [0, 0, Math.PI / 2];
-  const tyre = new THREE.CylinderGeometry(1, 1, 0.78, 16);
-  const side = new THREE.CylinderGeometry(0.86, 0.86, 1, 16);
-  const parts = [
-    part(tyre, knobs ? '#2f7d1d' : INK, { r: roll }),
-    part(side, knobs ? '#235c16' : '#3a2f58', { r: roll }),
-    part(new THREE.CylinderGeometry(0.52, 0.52, 1.06, 12), knobs ? '#c6ff3d' : CREAM, { r: roll }),
-    part(new THREE.BoxGeometry(1.1, 0.16, 0.9), INK),
-    part(new THREE.BoxGeometry(1.1, 0.9, 0.16), INK),
-  ];
-  if (knobs) {
-    for (let i = 0; i < 10; i++) {
-      const a = (i / 10) * Math.PI * 2;
-      parts.push(part(new THREE.BoxGeometry(0.95, 0.3, 0.26), '#9cf02b', { p: [0, Math.cos(a) * 1.08, Math.sin(a) * 1.08], r: [a, 0, 0] }));
-    }
-  }
-  return merge(parts);
-}
 
 function planeGeo(color) {
   const dark = new THREE.Color(color).multiplyScalar(0.62);
@@ -129,24 +42,30 @@ export class KartView {
     this.root = new THREE.Group(); // posizione e direzione
     this.tilt = new THREE.Group(); // rollio, testacoda, scala
     this.root.add(this.tilt);
-    this.mat = toon();
-    this.wheelMat = toon();
-    this.rearMat = toon();
+    this.paint = paintMat(color);
+    this.trim = trimMat();
+    this.frontMat = trimMat();
+    this.rearMat = trimMat();
+    this.planeMat = toon();
     this.kart = new THREE.Group();
     this.tilt.add(this.kart);
     this.chassis = new THREE.Group();
     this.kart.add(this.chassis);
-    this.driver = new THREE.Mesh(driver(color), this.mat);
-    this.body = new THREE.Mesh(new THREE.BufferGeometry(), this.mat);
+    this.driver = kartPart('Pilota', this.paint, this.trim);
+    this.body = kartPart('Scocca', this.paint, this.trim);
     this.chassis.add(this.body, this.driver);
 
-    const wg = sharedGeo('wheel', () => wheelGeo());
     this.wheels = [0, 1, 2, 3].map((i) => {
       const pivot = new THREE.Group();
-      const mesh = new THREE.Mesh(wg, i < 2 ? this.wheelMat : this.rearMat);
+      const mesh = new THREE.Group(); // gira e si scala
+      const road = kartPart('Ruota', this.paint, i < 2 ? this.frontMat : this.rearMat);
+      const knobs = kartPart('RuotaTassellata', this.paint, i < 2 ? this.frontMat : this.rearMat);
+      knobs.visible = false;
+      if (i % 2) road.rotation.y = knobs.rotation.y = Math.PI; // il lato bello sempre verso fuori
+      mesh.add(road, knobs);
       pivot.add(mesh);
       this.kart.add(pivot);
-      return { pivot, mesh };
+      return { pivot, mesh, road, knobs };
     });
 
     // fiamme della derapata dietro le ruote posteriori, fiammate dagli scarichi
@@ -160,15 +79,15 @@ export class KartView {
     this.kart.add(...this.driftFlames);
     this.chassis.add(...this.boostFlames, ...this.coreFlames);
 
-    this.plane = new THREE.Mesh(planeGeo(color), this.mat);
-    this.prop = new THREE.Mesh(sharedGeo('prop', () => merge([part(new THREE.BoxGeometry(1.5, 0.16, 0.06), INK), part(new THREE.BoxGeometry(0.16, 1.5, 0.06), INK)])), this.wheelMat);
+    this.plane = new THREE.Mesh(planeGeo(color), this.planeMat);
+    this.prop = new THREE.Mesh(sharedGeo('prop', () => merge([part(new THREE.BoxGeometry(1.5, 0.16, 0.06), INK), part(new THREE.BoxGeometry(0.16, 1.5, 0.06), INK)])), this.planeMat);
     this.prop.position.set(0, 0.47, 1.4);
     this.plane.add(this.prop);
     this.plane.visible = false;
     this.tilt.add(this.plane);
 
     this.shadow = new THREE.Mesh(
-      sharedGeo('shadow', () => new THREE.CircleGeometry(1, 20).rotateX(-Math.PI / 2)),
+      sharedGeo('shadow', () => new THREE.CircleGeometry(1, 32).rotateX(-Math.PI / 2)),
       new THREE.MeshBasicMaterial({ color: '#150c2e', transparent: true, opacity: 0.34, depthWrite: false }),
     );
     this.shadow.renderOrder = -1;
@@ -181,11 +100,11 @@ export class KartView {
     this.setBuild(build);
   }
 
-  /** Ricostruisce le proporzioni: chiamato anche a ogni tocco nel garage. */
+  /** Adatta le proporzioni: chiamato anche a ogni tocco nel garage. */
   setBuild(build) {
     const look = (this.look = buildLook(build));
-    this.body.geometry.dispose();
-    this.body.geometry = basicBody(look, this.color);
+    // muso_stretto = 1 dimezza la punta; sotto zero la allarga
+    for (const m of this.body.children) if (m.morphTargetInfluences) m.morphTargetInfluences[0] = (1 - look.noseWidth) / 0.5;
     const rf = WHEEL * look.frontWheel;
     const rr = WHEEL * look.rearWheel;
     this.radii = [rf, rf, rr, rr];
@@ -195,7 +114,7 @@ export class KartView {
       const front = i < 2;
       const w = front ? wf : wr;
       const side = i % 2 ? -1 : 1;
-      pivot.position.set(side * ((front ? 0.6 : 0.62) + w / 2), this.radii[i], front ? AXLE_F : AXLE_R);
+      pivot.position.set(side * ((front ? 0.5 : 0.53) + w / 2), this.radii[i], front ? AXLE_F : AXLE_R);
       mesh.scale.set(w, this.radii[i], this.radii[i]);
     });
     // il telaio poggia sui due assali: ruote diverse = assetto inclinato
@@ -208,8 +127,10 @@ export class KartView {
   setKnobs(on) {
     if (this.knobs === on) return;
     this.knobs = on;
-    const g = on ? sharedGeo('knobs', () => wheelGeo(true)) : shared.wheel;
-    for (const w of this.wheels) w.mesh.geometry = g;
+    for (const w of this.wheels) {
+      w.road.visible = !on;
+      w.knobs.visible = on;
+    }
   }
 
   /** Posizione in mondo di una ruota posteriore (0 sinistra, 1 destra). */
@@ -242,11 +163,9 @@ export class KartView {
     // ruote
     this.spinWheel += k.v * dt;
     this.setKnobs(k.tyres > 0);
-    const grow = this.knobs ? 1.14 : 1;
     this.wheels.forEach(({ pivot, mesh }, i) => {
       if (i < 2) pivot.rotation.y = -k.steer * 0.55;
       mesh.rotation.x = this.spinWheel / this.radii[i];
-      mesh.scale.y = mesh.scale.z = this.radii[i] * grow;
     });
     this.driver.rotation.z = k.steer * 0.12;
     this.driver.rotation.y = -k.steer * 0.18;
@@ -255,11 +174,11 @@ export class KartView {
     // energy drink: tutto il kart brilla e cambia colore
     const glow = k.energy > 0;
     const blink = k.energy > 0 && k.energy < 1.6 ? 0.5 + 0.5 * Math.sin(this.t * 26) : 1;
-    for (const m of [this.mat, this.wheelMat]) {
-      if (glow) m.emissive.setHSL((this.t * 1.7) % 1, 1, 0.42 * blink);
+    for (const m of [this.paint, this.trim, this.frontMat, this.planeMat]) {
+      if (glow) m.emissive.setHSL((this.t * 1.7) % 1, 1, 0.27 * blink);
       else m.emissive.setHex(0);
     }
-    if (glow) this.rearMat.emissive.copy(this.mat.emissive);
+    if (glow) this.rearMat.emissive.copy(this.paint.emissive);
     else if (k.plug > 0) this.rearMat.emissive.setRGB(0.45 + 0.25 * Math.sin(this.t * 22), 0.02, 0.8);
     else this.rearMat.emissive.setHex(0);
 
@@ -289,7 +208,7 @@ export class KartView {
     this.coreMat.color.set('#fff4c4');
 
     this.shadow.position.set(pose.x, 0.03, pose.z);
-    const sh = this.base * this.scale * (flying ? 1.5 : 1.12) * Math.max(0.45, 1 - pose.y * 0.1);
+    const sh = this.base * this.scale * (flying ? 1.5 : 0.98) * Math.max(0.45, 1 - pose.y * 0.1);
     this.shadow.scale.set(sh, 1, sh * 1.25);
     this.shadow.rotation.y = pose.h + this.yaw;
   }
@@ -301,9 +220,7 @@ export class KartView {
   dispose() {
     this.root.removeFromParent();
     this.shadow.removeFromParent();
-    this.body.geometry.dispose();
-    this.driver.geometry.dispose();
     this.plane.geometry.dispose();
-    for (const m of [this.mat, this.wheelMat, this.rearMat, this.driftMat, this.boostMat, this.coreMat, this.shadow.material]) m.dispose();
+    for (const m of [this.paint, this.trim, this.frontMat, this.rearMat, this.planeMat, this.driftMat, this.boostMat, this.coreMat, this.shadow.material]) m.dispose();
   }
 }

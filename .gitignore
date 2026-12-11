@@ -1,2 +1,6 @@
 node_modules
 dist
+# si rigenerano con assets/sorgenti/crea_kart.py
+assets/controllo/
+*.blend
+*.blend1

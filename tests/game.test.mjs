@@ -6,6 +6,7 @@ import { collideKarts, createKart, hitKart, stepKart } from '../src/sim/kart.js'
 import { createRace, stepRace } from '../src/sim/race.js';
 import { buildLook, buildParams, pointsUsed, sanitizeBuild } from '../src/sim/stats.js';
 import { makeRng } from '../src/sim/util.js';
+import { checkKart } from '../tools/check-kart.mjs';
 import { runRace, track } from '../tools/sim.mjs';
 
 const EVEN = { weight: 5, speed: 5, accel: 5, drift: 5 };
@@ -276,4 +277,8 @@ test('100 gare: nessuno resta incastrato o esce dal mondo', () => {
     } });
     assert.equal(race.finished, 8, `seme ${s}`);
   }
+});
+
+test('il modello del kart rispetta le specifiche', () => {
+  assert.deepEqual(checkKart('assets/kart-basico.glb').problems, []);
 });

@@ -8,6 +8,7 @@ import { createRace, stepRace, useItem } from './sim/race.js';
 import { buildTrack } from './sim/track.js';
 import { TEST_TRACK } from './sim/tracks.js';
 import { makeRng } from './sim/util.js';
+import { loadKartModel } from './render/kartModel.js';
 import { GarageView, RaceView, Stage } from './render/stage.js';
 import { Garage } from './ui/garage.js';
 import { formatTime, Hud } from './ui/hud.js';
@@ -192,8 +193,13 @@ document.addEventListener('gesturestart', (e) => e.preventDefault());
 $('#turntable').addEventListener('pointermove', (e) => { if (showroom && e.buttons) showroom.drag = e.movementX * 0.004; });
 
 setupInstall();
-openGarage();
-requestAnimationFrame(frame);
+loadKartModel().then(() => {
+  openGarage();
+  requestAnimationFrame(frame);
+}, (err) => {
+  console.error(err);
+  $('#loading').innerHTML = '<p>Non riesco a caricare il kart.</p><button class="main" onclick="location.reload()">Riprova</button>';
+});
 
 if (import.meta.env.DEV) {
   window.kart = {

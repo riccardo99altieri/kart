@@ -81,7 +81,7 @@ try {
   errors.length = 0;
   await cdp('Page.navigate', { url });
   await wait(2000);
-  console.log('senza rete si apre:', await js('document.title === "Kart" && !!document.querySelector("#stats .stat")'));
+  console.log('senza rete si apre:', await js('document.body.dataset.screen === "garage"'));
   await shot('offline.png');
   console.log('errori:', errors.length ? errors : 'nessuno');
 } finally {

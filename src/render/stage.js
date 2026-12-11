@@ -55,8 +55,8 @@ export class GarageView {
     this.scene.background = new THREE.Color('#2a1d52');
     lights(this.scene);
     const stand = merge([
-      part(new THREE.CylinderGeometry(2.15, 2.3, 0.3, 40), '#ffd21f', { p: [0, -0.16, 0] }),
-      part(new THREE.CylinderGeometry(2, 2, 0.06, 40), '#4a3586', { p: [0, 0, 0] }),
+      part(new THREE.CylinderGeometry(1.72, 1.86, 0.28, 48), '#ffd21f', { p: [0, -0.16, 0] }),
+      part(new THREE.CylinderGeometry(1.6, 1.6, 0.06, 48), '#4a3586', { p: [0, 0, 0] }),
       part(new THREE.CylinderGeometry(9, 9, 0.1, 40), '#35256a', { p: [0, -0.36, 0] }),
     ]);
     this.scene.add(new THREE.Mesh(stand, toon()));
@@ -82,7 +82,7 @@ export class GarageView {
     const w = window.innerWidth, h = window.innerHeight;
     cam.setViewOffset(w, h, w * 0.25, -h * 0.02, w, h);
     const far = Math.max(1, 2.6 / (w / h)); // schermi meno larghi: la pedana deve stare nella sua metà
-    cam.position.set(0, 0.55 + 1.95 * far, 7.2 * far);
+    cam.position.set(0, 0.55 + 1.6 * far, 5.8 * far);
     cam.lookAt(0, 0.55, 0);
     cam.updateProjectionMatrix();
     this.stage.render(this.scene);
