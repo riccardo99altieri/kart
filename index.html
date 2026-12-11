@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <title>Kart</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="description" content="Corse di kart frenetiche, con derapate e strumenti.">
+  <meta name="theme-color" content="#2a1d52">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Kart">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" href="./icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="./icon-180.png">
+</head>
+<body data-screen="garage">
+  <canvas id="view"></canvas>
+
+  <!-- GARAGE -->
+  <section id="garage" class="screen">
+    <div id="turntable"></div>
+    <header>
+      <h1>Garage</h1>
+      <button id="install" class="ghost" hidden>Installa</button>
+    </header>
+    <div id="builds" aria-label="Build salvate"></div>
+    <div class="panel">
+      <p id="points"><b id="points-left">0</b> <span id="points-word">punti da spendere</span></p>
+      <div id="stats"></div>
+      <footer>
+        <button id="save" class="plain">Salva build</button>
+        <div id="level" role="group" aria-label="Avversari">
+          <button value="easy">Facile</button><button value="normal">Normale</button><button value="hard">Difficile</button>
+        </div>
+        <button id="start" class="main">Corri</button>
+      </footer>
+    </div>
+  </section>
+
+  <!-- GARA -->
+  <section id="race" class="screen">
+    <div id="lines"></div>
+    <div id="pad"></div>
+    <div id="arrow-l" class="arrow"></div>
+    <div id="arrow-r" class="arrow"></div>
+    <div id="steer" data-level="off"><span class="zone"></span><i id="needle"></i></div>
+    <div class="corner">
+      <button id="pause" aria-label="Pausa"></button>
+      <canvas id="map"></canvas>
+    </div>
+    <div class="score"><span id="lap"></span><strong id="place"></strong></div>
+    <div id="effects"></div>
+    <button id="item" aria-label="Usa lo strumento"><span id="item-icon"></span><b id="item-count"></b></button>
+    <div id="alarm" aria-label="Laser in arrivo"></div>
+    <div id="wrong">Contromano!</div>
+    <div id="big" aria-live="polite"></div>
+    <div id="hint" aria-live="polite"></div>
+
+    <div id="paused" class="sheet">
+      <h2>Pausa</h2>
+      <button id="resume" class="main">Riprendi</button>
+      <button data-go="restart" class="plain">Ricomincia</button>
+      <button data-go="garage" class="plain">Torna al garage</button>
+    </div>
+
+    <div id="results" class="sheet">
+      <h2 id="results-title"></h2>
+      <ol id="ranking"></ol>
+      <div class="sheet-row">
+        <button data-go="garage" class="plain">Garage</button>
+        <button data-go="restart" class="main">Rivincita</button>
+      </div>
+    </div>
+  </section>
+
+  <dialog id="name-dialog">
+    <form method="dialog" id="name-form">
+      <label for="name">Nome della build</label>
+      <input id="name" maxlength="16" autocomplete="off" required>
+      <div class="sheet-row">
+        <button type="button" class="plain" onclick="this.closest('dialog').close()">Annulla</button>
+        <button value="ok" class="main">Salva</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="ios-help">
+    <form method="dialog">
+      <p>Per installare il gioco su iPhone apri il menu <b>Condividi</b> di Safari e scegli <b>Aggiungi alla schermata Home</b>.</p>
+      <button class="main">Ho capito</button>
+    </form>
+  </dialog>
+
+  <div id="turn"><div id="turn-icon"></div><p>Gira il telefono in orizzontale</p></div>
+  <div id="toast" role="status"></div>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>

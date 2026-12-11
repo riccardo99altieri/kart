@@ -1,0 +1,279 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { ITEM, STAT_POINTS, STEER, TICK } from '../src/sim/config.js';
+import { ITEMS, rollItem, useItem } from '../src/sim/items.js';
+import { collideKarts, createKart, hitKart, stepKart } from '../src/sim/kart.js';
+import { createRace, stepRace } from '../src/sim/race.js';
+import { buildLook, buildParams, pointsUsed, sanitizeBuild } from '../src/sim/stats.js';
+import { makeRng } from '../src/sim/util.js';
+import { runRace, track } from '../tools/sim.mjs';
+
+const EVEN = { weight: 5, speed: 5, accel: 5, drift: 5 };
+const plain = { wallDist: () => -99, isRoad: () => true, barriers: [] }; // asfalto infinito
+const mud = { ...plain, isRoad: () => false };
+
+/** Guida un kart per `secs` secondi e raccoglie gli eventi. */
+function drive(k, secs, dir = 0, ground = plain) {
+  const ev = [];
+  for (let t = 0; t < secs; t += TICK) {
+    k.dir = typeof dir === 'function' ? dir(k) : dir;
+    stepKart(k, ground, TICK, (e) => ev.push(e));
+  }
+  return ev;
+}
+const moving = (build = EVEN) => { const k = createKart(0, build); k.v = k.p.vmax; return k; };
+
+/** Gara ferma sul rettilineo, coi kart in fila a distanza nota: il primo è karts[0]. */
+function lineUp(n = 4, gap = 20) {
+  const karts = Array.from({ length: n }, () => createKart(0, EVEN));
+  const race = createRace({ track, karts, seed: 4, countdown: 0 });
+  race.boxes.length = 0;
+  karts.forEach((k, i) => {
+    const s = 30 + (n - i) * gap;
+    const p = track.at(s, 0);
+    Object.assign(k, { x: p.x, z: p.z, h: p.a, mh: p.a, s, prog: s, v: 0.01, idx: -1 });
+  });
+  stepRace(race);
+  race.events.length = 0;
+  return race;
+}
+const give = (race, k, type, count = 1) => { k.item = { type, count }; assert.ok(useItem(race, k)); };
+function run(race, secs, each) {
+  const ev = [];
+  for (let t = 0; t < secs; t += TICK) { stepRace(race); ev.push(...race.events); race.events.length = 0; each?.(); }
+  return ev;
+}
+
+test('le ruote restano dove le lascio', () => {
+  const k = moving();
+  drive(k, 0.15, -1);
+  const s = k.steer;
+  assert.ok(s < -STEER.straightZone && s > -STEER.driftOn);
+  drive(k, 1.5);
+  assert.equal(k.steer, s);
+  assert.ok(!k.drifting);
+  assert.ok(Math.abs(k.h) > 0.3, 'continua a curvare da solo');
+});
+
+test('oltre una certa inclinazione parte la derapata, con tre livelli', () => {
+  const k = moving();
+  const ev = drive(k, 5, 1);
+  assert.ok(k.drifting);
+  assert.deepEqual(ev.filter((e) => e.type === 'level').map((e) => e.level), [1, 2, 3]);
+});
+
+test('ruote dritte: parte il mini turbo, più forte a ogni colore', () => {
+  const gain = [1, 2, 3].map((lv) => {
+    const k = moving();
+    while (k.level < lv) drive(k, TICK, 1);
+    while (k.drifting) drive(k, TICK, (q) => (Math.abs(q.steer) <= STEER.driftZone ? 0 : -Math.sign(q.steer)));
+    assert.equal(k.steer, 0);
+    assert.ok(k.boostT > 0);
+    return k.boostT * k.boostMul;
+  });
+  assert.ok(gain[0] < gain[1] && gain[1] < gain[2]);
+});
+
+test('zigzag: passando dall\'altra parte senza fermarsi la derapata e la carica restano', () => {
+  const k = moving();
+  while (k.level < 1) drive(k, TICK, 1);
+  const before = k.charge;
+  const ev = drive(k, 1, -1);
+  assert.ok(k.steer < -STEER.driftOn);
+  assert.ok(k.drifting && k.charge > before);
+  assert.ok(!ev.some((e) => e.type === 'miniturbo'));
+});
+
+test('strisciando contro il muro la derapata non si carica', () => {
+  const wall = { ...plain, wallDist: (x) => -x - 3, wallNormal: () => ({ x: 1, z: 0 }) }; // muro a x = -3
+  const k = moving();
+  Object.assign(k, { x: -1.5, h: -0.3, mh: -0.3, steer: 0.7 });
+  drive(k, 1.2, (q) => { q.h = q.mh = -0.3; q.v = 30; return 0; }, wall);
+  assert.ok(k.drifting && k.level === 0 && k.charge < 0.3, `carica ${k.charge.toFixed(2)}`);
+});
+
+test('c\'è il tempo di fermarsi dritti', () => {
+  const k = moving();
+  while (k.level < 1) drive(k, TICK, 1);
+  let t = 0;
+  drive(k, 1, (q) => { if (Math.abs(q.steer) <= STEER.driftZone) t += TICK; return -1; });
+  assert.ok(t > 0.22, `finestra di ${t.toFixed(2)} s`);
+});
+
+test('candela viola: fiamme viola quasi subito, per 20 secondi', () => {
+  const time = (plug) => { const k = moving(); k.plug = plug; let t = 0; while (k.level < 3) { drive(k, TICK, 1); t += TICK; } return t; };
+  assert.ok(time(20) < 1);
+  assert.ok(time(0) > 2);
+  assert.equal(ITEM.plug.t, 20);
+});
+
+test('fuoristrada: si rallenta, il peso aiuta, gli strumenti giusti annullano', () => {
+  const speed = (build, setup = () => {}) => { const k = moving(build); setup(k); drive(k, 1, 0, mud); return k.v / k.p.vmax; };
+  const light = speed({ weight: 0, speed: 7, accel: 7, drift: 6 });
+  const heavy = speed({ weight: 10, speed: 4, accel: 3, drift: 3 });
+  assert.ok(light < 0.6 && heavy > light + 0.2);
+  assert.ok(speed(EVEN, (k) => (k.tyres = ITEM.tyres.t)) > 0.99, 'gomme tassellate');
+  assert.ok(speed(EVEN, (k) => (k.energy = 7)) > 0.99, 'energy drink');
+  assert.ok(speed(EVEN, (k) => Object.assign(k, { boostT: 1.25, boostMul: 1.4, boostSafe: true })) > 0.99, 'nitro');
+  assert.equal(ITEM.tyres.t, 10);
+});
+
+test('scontri: il più leggero viene sbalzato di più', () => {
+  const a = moving({ weight: 10, speed: 4, accel: 3, drift: 3 });
+  const b = moving({ weight: 0, speed: 7, accel: 7, drift: 6 });
+  Object.assign(a, { x: 0, ex: 5 });
+  Object.assign(b, { id: 1, x: 1.5, ex: -5 });
+  collideKarts(a, b, () => {});
+  assert.ok(Math.abs(b.ex + 5) > Math.abs(a.ex - 5) * 2);
+});
+
+test('olio: testacoda per chi ci passa', () => {
+  const race = lineUp(2, 12);
+  const [first, second] = race.order;
+  give(race, first, 'oil');
+  run(race, 3);
+  assert.equal(second.stats.hits, 1);
+});
+
+test('laser verde: rimbalza sui muri', () => {
+  const race = lineUp(1);
+  const k = race.karts[0];
+  k.h += 0.9;
+  give(race, k, 'green');
+  const ev = run(race, 2, () => { k.v = 0; });
+  assert.ok(ev.filter((e) => e.type === 'ricochet').length >= 2);
+});
+
+test('laser rosso: colpisce chi sta davanti, non il primo', () => {
+  const race = lineUp(4, 22);
+  const [p1, p2, p3] = race.order;
+  give(race, p3, 'red');
+  const ev = run(race, 3);
+  const hit = ev.filter((e) => e.type === 'hit' && e.kind === 'red');
+  assert.deepEqual(hit.map((e) => e.kart), [p2.id]);
+  assert.equal(p1.stats.hits, 0);
+});
+
+test('laser blu: solo il primo, sorvolando gli altri', () => {
+  const race = lineUp(5, 22);
+  const order = [...race.order];
+  give(race, order[4], 'blue');
+  const ev = run(race, 6);
+  assert.deepEqual(ev.filter((e) => e.type === 'hit').map((e) => e.kart), [order[0].id]);
+});
+
+test('i tripli hanno tre unità da usare quando si vuole', () => {
+  const race = lineUp(1);
+  const k = race.karts[0];
+  k.item = { type: 'nitro', count: 3 };
+  for (const left of [2, 1]) { useItem(race, k); assert.equal(k.item.count, left); }
+  useItem(race, k);
+  assert.equal(k.item, null);
+  assert.deepEqual(Object.keys(ITEMS).filter((t) => ITEMS[t].triple).sort(), ['blue', 'green', 'nitro', 'oil', 'red']);
+});
+
+test('fulmine: piccoli, lenti e senza strumento; il primo più a lungo', () => {
+  const race = lineUp(5);
+  const order = [...race.order];
+  order.forEach((k) => (k.item = { type: 'nitro', count: 1 }));
+  give(race, order[4], 'lightning');
+  const t = order.slice(0, 4).map((k) => k.shrink);
+  assert.ok(t[0] > t[1] && t[1] > t[2] && t[2] > t[3] && t[3] > 0);
+  assert.ok(order.slice(0, 4).every((k) => k.item === null));
+  assert.equal(order[4].shrink, 0);
+});
+
+test('energy drink: invulnerabile e fa danno a chi tocca', () => {
+  const race = lineUp(2, 10);
+  const [a, b] = race.order;
+  give(race, b, 'energy');
+  assert.equal(hitKart(b, race.emit), false);
+  run(race, 2, () => { a.v = 0; });
+  assert.equal(a.stats.hits, 1);
+  assert.equal(b.stats.hits, 0);
+});
+
+test('aereo: guida da solo, velocissimo, e resta in pista', () => {
+  const race = lineUp(1);
+  const k = race.karts[0];
+  const from = k.prog;
+  give(race, k, 'plane');
+  let out = 0;
+  run(race, ITEM.plane.t - 0.1, () => { if (Math.abs(k.lat) > track.road) out++; });
+  assert.ok(k.prog - from > 200, `${(k.prog - from).toFixed(0)} m`);
+  assert.equal(out, 0);
+  assert.equal(k.stats.hits, 0);
+});
+
+test('molle: due salti, e ogni atterraggio colpisce chi è vicino', () => {
+  const race = lineUp(2, 60);
+  const [a, b] = race.order;
+  give(race, a, 'spring');
+  let top = 0;
+  const ev = run(race, 2.3, () => { top = Math.max(top, a.y); if (a.hops === 1 && a.vy > 0 && b.stats.hits === 0) Object.assign(b, { x: a.x + 3, z: a.z }); });
+  assert.equal(ev.filter((e) => e.type === 'jump' && e.kart === a.id).length, 2);
+  assert.equal(ev.filter((e) => e.type === 'shockwave').length, 2);
+  assert.ok(top > 3);
+  assert.equal(b.stats.hits, 1);
+});
+
+test('molle: si salta la barriera del tornante e si taglia', () => {
+  const bar = track.barriers[0];
+  const cross = (spring) => {
+    const race = lineUp(1);
+    const k = race.karts[0];
+    Object.assign(k, { x: 130, z: -50, h: -Math.PI / 2, mh: -Math.PI / 2, v: 30, steer: 0 });
+    if (spring) give(race, k, 'spring');
+    run(race, 0.8);
+    return k.x < bar.a.x - 2;
+  };
+  assert.equal(cross(false), false);
+  assert.equal(cross(true), true);
+});
+
+test('aereo e fulmine solo a chi è indietro; il primo non trova laser blu o rossi', () => {
+  const rng = makeRng(9);
+  const draw = (rank) => new Set(Array.from({ length: 4000 }, () => rollItem(rank, 8, rng).type));
+  const first = draw(1), last = draw(8);
+  for (const t of ['plane', 'lightning', 'blue', 'red', 'energy']) assert.ok(!first.has(t), t);
+  assert.ok(last.has('plane') && last.has('lightning'));
+  for (const t of Object.keys(ITEMS)) assert.ok([...Array(8)].some((_, i) => draw(i + 1).has(t)), `${t} esce`);
+});
+
+test('build: 20 punti, da 0 a 10, anche se il salvataggio è rovinato', () => {
+  assert.equal(pointsUsed(sanitizeBuild({ weight: 99, speed: 10, accel: 10, drift: 'x' })), STAT_POINTS);
+  assert.equal(pointsUsed(sanitizeBuild(null)), 0);
+  assert.deepEqual(sanitizeBuild(EVEN), EVEN);
+});
+
+test('le statistiche cambiano fisica e aspetto nel verso giusto', () => {
+  const lo = { weight: 0, speed: 0, accel: 0, drift: 0 }, hi = { weight: 10, speed: 10, accel: 10, drift: 10 };
+  const a = buildParams(lo), b = buildParams(hi);
+  assert.ok(b.mass > a.mass && b.offroadKeep > a.offroadKeep && b.vmax > a.vmax && b.tau < a.tau && b.chargeTime < a.chargeTime && b.boostPower > a.boostPower);
+  const only = (k) => buildLook({ ...lo, [k]: 10 });
+  const base = buildLook(lo);
+  assert.ok(only('weight').size > base.size);
+  assert.ok(only('speed').noseWidth < base.noseWidth);
+  assert.ok(only('accel').rearWheel < base.rearWheel);
+  assert.equal(base.frontWheel, base.rearWheel);
+  assert.ok(only('drift').rearWheel > base.rearWheel && only('drift').frontWheel < base.frontWheel);
+});
+
+test('gara intera: tutti arrivano, stesso seme stesso risultato', () => {
+  const a = runRace(Array(8).fill(EVEN), { seed: 12 });
+  const b = runRace(Array(8).fill(EVEN), { seed: 12 });
+  assert.equal(a.finished, 8);
+  assert.deepEqual(a.order.map((k) => k.finish), b.order.map((k) => k.finish));
+  assert.ok(a.order[0].finish > 75 && a.order[7].finish < 130);
+});
+
+test('100 gare: nessuno resta incastrato o esce dal mondo', () => {
+  const rng = makeRng(3);
+  const any = () => sanitizeBuild({ weight: rng() * 11, speed: rng() * 11, accel: rng() * 11, drift: 20 });
+  for (let s = 1; s <= 100; s++) {
+    const race = runRace(Array.from({ length: 8 }, any), { seed: s, skill: s % 2 ? 0.3 : 0.9, onStep: (r) => {
+      for (const k of r.karts) if (!(track.wallDist(k.x, k.z) < 0.5)) assert.fail(`kart fuori dal muro, seme ${s}`);
+    } });
+    assert.equal(race.finished, 8, `seme ${s}`);
+  }
+});

@@ -1,0 +1,112 @@
+import { ITEM, LAPS, TICK } from './config.js';
+import { thinkAi } from './ai.js';
+import { stepItems, useItem } from './items.js';
+import { collideKarts, hitKart, respawn, stepKart } from './kart.js';
+import { makeRng, wrapAngle } from './util.js';
+
+/**
+ * Una gara completa, senza grafica: la pagina la disegna, i test la fanno correre da sola.
+ * `karts` arrivano già in ordine di griglia.
+ */
+export function createRace({ track, karts, seed = 1, laps = LAPS, countdown = 3 }) {
+  const race = {
+    track, karts, laps,
+    rng: makeRng(seed),
+    time: -countdown,
+    boxes: track.boxes.map((b) => ({ ...b, cool: 0 })),
+    oils: [], lasers: [],
+    events: [],
+    order: [...karts],
+    nextId: 1,
+    finished: 0,
+    cutBreakEven: 0.71, // sopra questa tenuta nel fuoristrada la scorciatoia conviene da sola
+  };
+  race.emit = (e) => race.events.push(e);
+
+  karts.forEach((k, i) => {
+    k.id = i;
+    const back = 6 + i * 4.5;
+    const p = track.at(-back, i % 2 ? 3.4 : -3.4);
+    Object.assign(k, { x: p.x, z: p.z, h: p.a, mh: p.a, prog: -back, s: track.wrapS(-back), rank: i + 1 });
+    k.idx = track.locate(k.x, k.z).i;
+  });
+  return race;
+}
+
+export function stepRace(race, dt = TICK) {
+  const { track, karts, emit } = race;
+  const before = race.time;
+  race.time += dt;
+  if (race.time < 0) {
+    if (Math.ceil(-before) !== Math.ceil(-race.time)) emit({ type: 'count', n: Math.ceil(-race.time) });
+    // durante il conto alla rovescia si può già inclinare le ruote, ma non partire
+    return;
+  }
+  if (before < 0) emit({ type: 'go' });
+
+  for (const k of karts) if (k.ai) thinkAi(race, k, dt);
+  for (const k of karts) stepKart(k, track, dt, emit);
+  for (let i = 0; i < karts.length; i++) {
+    for (let j = i + 1; j < karts.length; j++) collideKarts(karts[i], karts[j], emit);
+  }
+  shockwaves(race);
+  stepItems(race, dt);
+  for (const k of karts) updateProgress(race, k, dt);
+  rank(race);
+}
+
+/** Onda d'urto di chi atterra con le molle. */
+function shockwaves(race) {
+  for (const e of race.events) {
+    if (e.type !== 'shockwave' || e.done) continue;
+    e.done = true;
+    const me = race.karts[e.kart];
+    for (const k of race.karts) {
+      if (k !== me && k.y < 1.5 && Math.hypot(k.x - e.x, k.z - e.z) < ITEM.spring.radius) hitKart(k, race.emit, me, 'shockwave');
+    }
+  }
+}
+
+function updateProgress(race, k, dt) {
+  const { track } = race;
+  const loc = track.locate(k.x, k.z, k.idx);
+  k.idx = loc.i;
+  k.lat = loc.lat;
+  k.cut = loc.cut;
+  let ds = loc.s - k.s;
+  if (ds > track.length / 2) ds -= track.length;
+  else if (ds < -track.length / 2) ds += track.length;
+  k.s = loc.s;
+  k.prog += ds;
+
+  const lap = Math.max(1, Math.floor(k.prog / track.length) + 1);
+  if (lap > k.lap) {
+    k.lap = lap;
+    if (lap <= race.laps) race.emit({ type: 'lap', kart: k.id, lap });
+  }
+  if (!k.finish && k.prog >= race.laps * track.length) {
+    k.finish = race.time;
+    k.item = null;
+    k.roulette = 0;
+    race.finished++;
+    race.emit({ type: 'finish', kart: k.id, place: race.finished });
+  }
+
+  // contromano o incastrato: si torna in pista
+  const along = k.cut >= 0 ? track.cutAt(k.cut).a : track.pts[k.idx].a;
+  const backwards = Math.abs(wrapAngle(k.mh - along)) > 2 && k.v > 4 && k.spin <= 0;
+  k.wrong = backwards ? k.wrong + dt : 0;
+  k.stuck = k.v < 3 && k.spin <= 0 && race.time > 2 ? k.stuck + dt : 0;
+  if (k.wrong > 2.5 || k.stuck > 2) respawn(k, track, race.emit);
+}
+
+function rank(race) {
+  race.order.sort((a, b) => {
+    if (a.finish && b.finish) return a.finish - b.finish;
+    if (a.finish || b.finish) return a.finish ? -1 : 1;
+    return b.prog - a.prog;
+  });
+  race.order.forEach((k, i) => (k.rank = i + 1));
+}
+
+export { useItem };

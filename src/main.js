@@ -1,0 +1,214 @@
+import '@fontsource/lilita-one/latin-400.css';
+import '@fontsource/nunito/latin-800.css';
+import './style.css';
+import { RACERS, STAT_POINTS, TICK } from './sim/config.js';
+import { createAi } from './sim/ai.js';
+import { createKart } from './sim/kart.js';
+import { createRace, stepRace, useItem } from './sim/race.js';
+import { buildTrack } from './sim/track.js';
+import { TEST_TRACK } from './sim/tracks.js';
+import { makeRng } from './sim/util.js';
+import { GarageView, RaceView, Stage } from './render/stage.js';
+import { Garage } from './ui/garage.js';
+import { formatTime, Hud } from './ui/hud.js';
+import { UI } from './ui/icons.js';
+import { Input } from './ui/input.js';
+import { setupInstall } from './ui/install.js';
+import { store } from './ui/store.js';
+
+const $ = (s) => document.querySelector(s);
+const MY_COLOR = '#ff3d55';
+const RIVALS = [
+  ['Pistacchio', '#1fc98b'], ['Zaffiro', '#2f8bff'], ['Limone', '#ffc31f'], ['Mirtillo', '#a03cff'],
+  ['Mango', '#ff7a1f'], ['Menta', '#22d3ee'], ['Lampone', '#ff5fb0'],
+];
+// bravura e passo degli avversari
+const LEVEL = { easy: [0.3, 0.9], normal: [0.65, 0.955], hard: [0.95, 1] };
+
+const stage = new Stage($('#view'));
+const track = buildTrack(TEST_TRACK);
+const input = new Input($('#pad'), { onItem: fire, onPause: () => pause(!game?.paused) });
+let game = null; // gara in corso, null = garage
+let showroom = null;
+
+for (const [id, icon] of [['#arrow-l', UI.left], ['#arrow-r', UI.right], ['#pause', UI.pause], ['#turn-icon', UI.rotate]]) $(id).innerHTML = icon;
+
+const garage = new Garage({ onChange: (b) => showroom?.setBuild(b), onStart: startRace });
+
+function show(name) {
+  document.body.dataset.screen = name;
+}
+
+function openGarage() {
+  endRace();
+  showroom = new GarageView(stage, garage.build, MY_COLOR);
+  show('garage');
+}
+
+/** Build casuale da 20 punti per un avversario. */
+function rivalBuild(rng) {
+  const b = { weight: 2, speed: 2, accel: 2, drift: 2 };
+  const keys = Object.keys(b);
+  for (let left = STAT_POINTS - 8; left > 0;) {
+    const k = keys[Math.floor(rng() * 4)];
+    if (b[k] < 10) { b[k]++; left--; }
+  }
+  return b;
+}
+
+function startRace() {
+  goFullscreen();
+  showroom?.dispose();
+  showroom = null;
+  endRace();
+
+  const seed = (Math.random() * 2 ** 31) | 0;
+  const rng = makeRng(seed);
+  const [skill, pace] = LEVEL[store.level];
+  const karts = RIVALS.slice(0, RACERS - 1).map(([name, color]) => {
+    const k = createKart(0, rivalBuild(rng), { name, color, ai: createAi(rng, Math.min(1, skill + (rng() - 0.5) * 0.2)) });
+    k.p.vmax *= pace * (0.985 + rng() * 0.03);
+    return k;
+  }).sort(() => rng() - 0.5);
+  const me = createKart(0, garage.build, { name: 'Tu', color: MY_COLOR, isPlayer: true });
+  karts.splice(5, 0, me);
+
+  const race = createRace({ track, karts, seed });
+  game = { race, me, view: new RaceView(stage, race, me), hud: new Hud(race, me, { tutorial: !store.taught }), acc: 0, paused: false, over: false, listT: 0 };
+  input.reset();
+  input.enabled = true;
+  show('race');
+  $('#results').classList.remove('on');
+  $('#paused').classList.remove('on');
+}
+
+function endRace() {
+  if (!game) return;
+  game.view.dispose();
+  game = null;
+  input.enabled = false;
+}
+
+function pause(on) {
+  if (!game || game.over) return;
+  game.paused = on;
+  input.reset();
+  $('#paused').classList.toggle('on', on);
+}
+
+function fire() {
+  if (game && !game.paused && game.race.time > 0) useItem(game.race, game.me);
+}
+
+function finishRace() {
+  const { me } = game;
+  game.over = true;
+  store.taught = true;
+  input.enabled = false;
+  // dopo il traguardo il kart prosegue da solo
+  me.ai = createAi(game.race.rng, 0.7);
+  const id = game;
+  setTimeout(() => {
+    if (game !== id) return;
+    $('#results-title').textContent = me.rank === 1 ? 'Hai vinto!' : `${me.rank}º posto`;
+    paintResults();
+    $('#results').classList.add('on');
+  }, 1600);
+}
+
+function paintResults() {
+  const { race, me } = game;
+  $('#ranking').innerHTML = race.order.map((k) => `<li class="${k === me ? 'me' : ''}" style="--c:${k.color}"><b>${k.rank}</b><i></i><span>${k.name}</span><time>${k.finish ? formatTime(k.finish) : 'in corsa'}</time></li>`).join('');
+}
+
+// --- ciclo principale: fisica a passo fisso, disegno alla velocità dello schermo ---
+let last = performance.now();
+let manual = false; // solo nei test: il tempo avanza a comando
+function frame(now) {
+  requestAnimationFrame(frame);
+  const raw = (now - last) / 1000;
+  last = now;
+  if (!manual) tick(raw);
+}
+
+function tick(raw) {
+  const dt = Math.min(0.1, raw);
+  if (!game) return showroom?.update(dt);
+
+  const { race, me, view, hud } = game;
+  if (!game.paused) {
+    if (raw < 0.2) stage.watch(raw);
+    game.acc += dt;
+    while (game.acc >= TICK) {
+      view.savePrev();
+      if (!me.ai) me.dir = input.dir;
+      if (race.time < 0) aimBeforeStart(me);
+      stepRace(race);
+      game.acc -= TICK;
+      for (const e of race.events) {
+        view.onEvent(e);
+        hud.onEvent(e);
+        if (e.type === 'finish' && e.kart === me.id) finishRace();
+      }
+      race.events.length = 0;
+    }
+    hud.update(dt, me.ai ? 0 : input.dir);
+    if (game.over && (game.listT += dt) > 0.5) {
+      game.listT = 0;
+      paintResults();
+    }
+  }
+  view.update(game.acc / TICK, dt, game.paused);
+}
+
+/** Durante il conto alla rovescia le ruote si possono già girare. */
+function aimBeforeStart(me) {
+  if (me.dir) me.steer = Math.max(-0.5, Math.min(0.5, me.steer + me.dir * 1.5 * TICK));
+  else if (Math.abs(me.steer) < 0.12) me.steer = 0;
+}
+
+async function goFullscreen() {
+  const phone = matchMedia('(pointer: coarse)').matches;
+  const installed = matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches;
+  if (!phone || installed) return;
+  try {
+    await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
+    await screen.orientation.lock('landscape');
+  } catch {
+    // iPhone e alcuni browser non lo permettono: si gioca comunque
+  }
+}
+
+$('#item').addEventListener('pointerdown', (e) => { e.preventDefault(); fire(); });
+$('#pause').addEventListener('click', () => pause(true));
+$('#resume').addEventListener('click', () => pause(false));
+for (const b of document.querySelectorAll('[data-go=restart]')) b.addEventListener('click', startRace);
+for (const b of document.querySelectorAll('[data-go=garage]')) b.addEventListener('click', openGarage);
+document.addEventListener('visibilitychange', () => { if (document.hidden) pause(true); });
+document.addEventListener('contextmenu', (e) => e.preventDefault());
+document.addEventListener('gesturestart', (e) => e.preventDefault());
+
+// nel garage il kart si gira trascinando
+$('#turntable').addEventListener('pointermove', (e) => { if (showroom && e.buttons) showroom.drag = e.movementX * 0.004; });
+
+setupInstall();
+openGarage();
+requestAnimationFrame(frame);
+
+if (import.meta.env.DEV) {
+  window.kart = {
+    get game() { return game; }, input, stage, garage, fire,
+    /** Fa scorrere il gioco di `secs` secondi; `drive(me, race)` restituisce -1, 0 o 1. */
+    async advance(secs, drive = 'auto') {
+      manual = true;
+      if (drive === 'auto') drive = (await import('./devdrive.js')).autoDrive;
+      for (let t = 0; t < secs; t += 1 / 60) {
+        if (drive && game) {
+          const d = drive(game.me, game.race);
+          input.fingers = d ? [{ id: 'test', dir: d }] : [];
+        }
+        tick(1 / 60);
+      }
+    },
+  };
+}

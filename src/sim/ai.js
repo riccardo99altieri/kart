@@ -1,0 +1,173 @@
+import { STEER } from './config.js';
+import { steerFor } from './kart.js';
+import { useItem } from './items.js';
+import { clamp, wrapAngle } from './util.js';
+
+// L'IA usa gli stessi comandi del giocatore: premere sinistra, destra o niente.
+// skill 0..1: precisione, coraggio in derapata, prontezza.
+
+export function createAi(rng, skill = 0.8) {
+  return {
+    skill,
+    lane: (rng() - 0.5) * 7,
+    laneT: 0,
+    wobble: rng() * 10,
+    react: 0,
+    hold: 0,
+    drift: 0, // verso della derapata voluta
+    useCut: false,
+    decided: false,
+    itemT: 0,
+  };
+}
+
+const canIgnoreDirt = (k) => k.energy > 0 || k.tyres > 2.5 || (k.item && ['nitro', 'tyres', 'energy'].includes(k.item.type));
+
+export function thinkAi(race, k, dt) {
+  const { track, rng } = race;
+  const m = k.ai;
+  if (k.spin > 0 || k.plane > 0) {
+    k.dir = 0;
+    m.drift = 0;
+    return;
+  }
+
+  // ogni tanto cambia corsia
+  m.laneT -= dt;
+  if (m.laneT <= 0) {
+    m.laneT = 2 + rng() * 3;
+    m.lane = (rng() - 0.5) * 8;
+  }
+
+  // scorciatoia: conviene con uno strumento giusto o con un kart pesante
+  if (track.cut) {
+    const toCut = track.wrapS(track.cutFrom - k.s);
+    if (toCut < 45 && !m.decided) {
+      m.decided = true;
+      const worth = canIgnoreDirt(k) || k.p.offroadKeep > race.cutBreakEven;
+      m.useCut = worth && rng() < 0.35 + 0.6 * m.skill;
+    } else if (toCut > 60 && k.cut < 0 && !(toCut > track.length - 40)) {
+      m.decided = false;
+      m.useCut = false;
+    }
+  }
+
+  // --- punto da raggiungere ---
+  const look = 7 + k.v * 0.36;
+  const near = track.turnAhead(k.s, 26); // curva imminente
+  const far = track.turnAhead(k.s + 4, 60);
+  let aim;
+  let curve = near;
+  const inCut = k.cut >= 0;
+  const toCut = track.cut ? track.wrapS(track.cutFrom - k.s) : Infinity;
+  if (m.useCut && (inCut || toCut < 14)) {
+    const len = track.cut.length;
+    const t = inCut ? k.cut : -toCut / len;
+    const ahead = t + look / len;
+    aim = ahead < 1 ? track.cutAt(Math.max(ahead, 0.08)) : track.at(track.cutTo + (ahead - 1) * len, 2);
+    curve = 0;
+    if (inCut && k.item && !k.tyres && !k.energy && k.boostT < 0.1 && ['nitro', 'tyres', 'energy'].includes(k.item.type)) useItem(race, k);
+  } else {
+    // traiettoria: largo prima, all'interno nella curva
+    let lat = m.lane * 0.6 + clamp(curve * 4.5, -5, 5);
+    if (m.useCut && toCut < 45) lat = -5.5;
+    lat = avoid(race, k, lat, look);
+    aim = track.at(k.s + look, clamp(lat, -6.4, 6.4));
+  }
+
+  m.wobble += dt;
+  const noise = Math.sin(m.wobble * 1.7) * 0.05 * (1.2 - m.skill);
+  const alpha = wrapAngle(Math.atan2(aim.x - k.x, aim.z - k.z) - k.mh) + noise;
+  const dist = Math.hypot(aim.x - k.x, aim.z - k.z);
+  let want = steerFor((-2 * Math.max(k.v, 12) * Math.sin(alpha)) / dist);
+
+  // --- derapata: la cerca nelle curve abbastanza lunghe ---
+  if (!k.drifting) {
+    const ok = !k.air && k.v > k.p.vmax * 0.6;
+    if (ok && Math.abs(near) > 0.32 && Math.abs(far) > 0.75 && near * far > 0 && want * near > 0) m.drift = Math.sign(near);
+    else if (Math.abs(near) < 0.2) m.drift = 0;
+    if (m.drift) want = m.drift * Math.max(Math.abs(want), STEER.driftOn + 0.06);
+  } else {
+    const side = Math.sign(k.steer || m.drift);
+    const done = Math.abs(track.turnAhead(k.s, 12 + 8 * m.skill)) < 0.14 && Math.abs(alpha) < 0.2;
+    const flip = near * side < 0 && Math.abs(near) > 0.3 && m.skill > 0.6; // zigzag nella S
+    if (flip) want = -side * Math.max(Math.abs(want), 0.35);
+    else if (done) want = 0;
+    else if (want * side < 0.26) want = side * (want * side < -0.45 ? 0 : 0.26);
+    m.drift = side;
+  }
+
+  // --- comando con un minimo di ritardo, come un dito vero ---
+  m.react -= dt;
+  if (m.react <= 0) {
+    const diff = want - k.steer;
+    const tol = want === 0 ? (k.drifting ? STEER.driftZone : STEER.straightZone) * 0.8 : 0.06;
+    k.dir = Math.abs(diff) > tol ? Math.sign(diff) : 0;
+    m.react = 0.02 + 0.05 * (1 - m.skill);
+  }
+
+  thinkItem(race, k, dt, near);
+}
+
+/** Sposta la traiettoria per prendere un blocco o schivare l'olio. */
+function avoid(race, k, lat, look) {
+  const { track } = race;
+  const fx = Math.sin(k.mh), fz = Math.cos(k.mh);
+  for (const o of race.oils) {
+    const dx = o.x - k.x, dz = o.z - k.z;
+    const f = dx * fx + dz * fz;
+    if (f < 2 || f > 24) continue;
+    const side = -dx * fz + dz * fx; // positivo = olio a destra
+    if (Math.abs(side) < 2.6 && k.ai.skill > 0.45) return k.lat + (side > 0 ? -4 : 4);
+  }
+  if (!k.item && k.roulette <= 0) {
+    let best = null, bd = 42;
+    for (const b of race.boxes) {
+      if (b.cool > 0) continue;
+      const dx = b.x - k.x, dz = b.z - k.z;
+      const f = dx * fx + dz * fz;
+      if (f < 4 || f > 40) continue;
+      const side = Math.abs(-dx * fz + dz * fx);
+      if (side < 7 && f + side * 2 < bd) { bd = f + side * 2; best = b; }
+    }
+    if (best) return track.locate(best.x, best.z, -1).lat;
+  }
+  return lat;
+}
+
+function thinkItem(race, k, dt, near) {
+  const m = k.ai;
+  if (!k.item || k.roulette > 0) {
+    m.itemT = 0.5 + race.rng() * 2.2;
+    m.hold = 0;
+    return;
+  }
+  m.itemT -= dt;
+  m.hold += dt;
+  if (m.itemT > 0) return;
+  const late = m.hold > 9;
+  const straight = Math.abs(near) < 0.15 && !k.drifting;
+  const behind = race.karts.some((o) => o !== k && gap(race, o, k) > 2 && gap(race, o, k) < 14);
+  let go = false;
+  switch (k.item.type) {
+    case 'oil': go = behind || late; break;
+    case 'green': go = late || race.karts.some((o) => o !== k && inSights(k, o)); break;
+    case 'red': go = k.rank > 1 && (late || gap(race, k, race.order[k.rank - 2]) < 70); break;
+    case 'blue': go = k.rank > 1 || late; break;
+    case 'nitro': go = straight && !k.offroad && k.boostT <= 0 && !m.useCut; break;
+    case 'spring': go = late || (straight && behind); break;
+    case 'plug': go = Math.abs(near) > 0.3 || late; break;
+    case 'tyres': go = m.useCut || late; break;
+    default: go = true;
+  }
+  if (go && useItem(race, k)) m.itemT = 0.5 + race.rng() * 1.5;
+}
+
+/** Quanti metri b è davanti ad a. */
+const gap = (race, a, b) => b.prog - a.prog;
+
+function inSights(k, o) {
+  const dx = o.x - k.x, dz = o.z - k.z;
+  const d = Math.hypot(dx, dz);
+  return d > 4 && d < 38 && Math.abs(wrapAngle(Math.atan2(dx, dz) - k.h)) < 0.09;
+}

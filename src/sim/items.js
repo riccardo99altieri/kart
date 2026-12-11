@@ -1,0 +1,272 @@
+import { ITEM } from './config.js';
+import { boost, hitKart, isInvulnerable, jump } from './kart.js';
+import { segDist } from './track.js';
+import { clamp, lerp, wrapAngle } from './util.js';
+
+// Peso di estrazione lungo la classifica: [primo, metà gruppo, ultimo].
+// I "tripli" sono voci a parte, così si regolano da soli.
+export const ITEMS = {
+  oil: { name: "Macchia d'olio", triple: true, odds: [34, 8, 0], odds3: [12, 6, 0] },
+  green: { name: 'Laser verde', triple: true, odds: [28, 13, 2], odds3: [6, 8, 3] },
+  red: { name: 'Laser rosso', triple: true, odds: [0, 17, 6], odds3: [0, 6, 9] },
+  blue: { name: 'Laser blu', triple: true, odds: [0, 2, 5], odds3: [0, 0, 1.5] },
+  nitro: { name: 'Nitro', triple: true, odds: [8, 15, 8], odds3: [0, 8, 15] },
+  energy: { name: 'Energy drink', odds: [0, 2, 14] },
+  plane: { name: 'Aereo', odds: [0, 0, 14] },
+  spring: { name: 'Molle', odds: [6, 8, 4] },
+  lightning: { name: 'Fulmine', odds: [0, 0.6, 6] },
+  plug: { name: 'Candela viola', odds: [4, 7, 5] },
+  tyres: { name: 'Gomme tassellate', odds: [5, 7, 4] },
+};
+
+const oddsAt = ([a, b, c], f) => (f < 0.5 ? lerp(a, b, f * 2) : lerp(b, c, f * 2 - 1));
+
+export function rollItem(rank, racers, rng) {
+  const f = racers > 1 ? (rank - 1) / (racers - 1) : 0;
+  const pool = [];
+  let total = 0;
+  for (const [type, d] of Object.entries(ITEMS)) {
+    pool.push({ type, count: 1, w: oddsAt(d.odds, f) });
+    if (d.triple) pool.push({ type, count: 3, w: oddsAt(d.odds3, f) });
+  }
+  // aereo solo per chi è davvero in fondo
+  for (const e of pool) {
+    if (e.type === 'plane' && rank <= racers * 0.6) e.w = 0;
+    total += e.w;
+  }
+  let r = rng() * total;
+  for (const e of pool) if ((r -= e.w) < 0) return { type: e.type, count: e.count };
+  return { type: 'nitro', count: 1 };
+}
+
+const front = (k, d) => ({ x: k.x + Math.sin(k.h) * d, z: k.z + Math.cos(k.h) * d });
+
+/** Usa un'unità dello strumento in mano. */
+export function useItem(race, k) {
+  if (!k.item || k.roulette > 0 || k.spin > 0 || k.plane > 0 || k.finish) return false;
+  const type = k.item.type;
+  USE[type](race, k);
+  race.emit({ type: 'use', kart: k.id, item: type });
+  if (--k.item.count <= 0) k.item = null;
+  return true;
+}
+
+const laser = (race, k, type, speed, extra) => {
+  const p = front(k, 2.4);
+  race.lasers.push({
+    id: race.nextId++, type, owner: k.id, x: p.x, y: 0.6, z: p.z, a: k.h, speed, t: 0, idx: k.idx, ...extra,
+  });
+};
+
+const USE = {
+  oil(race, k) {
+    const p = front(k, -2.8);
+    if (race.track.wallDist(p.x, p.z) > -0.5) Object.assign(p, { x: k.x, z: k.z });
+    race.oils.push({ id: race.nextId++, owner: k.id, x: p.x, z: p.z, t: 0 });
+    if (race.oils.length > 30) race.oils.shift();
+  },
+  green: (race, k) => laser(race, k, 'green', ITEM.greenSpeed, { bounces: 0 }),
+  red(race, k) {
+    const ahead = race.order[k.rank - 2];
+    laser(race, k, 'red', ITEM.redSpeed, { target: ahead && !ahead.finish ? ahead.id : -1 });
+  },
+  blue(race, k) {
+    laser(race, k, 'blue', ITEM.blueSpeed, { target: blueTarget(race, k.id), dive: 0 });
+  },
+  nitro: (race, k) => boost(k, ITEM.nitro.t, ITEM.nitro.mul, true),
+  energy(race, k) {
+    k.energy = ITEM.energy.t;
+    k.shrink = 0;
+  },
+  plane(race, k) {
+    Object.assign(k, { plane: ITEM.plane.t, shrink: 0, drifting: false, charge: 0, level: 0, hops: 0, air: false, vy: 0 });
+  },
+  spring(race, k) {
+    k.hops = 2;
+    jump(k, race.emit);
+  },
+  lightning(race, k) {
+    const n = race.karts.length;
+    for (const o of race.karts) {
+      if (o === k || isInvulnerable(o)) continue;
+      // il primo resta piccolo più a lungo, l'ultimo quasi niente
+      const f = n > 1 ? (o.rank - 1) / (n - 1) : 0;
+      o.shrink = o.shrinkMax = lerp(ITEM.lightning.first, ITEM.lightning.last, f);
+      o.item = null;
+      o.roulette = 0;
+      race.emit({ type: 'struck', kart: o.id, by: k.id });
+    }
+  },
+  plug: (race, k) => (k.plug = ITEM.plug.t),
+  tyres: (race, k) => (k.tyres = ITEM.tyres.t),
+};
+
+/** Il blu cerca il primo; se è chi l'ha lanciato a essere primo, il secondo. */
+function blueTarget(race, owner) {
+  const t = race.order.find((o) => o.id !== owner && !o.finish);
+  return t ? t.id : -1;
+}
+
+export function stepItems(race, dt) {
+  const { track, karts, emit } = race;
+
+  // blocchi strumento
+  for (const b of race.boxes) {
+    if (b.cool > 0) {
+      b.cool -= dt;
+      continue;
+    }
+    for (const k of karts) {
+      if (k.y > 2.2 || k.finish || (k.x - b.x) ** 2 + (k.z - b.z) ** 2 > 5.3) continue;
+      b.cool = ITEM.boxRespawn;
+      emit({ type: 'box', kart: k.id, x: b.x, z: b.z });
+      if (!k.item && k.roulette <= 0 && k.plane <= 0) k.roulette = ITEM.roulette;
+      break;
+    }
+  }
+  for (const k of karts) {
+    if (k.roulette <= 0) continue;
+    k.roulette -= dt;
+    if (k.roulette <= 0) {
+      k.roulette = 0;
+      k.item = rollItem(k.rank, karts.length, race.rng);
+      emit({ type: 'got', kart: k.id, item: k.item.type, count: k.item.count });
+    }
+  }
+
+  // macchie d'olio
+  for (const o of race.oils) {
+    o.t += dt;
+    if (o.t > ITEM.oilLife) o.dead = true;
+    for (const k of karts) {
+      if (o.dead || k.y > 0.6 || (o.owner === k.id && o.t < 0.6)) continue;
+      if ((k.x - o.x) ** 2 + (k.z - o.z) ** 2 < 4) {
+        o.dead = true;
+        hitKart(k, emit, karts[o.owner], 'oil');
+      }
+    }
+  }
+
+  for (const l of race.lasers) stepLaser(race, l, dt);
+  race.oils = race.oils.filter((o) => !o.dead);
+  race.lasers = race.lasers.filter((l) => !l.dead);
+}
+
+function burst(race, l) {
+  l.dead = true;
+  race.emit({ type: 'burst', color: l.type, x: l.x, y: l.y, z: l.z });
+}
+
+function stepLaser(race, l, dt) {
+  const { track, karts, emit } = race;
+  l.t += dt;
+  if (l.type === 'blue') return stepBlue(race, l, dt);
+  if (l.type === 'red') steerRed(race, l, dt);
+
+  l.x += Math.sin(l.a) * l.speed * dt;
+  l.z += Math.cos(l.a) * l.speed * dt;
+
+  // muri e barriere
+  let n = null, depth = 0;
+  const d = track.wallDist(l.x, l.z);
+  if (d > -0.35) {
+    n = track.wallNormal(l.x, l.z);
+    depth = d + 0.35;
+  }
+  for (const b of track.barriers) {
+    const q = segDist(l.x, l.z, b.a, b.b);
+    const pen = b.r + 0.35 - q.d;
+    if (pen > 0) {
+      n = { x: (l.x - q.px) / (q.d || 1), z: (l.z - q.pz) / (q.d || 1) };
+      depth = pen;
+    }
+  }
+  if (n) {
+    if (l.type === 'red' || l.bounces >= ITEM.greenBounces) return burst(race, l);
+    l.x += n.x * depth;
+    l.z += n.z * depth;
+    const fx = Math.sin(l.a), fz = Math.cos(l.a);
+    const into = fx * n.x + fz * n.z;
+    if (into < 0) {
+      l.a = Math.atan2(fx - 2 * into * n.x, fz - 2 * into * n.z);
+      l.bounces++;
+      emit({ type: 'ricochet', x: l.x, z: l.z });
+    }
+  }
+  if (l.t > (l.type === 'green' ? ITEM.greenLife : ITEM.redLife)) return burst(race, l);
+
+  // l'olio brucia e ferma il laser: è la difesa di chi sta davanti
+  for (const o of race.oils) {
+    if (!o.dead && (o.x - l.x) ** 2 + (o.z - l.z) ** 2 < 2.2) {
+      o.dead = true;
+      return burst(race, l);
+    }
+  }
+  for (const k of karts) {
+    if (k.id === l.owner && (l.type === 'red' || l.t < 0.35)) continue;
+    if (k.y > 1.8 || (k.x - l.x) ** 2 + (k.z - l.z) ** 2 > (k.p.radius + 0.5) ** 2) continue;
+    hitKart(k, emit, karts[l.owner], l.type);
+    return burst(race, l);
+  }
+}
+
+function steerRed(race, l, dt) {
+  const { track, karts } = race;
+  const loc = track.locate(l.x, l.z, l.idx);
+  l.idx = loc.i;
+  l.s = loc.s;
+  const t = karts[l.target];
+  if (!t || t.finish) return; // senza bersaglio tira dritto
+  let aim = null;
+  const dist = Math.hypot(t.x - l.x, t.z - l.z);
+  if (dist < 34 && clearLine(track, l, t)) aim = t;
+  else if (loc.cut >= 0) aim = track.cutAt(loc.cut + 0.08);
+  else aim = track.at(loc.s + 11, clamp(loc.lat, -4, 4) * 0.7);
+  const turn = wrapAngle(Math.atan2(aim.x - l.x, aim.z - l.z) - l.a);
+  l.a += clamp(turn, -7.5 * dt, 7.5 * dt);
+}
+
+function clearLine(track, a, b) {
+  for (let i = 1; i < 8; i++) {
+    const x = lerp(a.x, b.x, i / 8), z = lerp(a.z, b.z, i / 8);
+    if (track.wallDist(x, z) > -0.4) return false;
+    for (const w of track.barriers) if (segDist(x, z, w.a, w.b).d < w.r + 2) return false;
+  }
+  return true;
+}
+
+function stepBlue(race, l, dt) {
+  const { track, karts, emit } = race;
+  let t = karts[l.target];
+  if (!l.dive) {
+    l.target = blueTarget(race, l.owner);
+    t = karts[l.target];
+  }
+  if (!t || t.finish || l.t > 25) return burst(race, l);
+  const dist = Math.hypot(t.x - l.x, t.z - l.z);
+  if (l.dive || (dist < 16 && l.t > 0.6)) {
+    // picchiata: insegue il bersaglio finché non lo tocca
+    l.dive += dt;
+    const u = clamp(l.dive / 0.55, 0, 1);
+    const pull = 1 - Math.exp(-(6 + 22 * u) * dt);
+    l.x = lerp(l.x, t.x, pull);
+    l.z = lerp(l.z, t.z, pull);
+    l.y = lerp(ITEM.blueHeight, t.y + 0.4, u * u);
+    l.a = t.mh;
+    if (u >= 1) {
+      hitKart(t, emit, karts[l.owner], 'blue');
+      emit({ type: 'blast', x: t.x, y: t.y, z: t.z });
+      l.dead = true;
+    }
+    return;
+  }
+  const loc = track.locate(l.x, l.z, l.idx);
+  l.idx = loc.i;
+  l.s = loc.s;
+  const aim = track.at(loc.s + 14, 0);
+  const turn = wrapAngle(Math.atan2(aim.x - l.x, aim.z - l.z) - l.a);
+  l.a += clamp(turn, -9 * dt, 9 * dt);
+  l.x += Math.sin(l.a) * l.speed * dt;
+  l.z += Math.cos(l.a) * l.speed * dt;
+  l.y += (ITEM.blueHeight - l.y) * Math.min(1, 4 * dt);
+}

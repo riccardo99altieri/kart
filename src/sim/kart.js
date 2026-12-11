@@ -1,0 +1,309 @@
+import { DRIFT, GRAVITY, HIT, ITEM, SPEED, STEER } from './config.js';
+import { buildParams } from './stats.js';
+import { segDist } from './track.js';
+import { clamp, wrapAngle } from './util.js';
+
+export function createKart(id, build, extra = {}) {
+  return {
+    id, build, p: buildParams(build),
+    name: '', color: 0, isPlayer: false, ai: null, ...extra,
+    x: 0, y: 0, z: 0, vy: 0,
+    h: 0, // dove guarda il muso
+    mh: 0, // dove sta andando davvero
+    v: 0,
+    ex: 0, ez: 0, // spinta da urti, si smorza da sola
+    steer: 0, // inclinazione delle ruote: resta dove la lasci
+    dir: 0, // comando premuto: -1, 0, 1
+    drifting: false, charge: 0, level: 0,
+    boostT: 0, boostMul: 1, boostSafe: false, // boostSafe: ignora il fuoristrada
+    spin: 0, immune: 0, shrink: 0, shrinkMax: 1,
+    energy: 0, plane: 0, plug: 0, tyres: 0, hops: 0,
+    item: null, roulette: 0,
+    offroad: false, air: false,
+    idx: -1, s: 0, lat: 0, cut: -1, prog: 0, rank: 1, lap: 1, finish: 0,
+    stuck: 0, wrong: 0, scrape: 0,
+    stats: { hits: 0, boosts: [0, 0, 0], off: 0, walls: 0 },
+  };
+}
+
+/** Curva di risposta: inclinazione ruote -> velocità di rotazione. */
+export const turnRate = (steer) => Math.sign(steer) * Math.abs(steer) ** STEER.exp * STEER.omega;
+/** Inversa: che inclinazione serve per girare a quella velocità. */
+export const steerFor = (omega) => clamp(Math.sign(omega) * (Math.abs(omega) / STEER.omega) ** (1 / STEER.exp), -1, 1);
+
+export const isInvulnerable = (k) => k.energy > 0 || k.plane > 0 || k.immune > 0 || k.finish > 0;
+export const isDangerous = (k) => k.energy > 0 || k.plane > 0;
+
+export function boost(k, t, mul, safe = false) {
+  k.boostMul = k.boostT > 0 ? Math.max(k.boostMul, mul) : mul;
+  k.boostT = Math.max(k.boostT, t);
+  k.boostSafe = safe || (k.boostSafe && k.boostT > 0);
+}
+
+/** Colpo subito: testacoda. Restituisce false se il kart era protetto. */
+export function hitKart(k, emit, by = null, kind = '') {
+  if (isInvulnerable(k) || k.spin > 0) return false;
+  k.spin = HIT.spin;
+  k.immune = 0;
+  k.boostT = 0;
+  stopDrift(k);
+  k.steer = 0;
+  k.hops = 0;
+  k.stats.hits++;
+  emit({ type: 'hit', kart: k.id, by: by?.id ?? -1, kind, x: k.x, y: k.y, z: k.z });
+  return true;
+}
+
+function stopDrift(k) {
+  k.drifting = false;
+  k.charge = 0;
+  k.level = 0;
+}
+
+function updateSteer(k, dt) {
+  const d = k.dir;
+  if (d === 0) {
+    const zone = k.drifting ? STEER.driftZone : STEER.straightZone;
+    if (Math.abs(k.steer) <= zone) k.steer = 0;
+    return;
+  }
+  const back = k.steer * d < 0;
+  let rate = back ? STEER.rateBack : STEER.rate;
+  if (Math.abs(k.steer) < STEER.driftZone && (back || k.drifting)) rate *= STEER.zoneRate;
+  k.steer = clamp(k.steer + d * rate * dt, -1, 1);
+}
+
+function updateDrift(k, dt, emit) {
+  const fast = k.v > k.p.vmax * DRIFT.minSpeed;
+  if (!k.drifting) {
+    if (Math.abs(k.steer) >= STEER.driftOn && fast && !k.air) {
+      k.drifting = true;
+      k.charge = 0;
+      k.level = 0;
+      emit({ type: 'drift', kart: k.id });
+    }
+    return;
+  }
+  if (!fast) return stopDrift(k);
+  if (k.dir === 0 && k.steer === 0) {
+    // ruote dritte: la derapata finisce e sprigiona il mini turbo
+    const lv = k.level;
+    stopDrift(k);
+    if (lv > 0) {
+      const b = DRIFT.boosts[lv - 1];
+      const pw = k.p.boostPower;
+      boost(k, b.t * pw, 1 + (b.mul - 1) * (0.5 + 0.5 * pw));
+      k.stats.boosts[lv - 1]++;
+      emit({ type: 'miniturbo', kart: k.id, level: lv });
+    }
+    return;
+  }
+  if (k.air || k.scrape > 0) return; // in aria o strisciando sul muro non si carica
+  // più è stretta la derapata, più in fretta si carica
+  let rate = 0.65 + 0.35 * Math.abs(k.steer);
+  if (k.plug > 0) rate *= ITEM.plug.rate;
+  else if (k.boostT > 0) rate *= DRIFT.chargeInBoost; // lo zigzag rende, ma non è un turbo perpetuo
+  if (k.offroad) rate *= 0.5;
+  k.charge += (dt * rate) / k.p.chargeTime;
+  while (k.level < 3 && k.charge >= DRIFT.thresholds[k.level]) {
+    k.level++;
+    emit({ type: 'level', kart: k.id, level: k.level });
+  }
+}
+
+/** Un passo di fisica per un kart guidato (l'aereo ha la sua funzione). */
+export function stepKart(k, track, dt, emit) {
+  tickTimers(k, dt);
+  if (k.plane > 0) return stepPlane(k, track, dt, emit);
+
+  const spinning = k.spin > 0;
+  if (spinning) {
+    k.spin -= dt;
+    k.v *= Math.exp(-2.6 * dt);
+    if (k.spin <= 0) {
+      k.spin = 0;
+      k.immune = HIT.immune;
+    }
+  } else {
+    updateSteer(k, dt);
+    updateDrift(k, dt, emit);
+  }
+
+  // --- direzione ---
+  const low = clamp(k.v / 9, 0, 1);
+  if (!spinning) k.h = wrapAngle(k.h - turnRate(k.steer) * low * (k.air ? 0.75 : 1) * dt);
+  const grip = k.drifting ? DRIFT.gripDrift : DRIFT.grip;
+  k.mh = wrapAngle(k.mh + wrapAngle(k.h - k.mh) * (1 - Math.exp(-grip * dt)));
+
+  // --- velocità ---
+  k.offroad = !k.air && !track.isRoad(k.x, k.z);
+  const boosting = k.boostT > 0;
+  const safe = k.energy > 0 || k.tyres > 0 || (boosting && k.boostSafe);
+  let target = k.p.vmax;
+  if (k.drifting) target *= DRIFT.speedMul;
+  if (boosting) target *= k.boostMul;
+  if (k.energy > 0) target *= ITEM.energy.mul;
+  if (k.shrink > 0) target *= ITEM.lightning.mul;
+  const slowed = k.offroad && !safe;
+  if (slowed) {
+    target *= k.p.offroadKeep;
+    k.stats.off += dt;
+  }
+  if (!spinning) {
+    if (k.v < target) {
+      const a = boosting || k.energy > 0 ? SPEED.boostAccel : (target - k.v) / k.p.tau + 1.2;
+      k.v = Math.min(target, k.v + a * dt);
+    } else {
+      k.v = Math.max(target, k.v - (slowed ? SPEED.offroadDecel : SPEED.overDecel) * dt);
+    }
+  }
+
+  // --- spostamento ---
+  k.x += (Math.sin(k.mh) * k.v + k.ex) * dt;
+  k.z += (Math.cos(k.mh) * k.v + k.ez) * dt;
+  const damp = Math.exp(-4.5 * dt);
+  k.ex *= damp;
+  k.ez *= damp;
+
+  if (k.air) {
+    k.vy -= GRAVITY * dt;
+    k.y += k.vy * dt;
+    if (k.y <= 0) land(k, emit);
+  }
+  collideWalls(k, track, dt, emit);
+}
+
+function tickTimers(k, dt) {
+  for (const t of ['scrape', 'boostT', 'immune', 'shrink', 'energy', 'plug', 'tyres']) if (k[t] > 0) k[t] = Math.max(0, k[t] - dt);
+  if (k.boostT === 0) k.boostSafe = false;
+}
+
+export function jump(k, emit) {
+  k.air = true;
+  k.vy = ITEM.spring.vy;
+  emit({ type: 'jump', kart: k.id });
+}
+
+function land(k, emit) {
+  k.y = 0;
+  k.vy = 0;
+  k.air = false;
+  if (k.hops > 0) {
+    k.hops--;
+    emit({ type: 'shockwave', kart: k.id, x: k.x, z: k.z });
+    if (k.hops > 0) jump(k, emit);
+  }
+}
+
+function collideWalls(k, track, dt, emit) {
+  const r = k.p.radius;
+  const d = track.wallDist(k.x, k.z);
+  if (d > -r) bounce(k, track.wallNormal(k.x, k.z), d + r, emit);
+  for (const b of track.barriers) {
+    if (k.y > b.h) continue;
+    const q = segDist(k.x, k.z, b.a, b.b);
+    const pen = b.r + r - q.d;
+    if (pen > 0) {
+      const l = q.d || 1;
+      bounce(k, { x: (k.x - q.px) / l, z: (k.z - q.pz) / l }, pen, emit);
+    }
+  }
+}
+
+function bounce(k, n, depth, emit) {
+  k.x += n.x * depth;
+  k.z += n.z * depth;
+  const fx = Math.sin(k.mh), fz = Math.cos(k.mh);
+  const into = fx * n.x + fz * n.z; // negativo = va contro il muro
+  const push = k.ex * n.x + k.ez * n.z;
+  if (push < 0) {
+    k.ex -= 1.4 * push * n.x;
+    k.ez -= 1.4 * push * n.z;
+  }
+  if (into >= 0) return;
+  k.scrape = 0.25;
+  const impact = -into * k.v;
+  // resta la componente lungo il muro, più un piccolo rimbalzo
+  const tx = fx - 1.15 * into * n.x, tz = fz - 1.15 * into * n.z;
+  k.mh = Math.atan2(tx, tz);
+  k.h = wrapAngle(k.h + wrapAngle(k.mh - k.h) * 0.35); // aiuto: il muso segue il muro
+  k.v *= 1 - SPEED.wallLoss * Math.min(1, -into * 1.2);
+  if (impact > 3) {
+    k.stats.walls++;
+    emit({ type: 'wall', kart: k.id, power: impact, x: k.x - n.x * k.p.radius, z: k.z - n.z * k.p.radius });
+  }
+}
+
+/** Aereo: pilota automatico a filo di terra lungo la linea centrale. */
+function stepPlane(k, track, dt, emit) {
+  k.plane -= dt;
+  const aim = track.at(k.s + 13, 0);
+  const want = Math.atan2(aim.x - k.x, aim.z - k.z);
+  const turn = wrapAngle(want - k.h);
+  k.h = wrapAngle(k.h + turn * (1 - Math.exp(-9 * dt)));
+  k.mh = k.h;
+  k.steer = clamp(-turn * 1.5, -1, 1); // solo estetico: inclina l'aereo
+  const top = 32 * ITEM.plane.mul;
+  k.v = Math.min(top, k.v + 70 * dt);
+  k.ex = k.ez = 0;
+  k.x += Math.sin(k.mh) * k.v * dt;
+  k.z += Math.cos(k.mh) * k.v * dt;
+  k.y += (1.5 - k.y) * Math.min(1, 8 * dt);
+  const d = track.wallDist(k.x, k.z);
+  if (d > -k.p.radius) {
+    const n = track.wallNormal(k.x, k.z);
+    k.x += n.x * (d + k.p.radius);
+    k.z += n.z * (d + k.p.radius);
+  }
+  if (k.plane <= 0) {
+    k.plane = 0;
+    k.steer = 0;
+    k.air = true;
+    k.vy = 0;
+    k.immune = 1;
+    boost(k, 0.6, 1.2, true);
+    emit({ type: 'planeEnd', kart: k.id });
+  }
+}
+
+/** Urto tra due kart: il più leggero viene sbalzato di più. */
+export function collideKarts(a, b, emit) {
+  if (Math.abs(a.y - b.y) > 1.6) return;
+  const dx = b.x - a.x, dz = b.z - a.z;
+  const min = a.p.radius * scaleOf(a) + b.p.radius * scaleOf(b);
+  const d = Math.hypot(dx, dz);
+  if (d >= min || d === 0) return;
+  if (isDangerous(a) && !isDangerous(b)) hitKart(b, emit, a, 'contact');
+  if (isDangerous(b) && !isDangerous(a)) hitKart(a, emit, b, 'contact');
+  const nx = dx / d, nz = dz / d;
+  const ma = massOf(a), mb = massOf(b);
+  const shareA = mb ** 1.6 / (ma ** 1.6 + mb ** 1.6); // quanta spinta prende A
+  const overlap = min - d;
+  a.x -= nx * overlap * shareA;
+  a.z -= nz * overlap * shareA;
+  b.x += nx * overlap * (1 - shareA);
+  b.z += nz * overlap * (1 - shareA);
+  const rel =
+    (Math.sin(a.mh) * a.v + a.ex - Math.sin(b.mh) * b.v - b.ex) * nx +
+    (Math.cos(a.mh) * a.v + a.ez - Math.cos(b.mh) * b.v - b.ez) * nz;
+  if (rel <= 0) return;
+  const power = 5 + rel * 1.1;
+  a.ex -= nx * power * shareA * 1.3;
+  a.ez -= nz * power * shareA * 1.3;
+  b.ex += nx * power * (1 - shareA) * 1.3;
+  b.ez += nz * power * (1 - shareA) * 1.3;
+  // chi è più leggero ci rimette anche un po' di velocità
+  a.v *= 1 - 0.16 * shareA;
+  b.v *= 1 - 0.16 * (1 - shareA);
+  emit({ type: 'bump', a: a.id, b: b.id, power, x: a.x + nx * a.p.radius, z: a.z + nz * a.p.radius });
+}
+
+const scaleOf = (k) => (k.shrink > 0 ? 0.65 : 1);
+const massOf = (k) => k.p.mass * (k.shrink > 0 ? 0.5 : 1) * (isDangerous(k) ? 6 : 1);
+
+export function respawn(k, track, emit) {
+  const p = track.at(k.s, 0);
+  Object.assign(k, { x: p.x, z: p.z, y: 2.5, vy: 0, air: true, h: p.a, mh: p.a, v: 6, ex: 0, ez: 0, steer: 0, spin: 0, stuck: 0, wrong: 0, hops: 0, immune: 1.5 });
+  stopDrift(k);
+  emit({ type: 'respawn', kart: k.id });
+}

@@ -1,0 +1,280 @@
+import * as THREE from 'three';
+import { wrapAngle } from '../sim/util.js';
+import { Effects, LASER_COLOR } from './effects.js';
+import { part, merge, toon } from './geo.js';
+import { FLAME, KartView } from './kartView.js';
+import { buildTrackView, SKY } from './trackView.js';
+
+/** Renderer condiviso: regola da solo la risoluzione se il telefono fatica. */
+export class Stage {
+  constructor(canvas) {
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    this.camera = new THREE.PerspectiveCamera(60, 1, 0.3, 900);
+    this.maxRatio = Math.min(window.devicePixelRatio || 1, 2);
+    this.ratio = this.maxRatio;
+    this.slow = 0;
+    this.resize();
+    window.addEventListener('resize', () => this.resize());
+  }
+
+  resize() {
+    const w = window.innerWidth, h = window.innerHeight;
+    this.renderer.setPixelRatio(this.ratio);
+    this.renderer.setSize(w, h, false);
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+  }
+
+  /** Tiene il conto dei fotogrammi lenti e abbassa la risoluzione a scatti. */
+  watch(dt) {
+    this.slow = Math.max(0, this.slow + (dt > 0.024 ? 1 : -0.5));
+    if (this.slow > 45 && this.ratio > 1) {
+      this.ratio = Math.max(1, this.ratio - 0.25);
+      this.slow = 0;
+      this.resize();
+    }
+  }
+
+  render(scene) {
+    this.renderer.render(scene, this.camera);
+  }
+}
+
+function lights(scene) {
+  scene.add(new THREE.HemisphereLight('#dff4ff', '#7a5fb0', 1.7));
+  const sun = new THREE.DirectionalLight('#fff0cf', 2.3);
+  sun.position.set(40, 80, 25);
+  scene.add(sun);
+}
+
+/** Vetrina del garage: il kart gira su una pedana. */
+export class GarageView {
+  constructor(stage, build, color) {
+    this.stage = stage;
+    this.scene = new THREE.Scene();
+    this.scene.background = new THREE.Color('#2a1d52');
+    lights(this.scene);
+    const stand = merge([
+      part(new THREE.CylinderGeometry(2.15, 2.3, 0.3, 40), '#ffd21f', { p: [0, -0.16, 0] }),
+      part(new THREE.CylinderGeometry(2, 2, 0.06, 40), '#4a3586', { p: [0, 0, 0] }),
+      part(new THREE.CylinderGeometry(9, 9, 0.1, 40), '#35256a', { p: [0, -0.36, 0] }),
+    ]);
+    this.scene.add(new THREE.Mesh(stand, toon()));
+    this.view = new KartView(build, color);
+    this.view.addTo(this.scene);
+    this.idle = { steer: 0, v: 0, plane: 0, drifting: false, spin: 0, shrink: 0, energy: 0, plug: 0, tyres: 0, immune: 0, boostT: 0, boostMul: 1, finish: 0, level: 0 };
+    this.angle = 0.7;
+    this.drag = 0;
+  }
+
+  setBuild(build) {
+    this.view.setBuild(build);
+  }
+
+  update(dt) {
+    this.angle += dt * 0.35 + this.drag;
+    this.drag *= Math.exp(-6 * dt);
+    this.idle.steer = Math.sin(this.angle * 1.3) * 0.5;
+    this.view.update(this.idle, { x: 0, y: 0.03, z: 0, h: this.angle }, dt);
+    const cam = this.stage.camera;
+    cam.fov = 34;
+    // il kart sta nella metà sinistra: a destra c'è il pannello
+    const w = window.innerWidth, h = window.innerHeight;
+    cam.setViewOffset(w, h, w * 0.25, -h * 0.02, w, h);
+    const far = Math.max(1, 2.6 / (w / h)); // schermi meno larghi: la pedana deve stare nella sua metà
+    cam.position.set(0, 0.55 + 1.95 * far, 7.2 * far);
+    cam.lookAt(0, 0.55, 0);
+    cam.updateProjectionMatrix();
+    this.stage.render(this.scene);
+  }
+
+  dispose() {
+    this.stage.camera.clearViewOffset();
+    this.view.dispose();
+  }
+}
+
+export class RaceView {
+  constructor(stage, race, player) {
+    this.stage = stage;
+    this.race = race;
+    this.player = player;
+    this.scene = new THREE.Scene();
+    this.scene.fog = new THREE.Fog(SKY.low, 130, 420);
+    lights(this.scene);
+    this.track = buildTrackView(race.track);
+    this.sky = this.track.getObjectByName('sky');
+    this.scene.add(this.track);
+    this.karts = race.karts.map((k) => {
+      const v = new KartView(k.build, k.color);
+      v.addTo(this.scene);
+      return v;
+    });
+    this.fx = new Effects(this.scene, race.track);
+    this.prev = new Map();
+    this.camA = player.h;
+    this.camY = 0;
+    this.fov = 60;
+    this.shake = 0;
+    this.alpha = 1;
+    this.savePrev();
+    stage.camera.clearViewOffset();
+  }
+
+  /** Da chiamare prima di ogni passo: serve a interpolare tra due passi di fisica. */
+  savePrev() {
+    for (const k of this.race.karts) this.store(`k${k.id}`, k.x, k.y, k.z, k.h);
+    for (const l of this.race.lasers) this.store(`l${l.id}`, l.x, l.y, l.z, l.a);
+  }
+
+  store(key, x, y, z, h) {
+    const p = this.prev.get(key);
+    if (p) Object.assign(p, { x, y, z, h });
+    else this.prev.set(key, { x, y, z, h });
+  }
+
+  pose(key, o, h) {
+    const p = this.prev.get(key);
+    const a = this.alpha;
+    if (!p || Math.hypot(p.x - o.x, p.z - o.z) > 6) return { x: o.x, y: o.y, z: o.z, h };
+    return { x: p.x + (o.x - p.x) * a, y: p.y + (o.y - p.y) * a, z: p.z + (o.z - p.z) * a, h: p.h + wrapAngle(h - p.h) * a };
+  }
+
+  /** Traduce gli eventi della simulazione in particelle e scossoni. */
+  onEvent(e) {
+    const { fx, race, player } = this;
+    const k = race.karts[e.kart];
+    const mine = e.kart === player.id;
+    switch (e.type) {
+      case 'hit':
+        fx.explode(e.x, e.y, e.z, LASER_COLOR[e.kind] ?? '#ffc31f');
+        fx.puff(e.x, 0.5, e.z, 6, '#e9e2ff', 5);
+        if (mine) this.shake = 1;
+        break;
+      case 'miniturbo':
+        fx.explode(k.x, 0.2, k.z, FLAME[e.level], 14, 6, k);
+        break;
+      case 'level':
+        for (const i of [0, 1]) {
+          const p = this.karts[e.kart].rearWheel(i, new THREE.Vector3());
+          fx.explode(p.x, 0, p.z, FLAME[e.level], 6, 4, k);
+        }
+        break;
+      case 'burst':
+        fx.explode(e.x, e.y, e.z, LASER_COLOR[e.color], 12, 6);
+        break;
+      case 'blast':
+        fx.explode(e.x, 0.5, e.z, LASER_COLOR.blue, 40, 14);
+        fx.ring(e.x, e.z, 8, '#8fd0ff');
+        break;
+      case 'ricochet':
+        fx.explode(e.x, 0.6, e.z, LASER_COLOR.green, 6, 5);
+        break;
+      case 'shockwave':
+        fx.ring(e.x, e.z, 6.5, '#ffe27a');
+        fx.puff(e.x, 0.2, e.z, 12, '#fff3d6', 14);
+        if (mine) this.shake = Math.max(this.shake, 0.5);
+        break;
+      case 'jump':
+        fx.puff(k.x, 0.2, k.z, 6, '#ffffff', 4);
+        break;
+      case 'box':
+        fx.explode(e.x, 0.9, e.z, '#ffb400', 14, 7, k);
+        break;
+      case 'wall':
+        fx.explode(e.x, 0.3, e.z, '#ffd9a0', 6, 5, k);
+        if (mine) this.shake = Math.max(this.shake, Math.min(0.6, e.power / 30));
+        break;
+      case 'bump':
+        fx.explode(e.x, 0.4, e.z, '#fff3d6', 6, 5, race.karts[e.a]);
+        if (e.a === player.id || e.b === player.id) this.shake = Math.max(this.shake, 0.3);
+        break;
+      case 'struck':
+        fx.explode(k.x, 1.2, k.z, '#ffe94a', 16, 7, k);
+        if (mine) this.shake = 0.8;
+        break;
+      case 'respawn':
+      case 'planeEnd':
+        fx.puff(k.x, k.y, k.z, 10, '#ffffff', 5);
+        break;
+    }
+  }
+
+  trails(k, view, dt) {
+    const { fx } = this;
+    if (k.plane > 0) {
+      fx.puff(k.x - Math.sin(k.h) * 1.8, k.y + 0.4, k.z - Math.cos(k.h) * 1.8, 1, '#ffffff', 1);
+      return;
+    }
+    const ground = !k.air && k.v > 4;
+    for (const i of [0, 1]) {
+      const key = k.id * 2 + i;
+      if (ground && (k.drifting || k.spin > 0)) {
+        const p = view.rearWheel(i, new THREE.Vector3());
+        if (!k.offroad) fx.skid(key, p.x, p.z);
+        if (Math.random() < dt * 20) fx.puff(p.x, 0.12, p.z, 1, k.offroad ? '#d9a066' : '#ffffff', 1.4);
+        if (k.level > 0 && Math.random() < dt * (20 + k.level * 16)) {
+          fx.sparks.add(p.x, 0.15, p.z, {
+            vx: (Math.random() - 0.5) * 5 + Math.sin(k.mh) * k.v * 0.6, vz: (Math.random() - 0.5) * 5 + Math.cos(k.mh) * k.v * 0.6,
+            vy: 2 + Math.random() * 4, g: 16, size: 0.07 + k.level * 0.035, life: 0.35, color: FLAME[k.level],
+          });
+        }
+      } else {
+        fx.endSkid(key);
+        if (ground && k.offroad && Math.random() < dt * 18) {
+          const p = view.rearWheel(i, new THREE.Vector3());
+          fx.puff(p.x, 0.15, p.z, 1, k.cut >= 0 ? '#d9a066' : '#a5e07a', 1.6);
+        }
+      }
+    }
+    if (k.energy > 0 && Math.random() < dt * 40) {
+      fx.sparks.add(k.x + (Math.random() - 0.5) * 1.6, 0.4 + Math.random(), k.z + (Math.random() - 0.5) * 1.6, {
+        vx: Math.sin(k.mh) * k.v * 0.8, vz: Math.cos(k.mh) * k.v * 0.8, vy: 2, size: 0.1, life: 0.45, color: new THREE.Color().setHSL(Math.random(), 1, 0.6),
+      });
+    }
+  }
+
+  update(alpha, dt, frozen) {
+    this.alpha = alpha;
+    const step = frozen ? 0 : dt;
+    this.race.karts.forEach((k, i) => {
+      const v = this.karts[i];
+      v.update(k, this.pose(`k${k.id}`, k, k.h), step);
+      if (step) this.trails(k, v, step);
+    });
+    this.fx.update(this.race, step, (l) => this.pose(`l${l.id}`, l, l.a));
+    if (this.prev.size > 200) for (const key of this.prev.keys()) if (key[0] === 'l' && !this.race.lasers.some((l) => `l${l.id}` === key)) this.prev.delete(key);
+    this.moveCamera(dt);
+    this.stage.render(this.scene);
+  }
+
+  moveCamera(dt) {
+    const k = this.player;
+    const p = this.pose(`k${k.id}`, k, k.h);
+    const cam = this.stage.camera;
+    // segue la direzione di marcia, non il muso: così la derapata si vede di traverso
+    this.camA = wrapAngle(this.camA + wrapAngle(k.mh - this.camA) * (1 - Math.exp(-7 * dt)));
+    const rush = Math.max(0, k.v / k.p.vmax - 1);
+    this.fov += (60 + Math.min(20, rush * 55) - this.fov) * Math.min(1, 6 * dt);
+    this.camY += (p.y * 0.75 - this.camY) * Math.min(1, 10 * dt);
+    this.shake = Math.max(0, this.shake - dt * 2.4);
+    const s = this.shake ** 2 * 0.35;
+    const back = 5.7 + (k.plane > 0 ? 1.6 : 0);
+    const sx = Math.sin(this.camA), cz = Math.cos(this.camA);
+    cam.position.set(
+      p.x - sx * back + (Math.random() - 0.5) * s,
+      2.75 + this.camY + (Math.random() - 0.5) * s,
+      p.z - cz * back + (Math.random() - 0.5) * s,
+    );
+    cam.lookAt(p.x + sx * 5, 0.95 + this.camY, p.z + cz * 5);
+    cam.fov = this.fov;
+    cam.updateProjectionMatrix();
+    this.sky.position.copy(cam.position);
+  }
+
+  dispose() {
+    for (const v of this.karts) v.dispose();
+    this.fx.dispose();
+    this.scene.traverse((o) => { o.geometry?.dispose(); o.material?.dispose?.(); });
+  }
+}
