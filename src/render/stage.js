@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { wrapAngle } from '../sim/util.js';
 import { Effects, LASER_COLOR } from './effects.js';
 import { part, merge, toon } from './geo.js';
+import { ITEM_COLOR } from './itemModels.js';
 import { FLAME, KartView } from './kartView.js';
 import { buildTrackView, themeOf } from './trackView.js';
 
@@ -225,6 +226,15 @@ export class RaceView {
       case 'planeEnd':
         fx.puff(k.x, k.y + k.gy, k.z, 10, '#ffffff', 5);
         break;
+      case 'use': {
+        const v = this.karts[e.kart];
+        v.playUse(e.item);
+        if (k.plane <= 0) {
+          const p = v.handPos(new THREE.Vector3());
+          fx.explode(p.x, p.y - 0.4, p.z, ITEM_COLOR[e.item] ?? '#fff3d6', 8, 4.5, k);
+        }
+        break;
+      }
     }
   }
 

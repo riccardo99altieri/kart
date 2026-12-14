@@ -3,7 +3,36 @@ import { HIT, TRICK } from '../sim/config.js';
 import { buildLook } from '../sim/stats.js';
 import { wrapAngle } from '../sim/util.js';
 import { loft, merge, part, toon } from './geo.js';
-import { kartPart, paintMat, trimMat } from './kartModel.js';
+import { kartPart, paintMat, SHOULDER_R, trimMat } from './kartModel.js';
+import { createItemMesh, ITEM_USE_STYLE } from './itemModels.js';
+
+const HAND_R_LOCAL = [0.068, 0.005, 0.285];
+const HOLD_ROT = [-0.75, -1.65, 0];
+const HOLD_INV_Q = new THREE.Quaternion().setFromEuler(new THREE.Euler(...HOLD_ROT, 'YXZ')).invert();
+
+const USE_POSES = {
+  forward: {
+    windArm: [-1.22, -1.95, 0.15],
+    peakArm: [-0.35, -0.35, -0.10],
+    windDriver: [-0.04, -0.12, 0],
+    peakDriver: [0.12, 0.18, 0],
+  },
+  back: {
+    windArm: [-0.85, -1.35, 0],
+    peakArm: [-0.30, -2.55, 0.20],
+    windDriver: [0, 0.06, 0],
+    peakDriver: [-0.06, -0.26, 0],
+  },
+  up: {
+    windArm: [-0.45, -1.55, 0],
+    peakArm: [-1.12, -1.68, 0.08],
+    windDriver: [0.05, 0, 0],
+    peakDriver: [-0.14, -0.08, 0.08],
+  },
+};
+
+const lerp3 = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+const popScale = (u) => (u < 0.65 ? (1 - (1 - u / 0.65) ** 2) * 1.18 : 1.18 - 0.18 * ((u - 0.65) / 0.35));
 
 const INK = '#241b3d';
 const CREAM = '#fff3d6';
@@ -58,6 +87,14 @@ export class KartView {
     this.chassis = new THREE.Group();
     this.kart.add(this.chassis);
     this.driver = kartPart('Pilota', this.paint, this.trim);
+    this.rightArm = kartPart('BraccioDestro', this.paint, this.trim);
+    this.rightArm.position.set(...SHOULDER_R);
+    this.rightArm.rotation.order = 'YXZ';
+    this.driver.add(this.rightArm);
+    this.handMount = new THREE.Group();
+    this.handMount.position.set(...HAND_R_LOCAL);
+    this.handMount.quaternion.copy(HOLD_INV_Q);
+    this.rightArm.add(this.handMount);
     this.body = kartPart('Scocca', this.paint, this.trim);
     this.chassis.add(this.body, this.driver);
 
@@ -108,6 +145,12 @@ export class KartView {
     this.scale = 1;
     this.t = Math.random() * 9;
     this.knobs = false;
+    this.itemMeshes = new Map();
+    this.shownItem = null;
+    this.armBlend = 0;
+    this.itemPop = 1;
+    this.useAnim = null;
+    this.armCur = [0, 0, 0];
     this.setBuild(build);
   }
 
@@ -147,6 +190,46 @@ export class KartView {
   /** Posizione in mondo di una ruota posteriore (0 sinistra, 1 destra). */
   rearWheel(i, out) {
     return this.wheels[2 + i].pivot.getWorldPosition(out);
+  }
+
+  /** Posizione in mondo della mano destra del pilota. */
+  handPos(out) {
+    return this.handMount.getWorldPosition(out);
+  }
+
+  /** Avvia l'animazione di lancio/uso dello strumento. */
+  playUse(type) {
+    this.useAnim = {
+      type,
+      style: ITEM_USE_STYLE[type] ?? 'up',
+      t: 0,
+      dur: 0.42,
+      releaseAt: 0.13,
+      start: [...this.armCur],
+    };
+    this.armBlend = 1;
+  }
+
+  showItem(type, scale) {
+    if (this.shownItem && this.shownItem !== type) {
+      const prev = this.itemMeshes.get(this.shownItem);
+      if (prev) prev.visible = false;
+    }
+    this.shownItem = type || null;
+    if (!type) return;
+    let mesh = this.itemMeshes.get(type);
+    if (!mesh) {
+      mesh = createItemMesh(type);
+      this.itemMeshes.set(type, mesh);
+      this.handMount.add(mesh);
+    }
+    mesh.visible = scale > 0.01;
+    mesh.scale.setScalar(scale);
+    if (mesh.visible && mesh.userData.glow) {
+      const pulse = 0.9 + 0.16 * Math.sin(this.t * 10);
+      mesh.userData.glow.scale.setScalar(pulse);
+      mesh.userData.glow.material.opacity = mesh.userData.glowOpacity * (0.78 + 0.22 * Math.sin(this.t * 10));
+    }
   }
 
   update(k, pose, dt) {
@@ -224,8 +307,79 @@ export class KartView {
       if (i < 2) pivot.rotation.y = -k.steer * 0.55;
       mesh.rotation.x = this.spinWheel / this.radii[i];
     });
-    this.driver.rotation.z = k.steer * 0.12;
-    this.driver.rotation.y = -k.steer * 0.18;
+    const heldType = !flying && !(k.roulette > 0) && k.item ? k.item.type : null;
+    if (flying) this.useAnim = null;
+
+    let armTarget = [0, 0, 0];
+    let driverThrow = [0, 0, 0];
+    let displayType = null;
+    let itemScale = 0;
+
+    if (this.useAnim) {
+      const a = this.useAnim;
+      a.t += dt;
+      const p = USE_POSES[a.style] ?? USE_POSES.up;
+      if (a.t < 0.07) {
+        const u = a.t / 0.07;
+        const e = 1 - (1 - u) ** 2;
+        armTarget = lerp3(a.start, p.windArm, e);
+        driverThrow = lerp3([0, 0, 0], p.windDriver, e);
+        displayType = a.type;
+        itemScale = 1;
+      } else if (a.t < 0.16) {
+        const u = (a.t - 0.07) / 0.09;
+        const e = u < 0.5 ? 2 * u * u : 1 - (-2 * u + 2) ** 2 / 2;
+        armTarget = lerp3(p.windArm, p.peakArm, e);
+        driverThrow = lerp3(p.windDriver, p.peakDriver, e);
+        if (a.t < a.releaseAt) {
+          displayType = a.type;
+          itemScale = 1;
+        } else {
+          displayType = a.type;
+          itemScale = Math.max(0, 1 - (a.t - a.releaseAt) / (0.16 - a.releaseAt));
+        }
+      } else if (a.t < 0.26) {
+        armTarget = p.peakArm;
+        driverThrow = p.peakDriver;
+      } else if (a.t < a.dur) {
+        const u = (a.t - 0.26) / (a.dur - 0.26);
+        const e = u * u * (3 - 2 * u);
+        armTarget = lerp3(p.peakArm, heldType ? HOLD_ROT : [0, 0, 0], e);
+        driverThrow = lerp3(p.peakDriver, [0, 0, 0], e);
+        if (heldType) {
+          displayType = heldType;
+          itemScale = popScale(u);
+        }
+      } else {
+        this.useAnim = null;
+        this.armBlend = heldType ? 1 : 0;
+        this.itemPop = 1;
+        armTarget = heldType ? HOLD_ROT : [0, 0, 0];
+        displayType = heldType;
+        itemScale = heldType ? 1 : 0;
+      }
+    }
+
+    if (!this.useAnim) {
+      if (heldType && heldType !== this.shownItem) this.itemPop = 0;
+      const targetBlend = heldType ? 1 : 0;
+      this.armBlend += (targetBlend - this.armBlend) * (1 - Math.exp(-(heldType ? 16 : 10) * dt));
+      if (!heldType && this.armBlend < 0.001) this.armBlend = 0;
+      this.itemPop = Math.min(1, this.itemPop + dt / 0.22);
+      const bobX = Math.sin(this.t * 4.5) * 0.04 * this.armBlend;
+      const bobY = Math.cos(this.t * 3.2) * 0.03 * this.armBlend;
+      const s = this.armBlend * this.armBlend * (3 - 2 * this.armBlend);
+      armTarget = lerp3([0, 0, 0], [HOLD_ROT[0] + bobX, HOLD_ROT[1] + bobY, HOLD_ROT[2]], s);
+      displayType = heldType;
+      itemScale = heldType ? popScale(this.itemPop) * Math.min(1, this.armBlend * 2.2) : 0;
+    }
+
+    this.armCur = armTarget;
+    this.rightArm.rotation.set(armTarget[0], armTarget[1], armTarget[2]);
+    this.driver.rotation.x = driverThrow[0];
+    this.driver.rotation.y = -k.steer * 0.18 + driverThrow[1];
+    this.driver.rotation.z = k.steer * 0.12 + driverThrow[2];
+    this.showItem(displayType, itemScale);
     if (flying) this.prop.rotation.z += dt * 40;
 
     // energy drink: tutto il kart brilla e cambia colore
