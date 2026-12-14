@@ -17,7 +17,7 @@ export function createKart(id, build, extra = {}) {
     dir: 0, // comando premuto: -1, 0, 1
     drifting: false, driftDir: 0, charge: 0, level: 0,
     omega: 0, // velocità angolare filtrata corrente (rad/s)
-    holdT: 0, holdDir: 0,
+    prevDir: 0, tapDir: 0, tapT: 0,
     slide: 0, // quanto il kart scivola (0-1): ingresso e uscita morbidi
     slope: 0, // pendenza longitudinale della strada (rad, solo per pitch visivo)
     boostT: 0, boostMul: 1, boostSafe: false, // boostSafe: ignora il fuoristrada
@@ -59,8 +59,9 @@ export function hitKart(k, emit, by = null, kind = '') {
   stopDrift(k);
   k.steer = 0;
   k.omega = 0;
-  k.holdT = 0;
-  k.holdDir = 0;
+  k.prevDir = 0;
+  k.tapDir = 0;
+  k.tapT = 0;
   k.hops = 0;
   k.stats.hits++;
   emit({ type: 'hit', kart: k.id, by: by?.id ?? -1, kind, x: k.x, y: k.y, z: k.z });
@@ -77,8 +78,8 @@ function stopDrift(k) {
 function finishDrift(k, emit) {
   const lv = k.level;
   stopDrift(k);
-  k.holdT = 0;
-  k.holdDir = 0;
+  k.tapDir = 0;
+  k.tapT = 0;
   if (lv > 0) {
     const b = DRIFT.boosts[lv - 1];
     const pw = k.p.boostPower;
@@ -124,28 +125,29 @@ function updateSlide(k, dt) {
 
 function updateDrift(k, dt, emit) {
   const fast = k.v > k.p.vmax * DRIFT.minSpeed;
+  const edge = k.dir !== 0 && k.dir !== k.prevDir;
+  k.prevDir = k.dir;
+  if (k.tapT > 0) k.tapT = Math.max(0, k.tapT - dt);
   if (!k.drifting) {
-    if (k.dir !== 0 && fast && !k.air) {
-      if (k.dir === k.holdDir) k.holdT += dt;
-      else {
-        k.holdDir = k.dir;
-        k.holdT = dt;
-      }
-      if (k.holdT >= DRIFT.engageTime) {
+    if (edge) {
+      if (k.tapT > 0 && k.tapDir === k.dir && fast && !k.air) {
         k.drifting = true;
         k.driftDir = k.dir;
+        if (k.steer * k.dir < DRIFT.startSteer) k.steer = k.dir * DRIFT.startSteer;
         k.charge = 0;
         k.level = 0;
-        k.holdT = 0;
-        k.holdDir = 0;
+        k.tapT = 0;
+        k.tapDir = 0;
         emit({ type: 'drift', kart: k.id });
+      } else {
+        k.tapDir = k.dir;
+        k.tapT = DRIFT.doubleTap;
       }
-    } else {
-      k.holdT = 0;
-      k.holdDir = 0;
     }
     return;
   }
+  k.tapT = 0;
+  k.tapDir = 0;
   if (!fast) return stopDrift(k);
   if (k.dir === 0 && k.steer === 0) return finishDrift(k, emit);
   if (k.steer !== 0) k.driftDir = Math.sign(k.steer);
@@ -423,7 +425,7 @@ export function respawn(k, track, emit) {
   const p = track.at(k.s, 0);
   Object.assign(k, {
     x: p.x, z: p.z, y: 2.5, vy: 0, air: true, h: p.a, mh: p.a, v: 6, ex: 0, ez: 0,
-    steer: 0, omega: 0, holdT: 0, holdDir: 0, slope: 0, slide: 0, spin: 0, stuck: 0, wrong: 0, hops: 0, immune: 1.5,
+    steer: 0, omega: 0, prevDir: 0, tapDir: 0, tapT: 0, slope: 0, slide: 0, spin: 0, stuck: 0, wrong: 0, hops: 0, immune: 1.5,
   });
   stopDrift(k);
   emit({ type: 'respawn', kart: k.id });

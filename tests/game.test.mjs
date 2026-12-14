@@ -25,6 +25,13 @@ function drive(k, secs, dir = 0, ground = plain) {
   }
   return ev;
 }
+function doubleTap(k, dir, ground = plain) {
+  return [
+    ...drive(k, 0.05, dir, ground),
+    ...drive(k, 0.05, 0, ground),
+    ...drive(k, TICK, dir, ground),
+  ];
+}
 const moving = (build = EVEN) => { const k = createKart(0, build); k.v = k.p.vmax; return k; };
 
 /** Gara ferma sul rettilineo, coi kart in fila a distanza nota: il primo è karts[0]. */
@@ -58,23 +65,39 @@ test('un tocco breve: sterza senza derapare e torna fluido a zero', () => {
   assert.ok(!k.drifting);
 });
 
-test('sterzo normale sotto la soglia temporale: torna sempre fluido a zero al rilascio', () => {
+test('tenere premuto a lungo NON attiva il drift: serve il doppio tocco', () => {
   const k = moving();
-  drive(k, DRIFT.engageTime - 0.05, 1);
-  assert.ok(k.steer > 0.7, `sterzo ${k.steer.toFixed(2)}`);
+  drive(k, 1.5, 1);
   assert.ok(!k.drifting);
   assert.equal(k.slide, 0);
-  assert.ok(k.h < -0.08, `angolo ${k.h.toFixed(3)}`);
+  assert.ok(k.steer > 0.95, `sterzo ${k.steer.toFixed(2)}`);
+  assert.ok(k.h < -0.5, `angolo ${k.h.toFixed(3)}`);
   drive(k, 0.7);
   assert.equal(k.steer, 0);
   assert.ok(!k.drifting);
 });
 
-test('tenendo premuto aggancia il drift, le ruote restano dove le lasci e puoi modulare', () => {
+test('doppio tocco lento fuori finestra non attiva il drift', () => {
   const k = moving();
-  const ev = drive(k, 5, 1);
+  drive(k, 0.05, 1);
+  drive(k, DRIFT.doubleTap + 0.05, 0);
+  drive(k, 0.05, 1);
+  assert.ok(!k.drifting);
+});
+
+test('doppio tocco aggancia il drift, le ruote restano dove le lasci e puoi modulare', () => {
+  const k = moving();
+  const tapEv = doubleTap(k, 1);
   assert.ok(k.drifting);
   assert.equal(k.driftDir, 1);
+  assert.ok(k.steer >= DRIFT.startSteer);
+  assert.equal(tapEv.filter((e) => e.type === 'drift').length, 1);
+
+  // rilasciando subito dopo il doppio tocco resta in drift
+  drive(k, 0.25, 0);
+  assert.ok(k.drifting);
+
+  const ev = drive(k, 5, 1);
   assert.deepEqual(ev.filter((e) => e.type === 'level').map((e) => e.level), [1, 2, 3]);
   assert.ok(k.omega > STEER.omega, `omega in curva stretta ${k.omega.toFixed(2)} <= ${STEER.omega}`);
 
@@ -97,26 +120,23 @@ test('tenendo premuto aggancia il drift, le ruote restano dove le lasci e puoi m
 test('continuità senza scatti: slide e omega cambiano in modo fluido in ingresso, zigzag e uscita', () => {
   const k = moving();
   let prevSlide = 0, prevOmega = 0, maxDSlide = 0, maxDOmega = 0;
-  let phase = 'right';
-  for (let t = 0; t < 2.4; t += TICK) {
-    let dir = 0;
-    if (phase === 'right') {
-      dir = 1;
-      if (t > 0.6) phase = 'left';
-    } else if (phase === 'left') {
-      dir = -1;
-      if (k.steer < -0.7) phase = 'center';
-    } else if (phase === 'center') {
-      dir = Math.abs(k.steer) > DRIFT.straightZone ? 1 : 0;
-      if (!k.drifting) phase = 'done';
+  const trackSmooth = (evDir, secs) => {
+    for (let t = 0; t < secs; t += TICK) {
+      drive(k, TICK, evDir);
+      maxDSlide = Math.max(maxDSlide, Math.abs(k.slide - prevSlide));
+      maxDOmega = Math.max(maxDOmega, Math.abs(k.omega - prevOmega));
+      prevSlide = k.slide;
+      prevOmega = k.omega;
     }
-    drive(k, TICK, dir);
-    maxDSlide = Math.max(maxDSlide, Math.abs(k.slide - prevSlide));
-    maxDOmega = Math.max(maxDOmega, Math.abs(k.omega - prevOmega));
-    prevSlide = k.slide;
-    prevOmega = k.omega;
-  }
-  assert.equal(phase, 'done');
+  };
+  trackSmooth(1, 0.05);
+  trackSmooth(0, 0.05);
+  trackSmooth(1, 0.5);
+  assert.ok(k.drifting);
+  while (k.steer > -0.7) trackSmooth(-1, TICK);
+  while (Math.abs(k.steer) > DRIFT.straightZone) trackSmooth(1, TICK);
+  trackSmooth(0, 0.3);
+  assert.ok(!k.drifting);
   assert.ok(maxDSlide < 0.14, `salto slide ${maxDSlide.toFixed(3)}`);
   assert.ok(maxDOmega < 0.7, `salto omega ${maxDOmega.toFixed(3)}`);
 });
@@ -124,6 +144,7 @@ test('continuità senza scatti: slide e omega cambiano in modo fluido in ingress
 test('uscita dal drift solo raddrizzando le ruote al centro: parte il mini turbo, più forte a ogni colore', () => {
   const gain = [1, 2, 3].map((lv) => {
     const k = moving();
+    doubleTap(k, 1);
     while (k.level < lv) drive(k, TICK, 1);
     drive(k, 0.3, 0); // fuori dalla fascia centrale non esce
     assert.ok(k.drifting);
@@ -140,6 +161,7 @@ test('uscita dal drift solo raddrizzando le ruote al centro: parte il mini turbo
 
 test('zigzag continuo attraverso 0 senza uscire dal drift (Boom Karts)', () => {
   const k = moving();
+  doubleTap(k, 1);
   while (k.level < 1) drive(k, TICK, 1);
   const chargeBefore = k.charge;
   const ev = [];
@@ -169,7 +191,7 @@ test('strisciando contro il muro la derapata non si carica', () => {
 });
 
 test('candela viola: fiamme viola quasi subito, per 20 secondi', () => {
-  const time = (plug) => { const k = moving(); k.plug = plug; let t = 0; while (k.level < 3) { drive(k, TICK, 1); t += TICK; } return t; };
+  const time = (plug) => { const k = moving(); k.plug = plug; doubleTap(k, 1); let t = 0.12; while (k.level < 3) { drive(k, TICK, 1); t += TICK; } return t; };
   assert.ok(time(20) < 1);
   assert.ok(time(0) > 2);
   assert.equal(ITEM.plug.t, 20);

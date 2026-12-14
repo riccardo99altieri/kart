@@ -103,16 +103,18 @@ export function thinkAi(race, k, dt) {
   if (!k.drifting) {
     const ok = !k.air && k.v > k.p.vmax * 0.6;
     if (ok && Math.abs(near) > 0.30 && Math.abs(far) > 0.70 && near * far > 0 && wantOmega * near > 0) m.drift = Math.sign(near);
-    else if (Math.abs(near) < 0.18) m.drift = 0;
+    else if (!ok || Math.abs(near) < 0.18) m.drift = 0;
 
     if (m.drift) {
-      cmd = m.drift;
+      cmd = k.prevDir === m.drift ? 0 : m.drift;
     } else {
       want = steerFor(wantOmega);
       if (Math.abs(want) < 0.08) cmd = 0;
       else if (want > k.steer + 0.06) cmd = 1;
       else if (want < k.steer - 0.06) cmd = -1;
+      else if (k.prevDir !== 0 && want * k.prevDir > 0.15) cmd = k.prevDir;
       else cmd = 0;
+      if (cmd !== 0 && cmd !== k.prevDir && k.tapT > 0 && k.tapDir === cmd) cmd = 0;
     }
   } else {
     const side = Math.sign(k.steer || k.driftDir || m.drift || 1);
@@ -130,7 +132,7 @@ export function thinkAi(race, k, dt) {
 
   // --- comando con un minimo di ritardo, come un dito vero ---
   m.react -= dt;
-  const urgent = k.drifting && want === 0 && Math.abs(k.steer) <= DRIFT.straightZone * 0.85;
+  const urgent = (!k.drifting && m.drift !== 0) || (k.drifting && want === 0 && Math.abs(k.steer) <= DRIFT.straightZone * 0.85);
   if (m.react <= 0 || urgent) {
     k.dir = cmd;
     m.react = 0.02 + 0.05 * (1 - m.skill);

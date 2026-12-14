@@ -17,7 +17,7 @@ function run(build, { level, angle, plug }) {
       }
     } else if (!k.drifting) {
       if (k.h * side < -0.25) side = -side;
-      k.dir = side;
+      k.dir = k.prevDir === side ? 0 : side;
     } else {
       const heading = k.h * side; // negativo = sta curvando verso `side`
       if (k.level >= level) exiting = true;

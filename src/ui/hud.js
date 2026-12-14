@@ -41,7 +41,7 @@ export class Hud {
     this.el.big.textContent = '';
     this.el.steer.style.setProperty('--zone', DRIFT.straightZone);
     this.prepareMap();
-    if (tutorial) this.hint('Tocca sinistra o destra per sterzare; tieni premuto in curva per derapare', 60);
+    if (tutorial) this.hint('Tocca sinistra o destra per sterzare; doppio tocco per derapare', 60);
   }
 
   prepareMap() {
@@ -105,7 +105,7 @@ export class Hud {
   teach(e) {
     if (this.lesson > 4) return;
     const mine = e.kart === this.me.id;
-    if (e.type === 'go' && this.lesson === 0) { this.lesson = 1; this.hint('Tieni premuto in curva per entrare in derapata', 12); }
+    if (e.type === 'go' && this.lesson === 0) { this.lesson = 1; this.hint('Fai doppio tocco a sinistra o destra per entrare in derapata', 12); }
     else if (mine && e.type === 'drift' && this.lesson === 1) { this.lesson = 2; this.hint('Resta in derapata o fai zigzag: azzurro, giallo, viola', 9); }
     else if (mine && e.type === 'level' && this.lesson === 2) { this.lesson = 3; this.hint('Raddrizza le ruote al centro e rilascia: parte il mini turbo', 9); }
     else if (mine && e.type === 'miniturbo' && this.lesson <= 3) { this.lesson = 4; this.hint('Perfetto! Più la fiamma è accesa, più il turbo è forte', 4); }
