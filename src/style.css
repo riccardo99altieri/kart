@@ -173,11 +173,11 @@ h1, h2 { font: 400 28px/1 var(--title); }
 @keyframes ready { 50% { scale: 1.16; } }
 #item-count { position: absolute; right: -6px; bottom: -6px; font: 400 28px/1 var(--title); color: var(--sun); -webkit-text-stroke: 6px var(--ink); paint-order: stroke fill; }
 
-/* ruote: la tacca al centro è la zona "dritta", le estremità colorate sono la derapata */
+/* ruote: centro = torna dritta, fascia intermedia = mantiene la curva, estremità = derapata */
 #steer {
   --fx: #8f84b5; position: absolute; left: 50%; bottom: calc(var(--sb) + 6px); translate: -50% 0; width: clamp(150px, 26vw, 250px); height: 16px; border-radius: 9px;
   border: 3px solid var(--ink); transition: box-shadow .12s;
-  background: linear-gradient(90deg, var(--fx) calc((1 - var(--drift)) * 50%), rgb(255 243 214 / .75) 0 calc((1 + var(--drift)) * 50%), var(--fx) 0);
+  background: linear-gradient(90deg, var(--fx) calc((1 - var(--drift)) * 50%), rgb(245 182 98 / .86) 0 calc((1 - var(--hold)) * 50%), rgb(255 243 214 / .82) 0 calc((1 + var(--hold)) * 50%), rgb(245 182 98 / .86) 0 calc((1 + var(--drift)) * 50%), var(--fx) 0);
 }
 #steer .zone { position: absolute; inset: -3px calc((1 - var(--zone)) * 50%); background: var(--accel); border: 3px solid var(--ink); border-radius: 6px; }
 #steer[data-level='1'] { --fx: #2fb4ff; box-shadow: 0 0 18px 3px #2fb4ff; }

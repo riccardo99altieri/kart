@@ -118,7 +118,7 @@ export function thinkAi(race, k, dt) {
   m.react -= dt;
   if (m.react <= 0) {
     const diff = want - k.steer;
-    const tol = want === 0 ? (k.drifting ? STEER.driftZone : STEER.straightZone) * 0.8 : 0.06;
+    const tol = want === 0 ? (k.drifting ? STEER.driftZone : STEER.holdOn) * 0.8 : 0.06;
     k.dir = Math.abs(diff) > tol ? Math.sign(diff) : 0;
     m.react = 0.02 + 0.05 * (1 - m.skill);
   }

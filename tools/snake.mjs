@@ -20,6 +20,6 @@ function run(build, { level, flip, depth, plug }) {
 }
 for (const plug of [false, true]) for (const d of [0, 5, 10]) {
   const b = { weight: 5, speed: 5, accel: 5, drift: d }; let best = { speed: 0 };
-  for (const level of [1, 2, 3]) for (const flip of [0.2, 0.3, 0.45, 0.6]) for (const depth of [0.64, 0.8, 1]) { const r = run(b, { level, flip, depth, plug }); if (r.speed > best.speed && r.maxLat < 14) best = { ...r, level, flip, depth }; }
+  for (const level of [1, 2, 3]) for (const flip of [0.2, 0.3, 0.45, 0.6]) for (const depth of [0.88, 0.94, 1]) { const r = run(b, { level, flip, depth, plug }); if (r.speed > best.speed && r.maxLat < 14) best = { ...r, level, flip, depth }; }
   console.log(plug ? 'candela' : 'normale', 'derapata', d, `guadagno ${((best.fwd - 1) * 100).toFixed(1)}%`, `livello ${best.level}, sbandata ${best.maxLat?.toFixed(0)} m`);
 }

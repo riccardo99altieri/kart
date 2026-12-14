@@ -23,12 +23,11 @@ export const STAT_EFFECT = {
 export const STEER = {
   rate: 1.75, // quanto in fretta girano le ruote (corsa completa = 1)
   rateBack: 2.7, // tornando verso il centro si va più svelti
-  straightZone: 0.12, // rilasciando qui dentro le ruote si raddrizzano
-  driftZone: 0.18, // lo stesso in derapata, più generoso
+  driftZone: 0.18, // rilasciando qui dentro in derapata le ruote si raddrizzano
   zoneRate: 0.5, // vicino al centro lo sterzo rallenta: aiuta a fermarsi dritti
-  rateReturn: 2.6, // rilasciando senza derapare le ruote tornano dritte da sole
-  driftOn: 0.74, // oltre questa inclinazione parte la derapata
-  slideFrom: 0.52, // da qui il kart comincia a scivolare: sotto, curva sempre in aderenza
+  rateReturn: 2.6, // rilasciando nel primo settore le ruote tornano dritte da sole
+  holdOn: 0.42, // oltre questa soglia le ruote restano dove le lasci, ma senza derapare
+  driftOn: 0.86, // oltre questa inclinazione parte la derapata vera e propria
   omega: 1.95, // velocità di rotazione a sterzo pieno
   exp: 1.15, // progressività dello sterzo
 };

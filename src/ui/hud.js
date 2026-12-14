@@ -39,10 +39,11 @@ export class Hud {
     this.el.hint.classList.remove('on');
     this.el.big.className = '';
     this.el.big.textContent = '';
+    this.el.steer.style.setProperty('--hold', STEER.holdOn);
     this.el.steer.style.setProperty('--drift', STEER.driftOn);
     this.el.steer.style.setProperty('--zone', STEER.driftZone);
     this.prepareMap();
-    if (tutorial) this.hint('Tocca a sinistra o a destra per sterzare: tieni premuto per derapare', 60);
+    if (tutorial) this.hint('Tocco breve: torna dritto; più a lungo mantiene la curva fino alla derapata', 60);
   }
 
   prepareMap() {

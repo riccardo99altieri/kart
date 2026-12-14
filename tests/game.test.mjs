@@ -51,11 +51,28 @@ function run(race, secs, each) {
 test('un tocco breve: le ruote tornano dritte da sole', () => {
   const k = moving();
   drive(k, 0.15, -1);
-  assert.ok(k.steer < -STEER.straightZone && k.steer > -STEER.driftOn);
+  assert.ok(k.steer < -STEER.driftZone && k.steer > -STEER.holdOn);
   assert.ok(!k.drifting);
   drive(k, 0.5);
   assert.equal(k.steer, 0);
   assert.ok(!k.drifting);
+});
+
+test('settore intermedio: le ruote restano dove le lascio ma non parte il drift', () => {
+  const k = moving();
+  drive(k, 0.35, 1);
+  assert.ok(k.steer >= STEER.holdOn && k.steer < STEER.driftOn, `sterzo ${k.steer.toFixed(2)}`);
+  assert.ok(!k.drifting);
+  assert.equal(k.slide, 0);
+  const s = k.steer;
+  drive(k, 0.5);
+  assert.equal(k.steer, s);
+  assert.ok(!k.drifting);
+  assert.equal(k.slide, 0);
+  assert.ok(Math.abs(k.h) > 0.3);
+  while (k.steer >= STEER.holdOn - 0.05) drive(k, TICK, -1);
+  drive(k, 0.5);
+  assert.equal(k.steer, 0);
 });
 
 test('in derapata le ruote restano dove le lascio', () => {
@@ -65,6 +82,12 @@ test('in derapata le ruote restano dove le lascio', () => {
   const s = k.steer;
   drive(k, 0.5);
   assert.equal(k.steer, s);
+  assert.ok(k.drifting);
+  while (k.steer > (STEER.driftZone + STEER.holdOn) / 2) drive(k, TICK, -1);
+  const mid = k.steer;
+  assert.ok(mid > STEER.driftZone && mid < STEER.holdOn);
+  drive(k, 0.5);
+  assert.equal(k.steer, mid);
   assert.ok(k.drifting);
 });
 
@@ -90,8 +113,8 @@ test('l\'ingresso in derapata \u00e8 un movimento unico a velocit\u00e0 costante
 
 test('sotto la soglia della derapata il kart curva in aderenza', () => {
   const k = moving();
-  for (let t = 0; t < 0.25; t += TICK) drive(k, TICK, 1);
-  assert.ok(k.steer > 0.3 && k.steer < STEER.slideFrom, `sterzo ${k.steer.toFixed(2)}`);
+  for (let t = 0; t < 0.45; t += TICK) drive(k, TICK, 1);
+  assert.ok(k.steer > STEER.holdOn && k.steer < STEER.driftOn, `sterzo ${k.steer.toFixed(2)}`);
   assert.equal(k.slide, 0);
   assert.ok(!k.drifting);
 });
@@ -119,7 +142,7 @@ test('zigzag: passando dall\'altra parte senza fermarsi la derapata e la carica 
   const k = moving();
   while (k.level < 1) drive(k, TICK, 1);
   const before = k.charge;
-  const ev = drive(k, 1, -1);
+  const ev = drive(k, 1.2, -1);
   assert.ok(k.steer < -STEER.driftOn);
   assert.ok(k.drifting && k.charge > before);
   assert.ok(!ev.some((e) => e.type === 'miniturbo'));

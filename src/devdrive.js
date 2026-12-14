@@ -18,7 +18,7 @@ export function autoDrive(m, race) {
   }
   const al = wrapAngle(Math.atan2(a.x - m.x, a.z - m.z) - m.mh);
   let w = steerFor((-2 * Math.max(m.v, 12) * Math.sin(al)) / Math.hypot(a.x - m.x, a.z - m.z));
-  if (!m.drifting && Math.abs(near) > 0.32 && w * near > 0) w = Math.sign(near) * Math.max(0.7, Math.abs(w));
+  if (!m.drifting && Math.abs(near) > 0.32 && w * near > 0) w = Math.sign(near) * Math.max(STEER.driftOn + 0.06, Math.abs(w));
   if (m.drifting) {
     const s = Math.sign(m.steer);
     if (Math.abs(t.turnAhead(m.s, 18)) < 0.14 && Math.abs(al) < 0.2) w = 0;

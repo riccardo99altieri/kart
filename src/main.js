@@ -185,7 +185,7 @@ function tick(raw) {
 /** Durante il conto alla rovescia le ruote si possono già girare. */
 function aimBeforeStart(me) {
   if (me.dir) me.steer = Math.max(-0.5, Math.min(0.5, me.steer + me.dir * 1.5 * TICK));
-  else me.steer = Math.abs(me.steer) <= STEER.rateReturn * TICK ? 0 : me.steer - Math.sign(me.steer) * STEER.rateReturn * TICK;
+  else if (Math.abs(me.steer) < STEER.holdOn) me.steer = Math.abs(me.steer) <= STEER.rateReturn * TICK ? 0 : me.steer - Math.sign(me.steer) * STEER.rateReturn * TICK;
 }
 
 async function goFullscreen() {

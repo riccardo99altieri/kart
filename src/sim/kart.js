@@ -13,7 +13,7 @@ export function createKart(id, build, extra = {}) {
     mh: 0, // dove sta andando davvero
     v: 0,
     ex: 0, ez: 0, // spinta da urti, si smorza da sola
-    steer: 0, // inclinazione delle ruote: in derapata resta dove la lasci, altrimenti torna dritta
+    steer: 0, // inclinazione delle ruote: nel primo settore torna dritta, poi resta dove la lasci
     dir: 0, // comando premuto: -1, 0, 1
     drifting: false, charge: 0, level: 0,
     slide: 0, // quanto il kart scivola (0-1): sale piano, nessuno scatto
@@ -68,11 +68,12 @@ function updateSteer(k, dt) {
     if (k.drifting) {
       // in derapata le ruote restano dove le lasci (a meno di essere già quasi dritte)
       if (Math.abs(k.steer) <= STEER.driftZone) k.steer = 0;
-    } else {
-      // niente derapata: le ruote tornano dritte da sole
+    } else if (Math.abs(k.steer) < STEER.holdOn) {
+      // tocco lieve: le ruote tornano dritte da sole
       const back = STEER.rateReturn * dt;
       k.steer = Math.abs(k.steer) <= back ? 0 : k.steer - Math.sign(k.steer) * back;
     }
+    // tra holdOn e driftOn, rilasciando le ruote restano dove le lasci senza derapare
     return;
   }
   const back = k.steer * d < 0;
@@ -87,11 +88,7 @@ function updateSteer(k, dt) {
  * derapata e' un unico movimento uniforme, come un asse che spazza il semicerchio.
  */
 function updateSlide(k, dt) {
-  let target = 0;
-  if (k.drifting) target = 1;
-  else if (!k.air && k.spin <= 0) {
-    target = clamp((Math.abs(k.steer) - STEER.slideFrom) / (STEER.driftOn - STEER.slideFrom), 0, 1);
-  }
+  const target = k.drifting ? 1 : 0;
   const step = DRIFT.slideRate * dt;
   const gap = target - k.slide;
   k.slide = Math.abs(gap) <= step ? target : k.slide + Math.sign(gap) * step;
