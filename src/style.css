@@ -173,17 +173,19 @@ h1, h2 { font: 400 28px/1 var(--title); }
 @keyframes ready { 50% { scale: 1.16; } }
 #item-count { position: absolute; right: -6px; bottom: -6px; font: 400 28px/1 var(--title); color: var(--sun); -webkit-text-stroke: 6px var(--ink); paint-order: stroke fill; }
 
-/* ruote: ritorno fluido al centro, in derapata la barra mostra la carica del mini turbo */
+/* ruote: fuori drift torna fluido al centro; in derapata mostra la carica e la zona centrale per uscire */
 #steer {
   --fx: rgb(255 255 255 / .38); position: absolute; left: 50%; bottom: calc(var(--sb) + 6px); translate: -50% 0; width: clamp(150px, 26vw, 250px); height: 16px; border-radius: 9px;
   border: 3px solid var(--ink); transition: box-shadow .12s; overflow: visible;
   background: linear-gradient(90deg, rgb(36 27 61 / .78) calc(50% - 2px), rgb(255 243 214 / .55) 0 calc(50% + 2px), rgb(36 27 61 / .78) 0);
 }
 #steer .zone { position: absolute; inset: 0 calc((1 - var(--fill, 0)) * 50%); background: var(--fx); border-radius: 6px; transition: background-color .1s; }
+#steer.drifting::after { content: ''; position: absolute; inset: -3px calc((1 - var(--zone, .18)) * 50%); background: rgb(63 217 107 / .45); border: 2px solid var(--accel); border-radius: 6px; pointer-events: none; transition: background-color .1s, box-shadow .1s; }
+#steer.in-zone::after { background: var(--accel); box-shadow: 0 0 12px 2px var(--accel); }
 #steer[data-level='1'] { --fx: #2fb4ff; box-shadow: 0 0 18px 3px #2fb4ff; }
 #steer[data-level='2'] { --fx: #ffc31f; box-shadow: 0 0 20px 4px #ffc31f; }
 #steer[data-level='3'] { --fx: #b23cff; box-shadow: 0 0 24px 6px #b23cff; }
-#needle { position: absolute; top: -9px; left: calc(50% + var(--x, 0) * 47%); width: 12px; height: 28px; margin-left: -6px; border-radius: 6px; background: #fff; border: 3px solid var(--ink); }
+#needle { position: absolute; z-index: 2; top: -9px; left: calc(50% + var(--x, 0) * 47%); width: 12px; height: 28px; margin-left: -6px; border-radius: 6px; background: #fff; border: 3px solid var(--ink); }
 
 #effects { position: absolute; left: var(--sl); top: calc(var(--st) + clamp(96px, 27vh, 150px)); display: flex; gap: 6px; }
 #effects i { display: block; width: 46px; padding: 5px; border-radius: 12px; background: rgb(36 27 61 / .72); }

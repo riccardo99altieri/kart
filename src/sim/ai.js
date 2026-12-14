@@ -99,6 +99,7 @@ export function thinkAi(race, k, dt) {
   const wantOmega = (-2 * Math.max(k.v, 12) * Math.sin(alpha)) / dist;
 
   let cmd = 0;
+  let want = 0;
   if (!k.drifting) {
     const ok = !k.air && k.v > k.p.vmax * 0.6;
     if (ok && Math.abs(near) > 0.30 && Math.abs(far) > 0.70 && near * far > 0 && wantOmega * near > 0) m.drift = Math.sign(near);
@@ -107,34 +108,29 @@ export function thinkAi(race, k, dt) {
     if (m.drift) {
       cmd = m.drift;
     } else {
-      const want = steerFor(wantOmega);
+      want = steerFor(wantOmega);
       if (Math.abs(want) < 0.08) cmd = 0;
       else if (want > k.steer + 0.06) cmd = 1;
       else if (want < k.steer - 0.06) cmd = -1;
       else cmd = 0;
     }
   } else {
-    const side = k.driftDir;
+    const side = Math.sign(k.steer || k.driftDir || m.drift || 1);
     m.drift = side;
     const done = Math.abs(track.turnAhead(k.s, 13 + 7 * m.skill)) < 0.16 && Math.abs(alpha) < 0.25;
-    const flip = near * side < 0 && Math.abs(near) > 0.32 && m.skill > 0.55; // zigzag nella S
-    if (done) {
-      cmd = 0;
-    } else if (flip) {
-      cmd = -side;
-    } else {
-      const wantU = driftSteerFor(side, wantOmega);
-      const u = k.steer * side;
-      if (k.releaseT > DRIFT.releaseTime * 0.5 || k.counterT > DRIFT.counterExit * 0.65) cmd = side;
-      else if (wantU > u + 0.12) cmd = side;
-      else if (wantU < u - 0.18) cmd = -side;
-      else cmd = wantU > 0.15 ? side : 0;
-    }
+    const flip = near * side < 0 && Math.abs(near) > 0.30 && m.skill > 0.55; // zigzag nella S
+    want = driftSteerFor(wantOmega);
+    if (flip) want = -side * Math.max(Math.abs(want), 0.40);
+    else if (done) want = 0;
+    else if (want * side < DRIFT.straightZone + 0.08) want = side * (want * side < -0.45 ? 0 : DRIFT.straightZone + 0.08);
+    const diff = want - k.steer;
+    const tol = want === 0 ? DRIFT.straightZone * 0.75 : 0.06;
+    cmd = Math.abs(diff) > tol ? Math.sign(diff) : 0;
   }
 
   // --- comando con un minimo di ritardo, come un dito vero ---
   m.react -= dt;
-  const urgent = k.drifting && (k.releaseT > DRIFT.releaseTime * 0.45 || k.counterT > DRIFT.counterExit * 0.6);
+  const urgent = k.drifting && want === 0 && Math.abs(k.steer) <= DRIFT.straightZone * 0.85;
   if (m.react <= 0 || urgent) {
     k.dir = cmd;
     m.react = 0.02 + 0.05 * (1 - m.skill);

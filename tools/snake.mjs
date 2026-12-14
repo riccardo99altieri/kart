@@ -1,19 +1,19 @@
 // Quanto rende lo zigzag continuo in rettilineo rispetto ad andare dritti?
 import { createKart, stepKart } from '../src/sim/kart.js';
-import { TICK } from '../src/sim/config.js';
+import { DRIFT, TICK } from '../src/sim/config.js';
 const open = { wallDist: () => -99, isRoad: () => true, barriers: [] };
 
-// ciclo: derapa verso un lato controsterzando per tenere la carreggiata, al livello voluto esce col mini turbo e cambia lato
+// ciclo: derapa a zigzag passando da 0 senza fermarsi; al livello voluto raddrizza le ruote e spara il mini turbo
 function run(build, { level, angle, plug }) {
   const k = createKart(0, build); k.v = k.p.vmax;
   let side = 1, t = 0, exiting = false, maxLat = 0;
   for (; t < 40; t += TICK) {
     if (plug) k.plug = 5;
     if (exiting) {
-      k.dir = -side;
+      k.dir = Math.abs(k.steer) > DRIFT.straightZone * 0.75 ? -Math.sign(k.steer) : 0;
       if (!k.drifting) {
         exiting = false;
-        side = k.x > 0 ? 1 : -1;
+        side = k.x > 0 ? -1 : 1;
       }
     } else if (!k.drifting) {
       if (k.h * side < -0.25) side = -side;
@@ -21,8 +21,8 @@ function run(build, { level, angle, plug }) {
     } else {
       const heading = k.h * side; // negativo = sta curvando verso `side`
       if (k.level >= level) exiting = true;
-      else if (heading < -angle) k.dir = k.counterT < 0.34 ? -side : side;
-      else k.dir = side;
+      else if (heading < -angle) side = -side;
+      k.dir = side;
     }
     stepKart(k, open, TICK, () => {});
     maxLat = Math.max(maxLat, Math.abs(k.x));

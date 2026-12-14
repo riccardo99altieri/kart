@@ -70,7 +70,7 @@ test('sterzo normale sotto la soglia temporale: torna sempre fluido a zero al ri
   assert.ok(!k.drifting);
 });
 
-test('tenendo premuto aggancia il drift, stringe la curva e controsterzando la allarga senza uscire', () => {
+test('tenendo premuto aggancia il drift, le ruote restano dove le lasci e puoi modulare', () => {
   const k = moving();
   const ev = drive(k, 5, 1);
   assert.ok(k.drifting);
@@ -78,55 +78,86 @@ test('tenendo premuto aggancia il drift, stringe la curva e controsterzando la a
   assert.deepEqual(ev.filter((e) => e.type === 'level').map((e) => e.level), [1, 2, 3]);
   assert.ok(k.omega > STEER.omega, `omega in curva stretta ${k.omega.toFixed(2)} <= ${STEER.omega}`);
 
+  // rilasciando fuori dal centro il drift resta agganciato e le ruote non tornano a zero
   const tight = k.omega;
-  drive(k, 0.25, -1); // controsterzo breve: resta in drift ma allarga la traiettoria
+  const relEv = drive(k, 0.5, 0);
+  assert.ok(k.drifting);
+  assert.ok(k.steer > 0.99);
+  assert.equal(relEv.filter((e) => e.type === 'miniturbo').length, 0);
+
+  // controsterzo parziale: allarga la traiettoria senza uscire dal drift
+  drive(k, 0.2, -1);
+  drive(k, 0.2, 0);
   assert.ok(k.drifting);
   assert.equal(k.driftDir, 1);
-  assert.ok(k.omega < tight * 0.45 && k.omega > 0, `omega in controsterzo ${k.omega.toFixed(2)}`);
+  assert.ok(k.steer > DRIFT.straightZone, `steer ${k.steer.toFixed(2)}`);
+  assert.ok(k.omega < tight * 0.65 && k.omega > 0, `omega modulato ${k.omega.toFixed(2)}`);
 });
 
-test('continuità senza scatti: slide e omega cambiano in modo fluido in ingresso e modulazione', () => {
+test('continuità senza scatti: slide e omega cambiano in modo fluido in ingresso, zigzag e uscita', () => {
   const k = moving();
   let prevSlide = 0, prevOmega = 0, maxDSlide = 0, maxDOmega = 0;
-  for (let t = 0; t < 1.2; t += TICK) {
-    drive(k, TICK, t < 0.7 ? 1 : t < 0.9 ? -1 : 0);
+  let phase = 'right';
+  for (let t = 0; t < 2.4; t += TICK) {
+    let dir = 0;
+    if (phase === 'right') {
+      dir = 1;
+      if (t > 0.6) phase = 'left';
+    } else if (phase === 'left') {
+      dir = -1;
+      if (k.steer < -0.7) phase = 'center';
+    } else if (phase === 'center') {
+      dir = Math.abs(k.steer) > DRIFT.straightZone ? 1 : 0;
+      if (!k.drifting) phase = 'done';
+    }
+    drive(k, TICK, dir);
     maxDSlide = Math.max(maxDSlide, Math.abs(k.slide - prevSlide));
     maxDOmega = Math.max(maxDOmega, Math.abs(k.omega - prevOmega));
     prevSlide = k.slide;
     prevOmega = k.omega;
   }
+  assert.equal(phase, 'done');
   assert.ok(maxDSlide < 0.14, `salto slide ${maxDSlide.toFixed(3)}`);
   assert.ok(maxDOmega < 0.7, `salto omega ${maxDOmega.toFixed(3)}`);
 });
 
-test('rilascio in derapata: parte il mini turbo, più forte a ogni colore', () => {
+test('uscita dal drift solo raddrizzando le ruote al centro: parte il mini turbo, più forte a ogni colore', () => {
   const gain = [1, 2, 3].map((lv) => {
     const k = moving();
     while (k.level < lv) drive(k, TICK, 1);
-    drive(k, DRIFT.releaseTime + 0.04, 0);
+    drive(k, 0.3, 0); // fuori dalla fascia centrale non esce
+    assert.ok(k.drifting);
+    assert.equal(k.boostT, 0);
+    while (Math.abs(k.steer) > DRIFT.straightZone) drive(k, TICK, -1);
+    drive(k, TICK, 0);
     assert.ok(!k.drifting);
+    assert.equal(k.steer, 0);
     assert.ok(k.boostT > 0);
     return k.boostT * k.boostMul;
   });
   assert.ok(gain[0] < gain[1] && gain[1] < gain[2]);
 });
 
-test('cambio pollice: un breve rilascio non interrompe la derapata', () => {
+test('zigzag continuo attraverso 0 senza uscire dal drift (Boom Karts)', () => {
   const k = moving();
   while (k.level < 1) drive(k, TICK, 1);
   const chargeBefore = k.charge;
-  drive(k, DRIFT.releaseTime * 0.5, 0);
-  assert.ok(k.drifting);
-  drive(k, 0.15, -1);
-  assert.ok(k.drifting && k.charge > chargeBefore);
-});
+  const ev = [];
+  while (k.steer > -0.7) {
+    ev.push(...drive(k, TICK, -1));
+    assert.ok(k.drifting, `uscito dal drift a steer ${k.steer.toFixed(3)}`);
+  }
+  assert.equal(ev.filter((e) => e.type === 'miniturbo').length, 0);
+  assert.equal(k.driftDir, -1);
+  assert.ok(k.omega < 0, `omega invertita ${k.omega.toFixed(2)}`);
+  assert.ok(k.charge > chargeBefore);
 
-test('curva a S: controsterzo continuo chiude il drift col mini turbo e vira dall\'altra parte', () => {
-  const k = moving();
-  while (k.level < 1) drive(k, TICK, 1);
-  const ev = drive(k, DRIFT.counterExit + 0.35, -1);
-  assert.ok(ev.some((e) => e.type === 'miniturbo'));
-  assert.ok(k.drifting && k.driftDir === -1);
+  // ora raddrizza le ruote al centro e rilascia: termina il drift e spara il mini turbo
+  while (Math.abs(k.steer) > DRIFT.straightZone) drive(k, TICK, 1);
+  const exitEv = drive(k, TICK, 0);
+  assert.ok(!k.drifting);
+  assert.equal(k.steer, 0);
+  assert.ok(exitEv.some((e) => e.type === 'miniturbo'));
 });
 
 test('strisciando contro il muro la derapata non si carica', () => {

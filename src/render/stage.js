@@ -275,7 +275,7 @@ export class RaceView {
     const cam = this.stage.camera;
     // segue la direzione di marcia interpolata, non il muso: così la derapata si vede fluida e di traverso
     this.camA = wrapAngle(this.camA + wrapAngle(p.mh - this.camA) * (1 - Math.exp(-8.5 * dt)));
-    const wantDrift = k.drifting ? k.driftDir * (k.slide || 0) : 0;
+    const wantDrift = k.drifting ? k.steer * (k.slide || 0) : 0;
     this.camDrift += (wantDrift - this.camDrift) * (1 - Math.exp(-5.5 * dt));
     const rush = Math.max(0, k.v / k.p.vmax - 1);
     this.fov += (60 + Math.min(20, rush * 55) - this.fov) * Math.min(1, 6 * dt);

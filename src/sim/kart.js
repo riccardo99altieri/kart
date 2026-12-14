@@ -13,11 +13,11 @@ export function createKart(id, build, extra = {}) {
     mh: 0, // dove sta andando davvero
     v: 0,
     ex: 0, ez: 0, // spinta da urti, si smorza da sola
-    steer: 0, // inclinazione delle ruote (-1..1), torna sempre fluida a 0 al rilascio
+    steer: 0, // inclinazione delle ruote (-1..1): fuori drift torna fluida a 0, in drift resta dov'è
     dir: 0, // comando premuto: -1, 0, 1
     drifting: false, driftDir: 0, charge: 0, level: 0,
     omega: 0, // velocità angolare filtrata corrente (rad/s)
-    holdT: 0, holdDir: 0, releaseT: 0, counterT: 0,
+    holdT: 0, holdDir: 0,
     slide: 0, // quanto il kart scivola (0-1): ingresso e uscita morbidi
     slope: 0, // pendenza longitudinale della strada (rad, solo per pitch visivo)
     boostT: 0, boostMul: 1, boostSafe: false, // boostSafe: ignora il fuoristrada
@@ -36,20 +36,10 @@ export const turnRate = (steer) => Math.sign(steer) * Math.abs(steer) ** STEER.e
 /** Inversa: che inclinazione serve per girare a quella velocità. */
 export const steerFor = (omega) => clamp(Math.sign(omega) * (Math.abs(omega) / STEER.omega) ** (1 / STEER.exp), -1, 1);
 
-/** Velocità di rotazione in derapata: side = -1/+1, u = steer * side in [-1, 1]. */
-export function driftOmega(side, u) {
-  const mag = u >= 0
-    ? DRIFT.omegaMid + (DRIFT.omegaMax - DRIFT.omegaMid) * u
-    : DRIFT.omegaMid + (DRIFT.omegaMid - DRIFT.omegaMin) * u;
-  return side * mag;
-}
-
-/** Inversa: quale u = steer * side serve per ottenere la rotazione `omega` in derapata. */
-export function driftSteerFor(side, omega) {
-  const mag = omega * side;
-  if (mag >= DRIFT.omegaMid) return clamp((mag - DRIFT.omegaMid) / (DRIFT.omegaMax - DRIFT.omegaMid), 0, 1);
-  return clamp((mag - DRIFT.omegaMid) / (DRIFT.omegaMid - DRIFT.omegaMin), -1, 0);
-}
+/** Velocità di rotazione in derapata: simmetrica, passa fluida da 0 nello zigzag. */
+export const driftTurnRate = (steer) => Math.sign(steer) * Math.abs(steer) ** STEER.exp * DRIFT.omegaMax;
+/** Inversa: quale inclinazione ruote serve per ottenere `omega` in derapata. */
+export const driftSteerFor = (omega) => clamp(Math.sign(omega) * (Math.abs(omega) / DRIFT.omegaMax) ** (1 / STEER.exp), -1, 1);
 
 export const isInvulnerable = (k) => k.energy > 0 || k.plane > 0 || k.immune > 0 || k.finish > 0;
 export const isDangerous = (k) => k.energy > 0 || k.plane > 0;
@@ -82,8 +72,6 @@ function stopDrift(k) {
   k.driftDir = 0;
   k.charge = 0;
   k.level = 0;
-  k.releaseT = 0;
-  k.counterT = 0;
 }
 
 function finishDrift(k, emit) {
@@ -102,14 +90,23 @@ function finishDrift(k, emit) {
 
 function updateSteer(k, dt) {
   const d = k.dir;
+  if (k.drifting) {
+    if (d === 0) {
+      if (Math.abs(k.steer) <= DRIFT.straightZone) k.steer = 0;
+      return;
+    }
+    const back = k.steer * d < 0;
+    let rate = back ? DRIFT.steerBack : DRIFT.steerRate;
+    if (Math.abs(k.steer) <= DRIFT.straightZone) rate *= DRIFT.zoneRate;
+    k.steer = clamp(k.steer + d * rate * dt, -1, 1);
+    return;
+  }
   if (d === 0) {
     k.steer *= Math.exp(-STEER.returnRate * dt);
     if (Math.abs(k.steer) < 0.004) k.steer = 0;
     return;
   }
-  const rate = k.drifting
-    ? DRIFT.steerRate
-    : (k.steer * d < 0 ? STEER.reverseRate : STEER.pressRate);
+  const rate = k.steer * d < 0 ? STEER.reverseRate : STEER.pressRate;
   k.steer += (d - k.steer) * (1 - Math.exp(-rate * dt));
 }
 
@@ -139,8 +136,6 @@ function updateDrift(k, dt, emit) {
         k.driftDir = k.dir;
         k.charge = 0;
         k.level = 0;
-        k.releaseT = 0;
-        k.counterT = 0;
         k.holdT = 0;
         k.holdDir = 0;
         emit({ type: 'drift', kart: k.id });
@@ -152,24 +147,12 @@ function updateDrift(k, dt, emit) {
     return;
   }
   if (!fast) return stopDrift(k);
-
-  if (k.dir === 0) {
-    k.releaseT += dt;
-    k.counterT = Math.max(0, k.counterT - dt * 2);
-    if (k.releaseT >= DRIFT.releaseTime) return finishDrift(k, emit);
-  } else if (k.dir === -k.driftDir) {
-    k.releaseT = 0;
-    k.counterT += dt;
-    if (k.counterT >= DRIFT.counterExit) return finishDrift(k, emit);
-  } else {
-    k.releaseT = 0;
-    k.counterT = 0;
-  }
+  if (k.dir === 0 && k.steer === 0) return finishDrift(k, emit);
+  if (k.steer !== 0) k.driftDir = Math.sign(k.steer);
 
   if (k.air || k.scrape > 0) return; // in aria o strisciando sul muro non si carica
-  // spingendo verso l'interno carica più in fretta; controsterzando continua a caricare più piano
-  const u = k.steer * k.driftDir;
-  let rate = 0.75 + 0.30 * u;
+  // più le ruote sono sterzate, più in fretta si carica (passando da 0 nello zigzag continua a caricare)
+  let rate = 0.65 + 0.40 * Math.abs(k.steer);
   if (k.plug > 0) rate *= ITEM.plug.rate;
   else if (k.boostT > 0) rate *= DRIFT.chargeInBoost; // lo zigzag rende, ma non è un turbo perpetuo
   if (k.offroad) rate *= 0.5;
@@ -216,9 +199,7 @@ export function stepKart(k, track, dt, emit) {
   // --- direzione ---
   const low = clamp(k.v / 9, 0, 1);
   const normalW = turnRate(k.steer);
-  const targetW = k.drifting
-    ? normalW + (driftOmega(k.driftDir, k.steer * k.driftDir) - normalW) * k.slide
-    : normalW;
+  const targetW = normalW + (driftTurnRate(k.steer) - normalW) * k.slide;
   if (!spinning) {
     k.omega += (targetW - k.omega) * (1 - Math.exp(-STEER.omegaSmooth * dt));
     if (Math.abs(k.omega) < 0.001 && Math.abs(targetW) < 0.001) k.omega = 0;

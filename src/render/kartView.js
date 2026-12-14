@@ -97,7 +97,6 @@ export class KartView {
     this.pitch = 0;
     this.hopT = 0;
     this.wasDrifting = false;
-    this.driftSide = 1;
     this.spinWheel = 0;
     this.scale = 1;
     this.t = Math.random() * 9;
@@ -161,15 +160,14 @@ export class KartView {
     const hopStretch = this.hopT > 0 ? 1 + Math.sin(hopU * Math.PI) * 0.08 : 1;
     this.kart.position.y = hopY;
 
-    // in derapata il muso entra nella curva con smorzamento morbido, legato al lato del drift
-    if (k.driftDir) this.driftSide = k.driftDir;
+    // in derapata il muso entra nella curva seguendo lo sterzo, così lo zigzag attraverso 0 è fluido
     const slide = k.slide || 0;
-    const inPush = Math.max(0, (k.steer || 0) * this.driftSide);
-    const driftYaw = -this.driftSide * (0.24 + 0.12 * inPush) * slide;
+    const s = k.steer || 0;
+    const driftYaw = -(Math.sign(s) * Math.abs(s) ** 0.65) * 0.34 * slide;
     this.yaw += (driftYaw - this.yaw) * (1 - Math.exp(-9.5 * dt));
     if (slide === 0 && Math.abs(this.yaw) < 0.0005) this.yaw = 0;
 
-    const lean = flying ? -k.steer * 0.7 : (k.drifting ? (k.driftDir || 0) * 0.085 + k.steer * 0.045 : k.steer * 0.08);
+    const lean = flying ? -k.steer * 0.7 : k.steer * (0.08 + 0.05 * slide);
     this.roll += (lean - this.roll) * (1 - Math.exp(-10 * dt));
 
     let wantPitch = -(k.slope || 0);

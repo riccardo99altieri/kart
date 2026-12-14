@@ -24,12 +24,12 @@ export function autoDrive(m, race) {
     if (Math.abs(w) < 0.08) return 0;
     return Math.abs(w - m.steer) > 0.06 ? Math.sign(w - m.steer) : 0;
   }
-  const s = m.driftDir;
-  if (Math.abs(t.turnAhead(m.s, 18)) < 0.14 && Math.abs(al) < 0.2) return 0;
-  if (m.releaseT > DRIFT.releaseTime * 0.5 || m.counterT > DRIFT.counterExit * 0.65) return s;
-  const wantU = driftSteerFor(s, wantOmega);
-  const u = m.steer * s;
-  if (wantU > u + 0.12) return s;
-  if (wantU < u - 0.18) return -s;
-  return wantU > 0.15 ? s : 0;
+  const s = Math.sign(m.steer || m.driftDir || 1);
+  const done = Math.abs(t.turnAhead(m.s, 18)) < 0.14 && Math.abs(al) < 0.2;
+  let want = driftSteerFor(wantOmega);
+  if (done) want = 0;
+  else if (want * s < DRIFT.straightZone + 0.08) want = s * (want * s < -0.45 ? 0 : DRIFT.straightZone + 0.08);
+  const diff = want - m.steer;
+  const tol = want === 0 ? DRIFT.straightZone * 0.75 : 0.06;
+  return Math.abs(diff) > tol ? Math.sign(diff) : 0;
 }
