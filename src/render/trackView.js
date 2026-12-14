@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { segDist } from '../sim/track.js';
 import { makeRng } from '../sim/util.js';
 import { FlatPaint, merge, part, toon } from './geo.js';
 
@@ -122,9 +123,12 @@ export function buildTrackView(track) {
   };
 
   // --- terreno ---
+  const cs = cutSections(track);
   const ground = new FlatPaint();
   const cliffs = C.coast !== undefined ? new FlatPaint() : null;
-  paintGround(track, C, ground, cliffs);
+  paintGround(track, C, ground, cliffs, cs);
+  // collare erboso lungo i bordi della trincea aperta: nasconde la quadrettatura del terreno
+  if (cs) paintTrenchRim(cs, C, ground);
   layer(ground, 0);
   if (cliffs) {
     const m = new THREE.Mesh(cliffs.geometry(true), toon({ side: THREE.DoubleSide }));
@@ -174,10 +178,41 @@ export function buildTrackView(track) {
   if (track.cut) {
     const c = track.cut.pts;
     const paved = track.def.shortcut.paved;
-    for (let i = 0; i + 1 < c.length; i++) {
-      const a = paved ? ((i >> 2) & 1 ? C.road : C.roadB) : ((i >> 1) & 1 ? C.dirt : C.dirtB);
-      strip(dirt, c[i], c[i + 1], -track.cutHalf - 0.5, track.cutHalf + 0.5, a);
-    }
+    const onMainRoad = (o) => {
+      for (let j = 0; j < n; j++) if ((pts[j].x - o.x) ** 2 + (pts[j].z - o.z) ** 2 < (road + 0.4) ** 2) return true;
+      return false;
+    };
+    const drawCutSeg = (p, q, i) => {
+      if (paved) {
+        const col = (i >> 2) & 1 ? C.road : C.roadB;
+        const curbW = cs && i <= cs.cutEnd ? cs.half + 0.25 : track.cutHalf + 0.5;
+        strip(dirt, p, q, -track.cutHalf, track.cutHalf, col);
+        if (cs && i <= cs.cutEnd) {
+          // marciapiede laterale continuo fino alla parete: nessuna fessura verso il mare
+          const curCol = (i >> 1) & 1 ? '#d4cde0' : '#c3bbd1';
+          strip(dirt, p, q, -curbW, -track.cutHalf, curCol);
+          strip(dirt, p, q, track.cutHalf, curbW, curCol);
+        } else {
+          strip(dirt, p, q, -curbW, -track.cutHalf, col);
+          strip(dirt, p, q, track.cutHalf, curbW, col);
+        }
+        // nessuna riga che attraversi l'asfalto della pista principale nel tratto di rientro
+        if (!onMainRoad(p) && !onMainRoad(q)) {
+          const bend = p.k !== 0;
+          const edge = bend ? ((i >> 0) & 1 ? C.kerbA : C.kerbB) : C.line;
+          const wide = bend ? 0.7 : 0.32;
+          strip(mark, p, q, -track.cutHalf, -track.cutHalf + wide, edge);
+          strip(mark, p, q, track.cutHalf - wide, track.cutHalf, edge);
+          if (i % 5 < 2) strip(mark, p, q, -0.14, 0.14, C.line);
+        }
+      } else {
+        const a = (i >> 1) & 1 ? C.dirt : C.dirtB;
+        strip(dirt, p, q, -track.cutHalf - 0.5, track.cutHalf + 0.5, a);
+      }
+    };
+    // prolunga visivamente la piattaforma d'atterraggio davanti alla bocca del salto
+    if (cs && cs.apronFront) drawCutSeg(cs.apronFront, c[0], 0);
+    for (let i = 0; i + 1 < c.length; i++) drawCutSeg(c[i], c[i + 1], i);
   }
   // traguardo a scacchi
   for (let r = 0; r < 3; r++) {
@@ -194,7 +229,7 @@ export function buildTrackView(track) {
   // --- muri, scarpate e gallerie ---
   const solid = [];
   group.add(walls(track, C));
-  group.add(trench(track, C));
+  group.add(trench(track, C, cs));
 
   // --- barriere: quelle del sottopasso e i parapetti del ponte stanno a quote diverse ---
   for (const b of track.barriers) {
@@ -245,48 +280,118 @@ export function buildTrackView(track) {
 
   // --- frecce all'imbocco della scorciatoia ---
   if (track.cut) {
-    const c = track.cutAt(0.08);
-    const lead = new THREE.Matrix4().makeRotationY(c.a).setPosition(c.x, c.y, c.z);
-    for (const x of [-(track.cutHalf + 1.4), track.cutHalf + 1.4]) {
-      const g = [
-        part(new THREE.BoxGeometry(0.24, 3, 0.24), '#7a4a1e', { p: [x, 1.5, 0] }),
-        part(new THREE.BoxGeometry(2.4, 1.5, 0.2), '#ffd21f', { p: [x, 3.3, 0] }),
-        part(new THREE.ConeGeometry(0.5, 0.8, 3), C.wallTop, { p: [x, 3.3, -0.14], s: [1, 1, 0.2] }),
-      ];
-      solid.push(...g.map((q) => q.applyMatrix4(lead)));
+    if (track.def.shortcut.jump) {
+      // cartelli gialli ai lati dell'apertura sulla scogliera, rivolti a chi arriva sul rettilineo
+      for (const sJump of [131, 161]) {
+        const o = track.at(sJump, wall + 1.2);
+        const lead = new THREE.Matrix4().makeRotationY(-Math.PI / 2).setPosition(o.x, o.y, o.z);
+        const g = [
+          part(new THREE.BoxGeometry(0.28, 3.2, 0.28), '#7a4a1e', { p: [0, 1.6, 0] }),
+          part(new THREE.BoxGeometry(2.6, 1.6, 0.24), '#ffd21f', { p: [0, 3.5, 0] }),
+          part(new THREE.ConeGeometry(0.55, 0.9, 3), C.wallTop, { p: [0, 3.5, -0.16], s: [1, 1, 0.2] }),
+        ];
+        solid.push(...g.map((q) => q.applyMatrix4(lead)));
+      }
+    } else {
+      const c = track.cutAt(0.08);
+      const lead = new THREE.Matrix4().makeRotationY(c.a).setPosition(c.x, c.y, c.z);
+      for (const x of [-(track.cutHalf + 1.4), track.cutHalf + 1.4]) {
+        const g = [
+          part(new THREE.BoxGeometry(0.24, 3, 0.24), '#7a4a1e', { p: [x, 1.5, 0] }),
+          part(new THREE.BoxGeometry(2.4, 1.5, 0.2), '#ffd21f', { p: [x, 3.3, 0] }),
+          part(new THREE.ConeGeometry(0.5, 0.8, 3), C.wallTop, { p: [x, 3.3, -0.14], s: [1, 1, 0.2] }),
+        ];
+        solid.push(...g.map((q) => q.applyMatrix4(lead)));
+      }
     }
   }
   group.add(new THREE.Mesh(merge(solid), toon()));
 
-  group.add(scenery(track, C));
+  group.add(scenery(track, C, cs));
   group.add(sky(C));
   return group;
 }
 
 /**
- * Terreno a scacchi. Nel tema isola è un altopiano in mezzo al mare: dove finisce la
- * terra si apre una scogliera a picco, e dove la galleria sbuca il prato si apre.
- * I riquadri si dividono in quattro vicino ai bordi, così il contorno non è a gradoni grossi.
+ * Suddivide la scorciatoia interrata in quattro tratti puliti:
+ * piattaforma d'atterraggio (se c'è salto), galleria coperta, trincea aperta di risalita, rientro in piano.
  */
-function paintGround(track, C, paint, cliffs) {
+function cutSections(track) {
+  const cut = track.cut;
+  if (!cut || cut.flat) return null;
+  const c = cut.pts;
+  const half = track.cutHalf + 1.0;
+  const roof = track.def.shortcut.roof ?? -6.5;
+  const portalInS = track.def.shortcut.portalIn ?? 0;
+  let tunnelStart = c.findIndex((p, i) => i * cut.ds >= portalInS && p.y <= roof);
+  if (tunnelStart < 0) tunnelStart = c.findIndex((p) => p.y <= roof);
+  let tunnelEnd = -1;
+  for (let i = c.length - 1; i >= 0; i--) if (c[i].y <= roof) { tunnelEnd = i; break; }
+  let cutEnd = c.length - 1;
+  for (let i = Math.max(0, tunnelEnd); i < c.length; i++) if (c[i].y >= -0.05) { cutEnd = i; break; }
+  const p0 = c[0];
+  const apronFront = portalInS > 0
+    ? { x: p0.x - Math.sin(p0.a) * 4.5, z: p0.z - Math.cos(p0.a) * 4.5, y: p0.y, a: p0.a, k: 0 }
+    : null;
+  const pIn = tunnelStart >= 0 ? c[tunnelStart] : null;
+  const pOut = tunnelEnd >= 0 ? c[tunnelEnd] : null;
+  return {
+    c, half, roof, vaultH: 6.0,
+    tunnelStart, tunnelEnd, cutEnd,
+    apronFront, pIn, pOut,
+    dIn: pIn ? { x: Math.sin(pIn.a), z: Math.cos(pIn.a) } : null,
+    dOut: pOut ? { x: Math.sin(pOut.a), z: Math.cos(pOut.a) } : null,
+  };
+}
+
+/** Collare erboso a raso prato attorno alla trincea aperta: elimina ogni giunzione a gradoni. */
+function paintTrenchRim(cs, C, ground) {
+  if (cs.tunnelEnd < 0 || cs.cutEnd <= cs.tunnelEnd) return;
+  const { c, half } = cs;
+  const from = Math.max(0, cs.tunnelEnd);
+  const to = Math.min(c.length - 2, cs.cutEnd + 2);
+  const v = (o, l) => [o.x - Math.cos(o.a) * l, 0, o.z + Math.sin(o.a) * l];
+  for (let i = from; i <= to; i++) {
+    const p = c[i], q = c[i + 1];
+    const col = (i >> 2) & 1 ? C.ground : C.groundB;
+    ground.quad(v(p, -half - 4.8), v(q, -half - 4.8), v(q, -half), v(p, -half), col);
+    ground.quad(v(p, half), v(q, half), v(q, half + 4.8), v(p, half + 4.8), col);
+  }
+}
+
+/**
+ * Terreno a scacchi. Nel tema isola è un altopiano in mezzo al mare: dove finisce la
+ * terra si apre una scogliera a picco, e dove la galleria risale all'aperto il prato si apre
+ * senza generare pareti di scogliera dentro la trincea.
+ */
+function paintGround(track, C, paint, cliffs, cs) {
   const { grid } = track;
   const island = C.coast !== undefined;
   const T = 12;
   const x0 = grid.x0 - 240, x1 = grid.x0 + grid.w + 240;
   const z0 = grid.z0 - 240, z1 = grid.z0 + grid.h + 240;
-  const holes = trenchMouths(track);
-  const open = island ? seaTest(track, C) : null;
-  const water = (x, z) => {
-    if (holes.some((o) => (x - o.x) ** 2 + (z - o.z) ** 2 < o.r * o.r)) return true;
-    return open ? open(x, z) : false;
+  const isHole = trenchHoleTest(cs);
+  const open = island ? seaTest(track, C, cs) : null;
+  const isSea = (x, z) => (open ? open(x, z) : false);
+  const voidAt = (x, z) => isHole(x, z) || isSea(x, z);
+  const edge = island || !!cs;
+  // evita pareti di scogliera che taglino la bocca o il corridoio della galleria
+  const blocksCut = (x, z) => {
+    if (!cs) return false;
+    const { c, half, cutEnd } = cs;
+    const r = half + 0.9;
+    for (let i = 0; i < cutEnd; i++) {
+      if (segDist(x, z, c[i], c[i + 1]).d < r) return true;
+    }
+    return false;
   };
-  const edge = island || holes.length;
 
   const tile = (x, z, t) => {
-    const mid = water(x + t / 2, z + t / 2);
-    if (edge && t > 3) {
-      // riquadro a cavallo del bordo: lo divido per avere un contorno più pulito
-      const mixed = [[0, 0], [t, 0], [0, t], [t, t]].some(([a, b]) => water(x + a, z + b) !== mid);
+    const mid = voidAt(x + t / 2, z + t / 2);
+    if (edge && t > 1.5) {
+      // riquadro a cavallo del bordo: lo divido finemente per contorni puliti
+      const pts = [[0, 0], [t, 0], [0, t], [t, t], [t / 2, 0], [t / 2, t], [0, t / 2], [t, t / 2]];
+      const mixed = pts.some(([a, b]) => voidAt(x + a, z + b) !== mid);
       if (mixed) {
         for (let a = 0; a < t - 1e-6; a += t / 2) for (let b = 0; b < t - 1e-6; b += t / 2) tile(x + a, z + b, t / 2);
         return;
@@ -296,38 +401,53 @@ function paintGround(track, C, paint, cliffs) {
     const odd = (Math.round((x - grid.x0) / T) + Math.round((z - grid.z0) / T)) & 1;
     paint.quad([x, 0, z], [x, 0, z + t], [x + t, 0, z + t], [x + t, 0, z], odd ? C.ground : C.groundB);
     if (!cliffs) return;
-    // parete a picco sui lati che danno sull'acqua
+    // parete a picco solo sui lati che danno davvero sul mare, mai attorno al foro di uscita o davanti alla galleria
     const drop = track.seaY - 0.6;
     const col = odd ? C.cliff : C.cliffB;
-    if (water(x - t / 2, z + t / 2)) cliffs.quad([x, 0, z], [x, drop, z], [x, drop, z + t], [x, 0, z + t], col);
-    if (water(x + t * 1.5, z + t / 2)) cliffs.quad([x + t, 0, z + t], [x + t, drop, z + t], [x + t, drop, z], [x + t, 0, z], col);
-    if (water(x + t / 2, z - t / 2)) cliffs.quad([x + t, 0, z], [x + t, drop, z], [x, drop, z], [x, 0, z], col);
-    if (water(x + t / 2, z + t * 1.5)) cliffs.quad([x, 0, z + t], [x, drop, z + t], [x + t, drop, z + t], [x + t, 0, z + t], col);
+    if (isSea(x - t / 2, z + t / 2) && !blocksCut(x, z + t / 2)) {
+      cliffs.quad([x, 0, z], [x, drop, z], [x, drop, z + t], [x, 0, z + t], col);
+    }
+    if (isSea(x + t * 1.5, z + t / 2) && !blocksCut(x + t, z + t / 2)) {
+      cliffs.quad([x + t, 0, z + t], [x + t, drop, z + t], [x + t, drop, z], [x + t, 0, z], col);
+    }
+    if (isSea(x + t / 2, z - t / 2) && !blocksCut(x + t / 2, z)) {
+      cliffs.quad([x + t, 0, z], [x + t, drop, z], [x, drop, z], [x, 0, z], col);
+    }
+    if (isSea(x + t / 2, z + t * 1.5) && !blocksCut(x + t / 2, z + t)) {
+      cliffs.quad([x, 0, z + t], [x, drop, z + t], [x + t, drop, z + t], [x + t, 0, z + t], col);
+    }
   };
   for (let x = x0; x < x1; x += T) for (let z = z0; z < z1; z += T) tile(x, z, T);
 }
 
-/** Dove la scorciatoia scende sotto terra il terreno si apre: cerchi da bucare. */
-function trenchMouths(track) {
-  if (!track.cut || track.cut.flat) return [];
-  const out = [];
-  const c = track.cut.pts;
-  for (let i = 0; i < c.length; i++) {
-    if (c[i].y > -0.8 || c[i].y < (track.def.shortcut.roof ?? -3.6)) continue;
-    out.push({ x: c[i].x, z: c[i].z, r: track.cutHalf + 1.2 });
+/** Dove la rampa di uscita risale all'aperto il prato si apre esattamente lungo la trincea. */
+function trenchHoleTest(cs) {
+  if (!cs || cs.tunnelEnd < 0 || cs.cutEnd <= cs.tunnelEnd) return () => false;
+  const { c, half, tunnelEnd, cutEnd, pOut, dOut } = cs;
+  const segs = [];
+  for (let i = Math.max(0, tunnelEnd); i < cutEnd; i++) {
+    if (c[i].y >= -0.05 && c[i + 1].y >= -0.05) continue;
+    segs.push([c[i], c[i + 1]]);
   }
-  return out;
+  if (!segs.length) return () => false;
+  const pad = half + 0.55;
+  return (x, z) => {
+    // non bucare il prato dietro il portale d'uscita: il tetto della galleria resta coperto d'erba
+    if (pOut && (x - pOut.x) * dOut.x + (z - pOut.z) * dOut.z < 0.2) return false;
+    for (const [a, b] of segs) if (segDist(x, z, a, b).d < pad) return true;
+    return false;
+  };
 }
 
 /** Muri lungo il contorno; dove la strada è in rilevato scendono con una scarpata. */
 function walls(track, C) {
   const paint = new FlatPaint();
   const H = 1.5, W = 0.7;
-  // dove la scorciatoia corre sottoterra il suo muro non si deve vedere in superficie
+  // dove la scorciatoia corre sottoterra o in trincea il muro di superficie non si deve vedere
   const buried = track.cut && !track.cut.flat
     ? (x, z) => {
       const q = track.locateCut(x, z);
-      return q.dist < track.cutHalf + 2 && track.cutAt(q.t).y < -1.5;
+      return q.dist < track.cutHalf + 2.5 && track.cutAt(q.t).y < -0.15;
     }
     : () => false;
   for (const loop of wallLoops(track)) {
@@ -359,12 +479,92 @@ function walls(track, C) {
   return mesh;
 }
 
+/** Profilo ad arco a 7 segmenti per la volta della galleria: da sinistra a destra. */
+const archProfile = (W, H) => [
+  [-W, 0],
+  [-W, H * 0.58],
+  [-W * 0.72, H * 0.88],
+  [-W * 0.34, H],
+  [W * 0.34, H],
+  [W * 0.72, H * 0.88],
+  [W, H * 0.58],
+  [W, 0],
+];
+
+/** Sposta un punto lungo la sua tangente. */
+const shiftPt = (o, ds) => ({ ...o, x: o.x + Math.sin(o.a) * ds, z: o.z + Math.cos(o.a) * ds });
+
+/** Portale in pietra con cornice ad arco e testata incastrata nella scogliera o nel prato. */
+function addPortal(paint, glow, o, dirSign, W, H, C, entrance, seaY) {
+  const v = (p, l, y) => [p.x - Math.cos(p.a) * l, y, p.z + Math.sin(p.a) * l];
+  const oF = shiftPt(o, dirSign * 1.1);
+  const oB = shiftPt(o, -dirSign * 1.3);
+  const inner = archProfile(W, H);
+  const outer = archProfile(W + 1.15, H + 0.95);
+  const sideW = entrance ? W + 6.0 : W + 1.4;
+  const yTop = Math.max(0.04, o.y + H + 0.95);
+  const yWingBot = entrance ? seaY - 1.5 : o.y - 0.5;
+  const frameCol = '#d8d2e6';
+  const frameDark = '#b8b0c9';
+  const headCol = entrance ? C.cliff : '#a28860';
+  const copingCol = '#e6e0f0';
+
+  for (let k = 0; k + 1 < inner.length; k++) {
+    const [li0, yi0] = inner[k], [li1, yi1] = inner[k + 1];
+    const [lo0, yo0] = outer[k], [lo1, yo1] = outer[k + 1];
+    const col = k === 3 && entrance ? C.wallA : frameCol;
+    // faccia anteriore della cornice ad arco
+    paint.quad(v(oF, li0, o.y + yi0), v(oF, lo0, o.y + yo0), v(oF, lo1, o.y + yo1), v(oF, li1, o.y + yi1), col);
+    // intradosso (spessore dell'arco)
+    paint.quad(v(oF, li0, o.y + yi0), v(oB, li0, o.y + yi0), v(oB, li1, o.y + yi1), v(oF, li1, o.y + yi1), frameDark);
+    // timpano sopra la cornice fino al bordo del prato/scogliera
+    if (k >= 1 && k <= 5) {
+      paint.quad(v(oF, lo0, o.y + yo0), v(oF, lo0, yTop), v(oF, lo1, yTop), v(oF, lo1, o.y + yo1), headCol);
+    }
+  }
+  // ali laterali che si innestano nella scogliera o nelle pareti della trincea
+  const wOut = W + 1.15;
+  paint.quad(v(oF, -sideW, yWingBot), v(oF, -sideW, yTop), v(oF, -wOut, yTop), v(oF, -wOut, yWingBot), headCol);
+  paint.quad(v(oF, wOut, yWingBot), v(oF, wOut, yTop), v(oF, sideW, yTop), v(oF, sideW, yWingBot), headCol);
+  // chiusura superiore (cappello del portale) e cordolo di coronamento
+  paint.quad(v(oF, -sideW, yTop), v(oB, -sideW, yTop), v(oB, sideW, yTop), v(oF, sideW, yTop), copingCol);
+  paint.quad(v(oF, -sideW, yTop), v(oF, -sideW, yTop + 0.32), v(oF, sideW, yTop + 0.32), v(oF, sideW, yTop), frameDark);
+  paint.quad(v(oF, -sideW, yTop + 0.32), v(oB, -sideW, yTop + 0.32), v(oB, sideW, yTop + 0.32), v(oF, sideW, yTop + 0.32), copingCol);
+  paint.quad(v(oB, -sideW, yTop), v(oB, -sideW, yTop + 0.32), v(oB, sideW, yTop + 0.32), v(oB, sideW, yTop), frameDark);
+  // fianchi esterni della testa del portale
+  for (const s of [-1, 1]) {
+    paint.quad(v(oF, s * sideW, yWingBot), v(oB, s * sideW, yWingBot), v(oB, s * sideW, yTop), v(oF, s * sideW, yTop), headCol);
+  }
+  // bande luminose gialle ai lati del portale d'ingresso: guidano l'occhio durante il salto
+  if (entrance) {
+    const oGlow = shiftPt(oF, dirSign * 0.08);
+    for (const s of [-1, 1]) {
+      glow.quad(
+        v(oGlow, s * (W + 0.25), o.y + 0.6),
+        v(oGlow, s * (W + 0.9), o.y + 0.6),
+        v(oGlow, s * (W + 0.9), o.y + H * 0.56),
+        v(oGlow, s * (W + 0.25), o.y + H * 0.56),
+        '#ffd21f',
+      );
+    }
+    glow.quad(
+      v(oGlow, -2.0, o.y + H + 0.25),
+      v(oGlow, 2.0, o.y + H + 0.25),
+      v(oGlow, 2.0, o.y + H + 0.72),
+      v(oGlow, -2.0, o.y + H + 0.72),
+      '#ffd21f',
+    );
+  }
+}
+
 /**
- * Sotto il ponte: il soffitto del sottopasso. Nella scorciatoia interrata: pareti e volta
- * della trincea, così la galleria si vede da dentro e il prato non la copre.
+ * Sotto il ponte: il soffitto del sottopasso. Nella scorciatoia interrata:
+ * piattaforma d'atterraggio con basamento, galleria a volta con costoloni luminosi,
+ * portali in pietra e trincea di uscita con muri di contenimento.
  */
-function trench(track, C) {
+function trench(track, C, cs) {
   const paint = new FlatPaint();
+  const glow = new FlatPaint();
   const { pts, n, wall } = track;
   if (!track.flat) {
     for (let i = 0; i < n; i++) {
@@ -376,33 +576,109 @@ function trench(track, C) {
       for (const s of [-1, 1]) paint.quad(v(p, s * wall, -1.1), v(q, s * wall, -1.1), v(q, s * wall, 0), v(p, s * wall, 0), C.earth);
     }
   }
-  const cut = track.cut;
-  if (cut && !cut.flat) {
-    const half = track.cutHalf + 1.2;
-    const roof = track.def.shortcut.roof ?? -3.6;
-    const c = cut.pts;
-    for (let i = 0; i + 1 < c.length; i++) {
-      const p = c[i], q = c[i + 1];
-      if (p.y > -0.4 && q.y > -0.4) continue;
-      const v = (o, l, y) => [o.x - Math.cos(o.a) * l, y, o.z + Math.sin(o.a) * l];
-      const col = (i >> 1) & 1 ? C.earth : C.earthB;
-      for (const s of [-1, 1]) paint.quad(v(p, s * half, p.y), v(q, s * half, q.y), v(q, s * half, Math.min(0, q.y + 9)), v(p, s * half, Math.min(0, p.y + 9)), col);
-      // volta: solo nel tratto profondo
-      if (p.y < roof && q.y < roof) {
-        paint.quad(v(p, -half, p.y + 5.5), v(q, -half, q.y + 5.5), v(q, half, q.y + 5.5), v(p, half, p.y + 5.5), C.wallTop);
-      } else if ((p.y < roof) !== (q.y < roof)) {
-        const o = p.y < roof ? p : q; // imboccatura: arco in facciata
-        paint.quad(v(o, -half, o.y + 5.5), v(o, -half, 0.4), v(o, half, 0.4), v(o, half, o.y + 5.5), C.wallA);
+  if (cs) {
+    const { c, half, vaultH, tunnelStart, tunnelEnd, cutEnd, apronFront } = cs;
+    const v = (o, l, y) => [o.x - Math.cos(o.a) * l, y, o.z + Math.sin(o.a) * l];
+    const seaBot = track.seaY - 1.5;
+
+    // --- 1. piattaforma d'atterraggio davanti al portale: basamento in roccia + parapetti bassi ---
+    if (tunnelStart > 0) {
+      const apronPts = apronFront ? [apronFront, ...c.slice(0, tunnelStart + 1)] : c.slice(0, tunnelStart + 1);
+      const first = apronPts[0];
+      // testata anteriore del molo che affonda in mare
+      paint.quad(v(first, -half - 1.0, seaBot), v(first, -half, first.y), v(first, half, first.y), v(first, half + 1.0, seaBot), C.cliff);
+      for (let i = 0; i + 1 < apronPts.length; i++) {
+        const p = apronPts[i], q = apronPts[i + 1];
+        const rockCol = i & 1 ? C.cliff : C.cliffB;
+        const railCol = i & 1 ? C.wallA : C.wallB;
+        for (const s of [-1, 1]) {
+          // basamento roccioso fino al fondo del mare
+          paint.quad(v(p, s * (half + 1.0), seaBot), v(q, s * (half + 1.0), seaBot), v(q, s * half, q.y), v(p, s * half, p.y), rockCol);
+          // basso parapetto guida sui fianchi della piattaforma
+          paint.quad(v(p, s * half, p.y), v(q, s * half, q.y), v(q, s * half, q.y + 0.78), v(p, s * half, p.y + 0.78), railCol);
+          paint.quad(v(p, s * half, p.y + 0.78), v(q, s * half, q.y + 0.78), v(q, s * (half + 0.55), q.y + 0.78), v(p, s * (half + 0.55), p.y + 0.78), '#dfd9eb');
+          paint.quad(v(p, s * (half + 0.55), p.y), v(q, s * (half + 0.55), q.y), v(q, s * (half + 0.55), q.y + 0.78), v(p, s * (half + 0.55), p.y + 0.78), '#9a92ad');
+        }
+      }
+    }
+
+    // --- 2. galleria coperta a volta con costoloni e luci sul soffitto ---
+    if (tunnelStart >= 0 && tunnelEnd > tunnelStart) {
+      const prof = archProfile(half, vaultH);
+      const ribProf = archProfile(half - 0.38, vaultH - 0.35);
+      for (let i = tunnelStart; i < tunnelEnd; i++) {
+        const p = c[i], q = c[i + 1];
+        const alt = (i >> 1) & 1;
+        for (let k = 0; k + 1 < prof.length; k++) {
+          const [l0, y0] = prof[k], [l1, y1] = prof[k + 1];
+          let col;
+          if (k === 0 || k === 6) col = alt ? '#a38c69' : '#947e5e';
+          else if (k === 3) col = alt ? '#2e2648' : '#282040';
+          else col = alt ? '#453b66' : '#3b3259';
+          paint.quad(v(p, l0, p.y + y0), v(q, l0, q.y + y0), v(q, l1, q.y + y1), v(p, l1, p.y + y1), col);
+        }
+        // zoccolo in cemento lungo la base delle pareti: sigilla l'attacco con la strada
+        for (const s of [-1, 1]) {
+          const curbCol = alt ? '#dad4e8' : '#cbc3dc';
+          paint.quad(v(p, s * (half - 0.15), p.y - 0.2), v(q, s * (half - 0.15), q.y - 0.2), v(q, s * (half - 0.15), q.y + 0.65), v(p, s * (half - 0.15), p.y + 0.65), curbCol);
+        }
+        // costolone strutturale e barra luminosa ogni 7 segmenti (~14 m)
+        if ((i - tunnelStart) >= 4 && (tunnelEnd - i) >= 4 && (i - tunnelStart) % 7 === 0) {
+          const ra = shiftPt(p, -0.45), rb = shiftPt(p, 0.45);
+          for (let k = 0; k + 1 < prof.length; k++) {
+            const [l0, y0] = prof[k], [l1, y1] = prof[k + 1];
+            const [rl0, ry0] = ribProf[k], [rl1, ry1] = ribProf[k + 1];
+            paint.quad(v(ra, rl0, p.y + ry0), v(rb, rl0, p.y + ry0), v(rb, rl1, p.y + ry1), v(ra, rl1, p.y + ry1), '#5c5280');
+            paint.quad(v(ra, l0, p.y + y0), v(ra, rl0, p.y + ry0), v(ra, rl1, p.y + ry1), v(ra, l1, p.y + y1), '#6f6594');
+            paint.quad(v(rb, l0, p.y + y0), v(rb, rl0, p.y + ry0), v(rb, rl1, p.y + ry1), v(rb, l1, p.y + y1), '#6f6594');
+          }
+          // striscia luminosa calda in chiave di volta
+          const ly = p.y + vaultH - 0.42;
+          glow.quad(v(ra, -2.1, ly), v(rb, -2.1, ly), v(rb, 2.1, ly), v(ra, 2.1, ly), '#fff3bd');
+        }
+      }
+      // portali d'ingresso e d'uscita
+      addPortal(paint, glow, c[tunnelStart], -1, half, vaultH, C, true, track.seaY);
+      addPortal(paint, glow, c[tunnelEnd], 1, half, vaultH, C, false, track.seaY);
+    }
+
+    // --- 3. trincea aperta di risalita: muri di contenimento che degradano dolcemente fino al prato ---
+    if (tunnelEnd >= 0 && cutEnd > tunnelEnd) {
+      for (let i = tunnelEnd; i < cutEnd; i++) {
+        const p = c[i], q = c[i + 1];
+        if (p.y >= -0.04 && q.y >= -0.04) continue;
+        const alt = (i >> 1) & 1;
+        const wallCol = alt ? '#ab916a' : '#9b825d';
+        const capCol = '#dfd9eb';
+        for (const s of [-1, 1]) {
+          // parete di contenimento dal piano stradale fino a quota prato (y = 0)
+          paint.quad(v(p, s * half, p.y - 0.25), v(q, s * half, q.y - 0.25), v(q, s * half, 0), v(p, s * half, 0), wallCol);
+          // cordolo in pietra sul ciglio della trincea finché il muro ha spessore
+          if (p.y < -0.35 && q.y < -0.35) {
+            paint.quad(v(p, s * half, 0), v(q, s * half, 0), v(q, s * half, 0.22), v(p, s * half, 0.22), '#b8b0c9');
+            paint.quad(v(p, s * half, 0.22), v(q, s * half, 0.22), v(q, s * (half + 0.7), 0.22), v(p, s * (half + 0.7), 0.22), capCol);
+            paint.quad(v(p, s * (half + 0.7), 0), v(q, s * (half + 0.7), 0), v(q, s * (half + 0.7), 0.22), v(p, s * (half + 0.7), 0.22), '#b8b0c9');
+          }
+        }
       }
     }
   }
-  const mesh = new THREE.Mesh(paint.geometry(true), toon({ side: THREE.DoubleSide }));
-  mesh.frustumCulled = false;
-  return mesh;
+  const group = new THREE.Group();
+  if (paint.pos.length) {
+    const mesh = new THREE.Mesh(paint.geometry(true), toon({ side: THREE.DoubleSide }));
+    mesh.frustumCulled = false;
+    group.add(mesh);
+  }
+  if (glow.pos.length) {
+    const gm = new THREE.Mesh(glow.geometry(), new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }));
+    gm.frustumCulled = false;
+    group.add(gm);
+  }
+  return group;
 }
 
 /** Alberi, massi e montagne fuori dai muri: servono a sentire la velocità. */
-function scenery(track, C) {
+function scenery(track, C, cs) {
   const { grid } = track;
   const rng = makeRng(77);
   const tree = merge([
@@ -416,13 +692,21 @@ function scenery(track, C) {
   ]);
   const island = C.coast !== undefined;
   const inside = island ? insideTest(track) : null;
+  const open = island ? seaTest(track, C, cs) : null;
+  const isHole = trenchHoleTest(cs);
+  const mtn = island ? mountains(track, C, rng, inside) : null;
   const spots = { tree: [], rock: [] };
-  for (let tries = 0; tries < 3200 && spots.tree.length < 190; tries++) {
+  for (let tries = 0; tries < 3600 && spots.tree.length < 190; tries++) {
     const x = grid.x0 - 30 + rng() * (grid.w + 60), z = grid.z0 - 30 + rng() * (grid.h + 60);
     const d = track.wallDist(x, z);
     if (d < 4.5) continue;
-    // niente alberi in acqua né sulle montagne: fuori si fermano alla costa, dentro ai piedi dei monti
-    if (island && (track.inSea(x, z, 8) || (inside(x, z) ? d > 20 : d > C.coast - 7))) continue;
+    if (isHole(x, z)) continue;
+    // niente alberi in acqua, troppo vicini alla scogliera o dentro le montagne
+    if (island) {
+      if (open(x, z) || open(x + 5, z) || open(x - 5, z) || open(x, z + 5) || open(x, z - 5)) continue;
+      if (inside(x, z) ? d > 20 : d > C.coast - 7) continue;
+      if (mtn.peaks.some((p) => (p.x - x) ** 2 + (p.z - z) ** 2 < (p.r + 1.5) ** 2)) continue;
+    }
     spots[rng() < 0.82 ? 'tree' : 'rock'].push([x, z, 0.8 + rng() * 0.9, rng() * 6.3]);
   }
   const g = new THREE.Group();
@@ -435,8 +719,8 @@ function scenery(track, C) {
     g.add(mesh);
   }
   if (island) {
-    g.add(sea(track, C));
-    g.add(mountains(track, C, rng));
+    g.add(sea(track, C, cs));
+    g.add(mtn.group);
   }
   return g;
 }
@@ -445,22 +729,31 @@ function scenery(track, C) {
  * Dov'è acqua nel tema isola: le zone di mare dichiarate dal circuito, e tutto quello che
  * sta fuori dall'anello oltre la costa. Dentro all'anello è terra: lì ci stanno le montagne.
  */
-function seaTest(track, C) {
+function seaTest(track, C, cs) {
   const inside = insideTest(track);
-  // la galleria sbuca in mezzo alla baia: il tratto coperto sta dentro un promontorio,
-  // così la bocca è un arco nella roccia e non un buco in mezzo all'acqua
+  // la galleria corre dentro un promontorio costiero tagliato netto sul piano del portale d'ingresso
   const cape = [];
-  const R = track.cutHalf + 12;
-  const roof = track.def.shortcut?.roof ?? -3.6;
-  if (track.cut && !track.cut.flat) for (const p of track.cut.pts) if (p.y <= roof) cape.push(p);
+  const R = track.cutHalf + 18;
+  if (cs && cs.tunnelStart >= 0 && cs.tunnelEnd >= cs.tunnelStart) {
+    for (let i = cs.tunnelStart; i <= cs.tunnelEnd; i++) cape.push(cs.c[i]);
+  }
+  const pIn = cs?.pIn;
+  const dIn = cs?.dIn;
   return (x, z) => {
-    if (cape.some((p) => (x - p.x) ** 2 + (z - p.z) ** 2 < R * R)) return false;
+    if (cape.length) {
+      let inFront = false;
+      if (pIn && (x - pIn.x) ** 2 + (z - pIn.z) ** 2 < (R + 8) ** 2) {
+        const along = (x - pIn.x) * dIn.x + (z - pIn.z) * dIn.z;
+        if (along < -0.2) inFront = true;
+      }
+      if (!inFront && cape.some((p) => (x - p.x) ** 2 + (z - p.z) ** 2 < R * R)) return false;
+    }
     return track.inSea(x, z) || (track.wallDist(x, z) > C.coast && !inside(x, z));
   };
 }
 
 /** Il mare intorno all'isola, con una fascia di bassofondo più chiara. */
-function sea(track, C) {
+function sea(track, C, cs) {
   const { grid } = track;
   const y = track.seaY + 0.6;
   const w = grid.w + 1600, h = grid.h + 1600;
@@ -474,7 +767,7 @@ function sea(track, C) {
   g.add(m);
   // bassofondo: una fascia più chiara attorno all'isola
   const foam = new FlatPaint();
-  const open = seaTest(track, C);
+  const open = seaTest(track, C, cs);
   const T = 10;
   for (let x = grid.x0 - 200; x < grid.x0 + grid.w + 200; x += T) {
     for (let z = grid.z0 - 200; z < grid.z0 + grid.h + 200; z += T) {
@@ -489,26 +782,40 @@ function sea(track, C) {
   return g;
 }
 
-/** Montagne dentro al circuito: punto di riferimento e sfondo dell'isola. */
-function mountains(track, C, rng) {
-  const inside = insideTest(track);
+/** Montagne dentro al circuito: il raggio è sempre limitato dalla distanza reale ai muri. */
+function mountains(track, C, rng, inside) {
   const { grid } = track;
-  const parts = [];
-  for (let tries = 0; tries < 900 && parts.length < 26; tries++) {
+  const peaks = [];
+  const margin = 6;
+  const clear = (x, z, r) => {
+    for (let k = 0; k < 12; k++) {
+      const a = (k / 12) * Math.PI * 2;
+      const px = x + Math.cos(a) * r, pz = z + Math.sin(a) * r;
+      if (track.wallDist(px, pz) < margin || track.inSea(px, pz, 4)) return false;
+    }
+    return true;
+  };
+  for (let tries = 0; tries < 1400 && peaks.length < 24; tries++) {
     const x = grid.x0 + rng() * grid.w, z = grid.z0 + rng() * grid.h;
-    if (!inside(x, z) || track.wallDist(x, z) < 24) continue;
-    if (parts.some((p) => (p.x - x) ** 2 + (p.z - z) ** 2 < 46 ** 2)) continue;
-    const r = 26 + rng() * 26;
-    parts.push({ x, z, r, h: r * (1.0 + rng() * 0.7) });
+    const d = track.wallDist(x, z);
+    if (!inside(x, z) || d < 18) continue;
+    // la distanza chamfer può sovrastimare fino all'8%: teniamo margine e verifichiamo l'intera base
+    let r = Math.min(d / 1.1 - margin, 14 + rng() * 22);
+    if (r < 10) continue;
+    while (r >= 10 && !clear(x, z, r)) r -= 2;
+    if (r < 10) continue;
+    if (peaks.some((p) => (p.x - x) ** 2 + (p.z - z) ** 2 < Math.max(20, (p.r + r) * 0.65) ** 2)) continue;
+    peaks.push({ x, z, r, h: r * (1.35 + rng() * 0.65) });
   }
   const geo = [];
-  for (const p of parts) {
-    geo.push(part(new THREE.ConeGeometry(p.r, p.h, 7, 1), C.rock[0], { p: [p.x, p.h / 2 - 2, p.z], r: [0, rng() * 6.3, 0] }));
-    geo.push(part(new THREE.ConeGeometry(p.r * 0.34, p.h * 0.3, 7, 1), '#fdfbff', { p: [p.x, p.h - 2 - p.h * 0.15, p.z], r: [0, rng() * 6.3, 0] }));
+  for (const p of peaks) {
+    const rot = rng() * 6.3;
+    geo.push(part(new THREE.ConeGeometry(p.r, p.h, 7, 1), C.rock[0], { p: [p.x, p.h / 2 - 1.5, p.z], r: [0, rot, 0] }));
+    geo.push(part(new THREE.ConeGeometry(p.r * 0.34, p.h * 0.3, 7, 1), '#fdfbff', { p: [p.x, p.h - 1.5 - p.h * 0.15, p.z], r: [0, rot, 0] }));
   }
-  const g = new THREE.Group();
-  if (geo.length) g.add(new THREE.Mesh(merge(geo), toon({ flatShading: true })));
-  return g;
+  const group = new THREE.Group();
+  if (geo.length) group.add(new THREE.Mesh(merge(geo), toon({ flatShading: true })));
+  return { group, peaks };
 }
 
 /**

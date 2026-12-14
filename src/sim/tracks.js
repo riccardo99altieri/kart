@@ -162,11 +162,11 @@ export const ISLAND = {
     { a: { x: 15, z: -12 }, b: { x: 15, z: -8 }, r: 1.7, h: 1.6 },
   ],
   // il bordo aperto sul mare all'angolo di maestrale: chi ci esce vola
-  // il mare davanti alla scogliera di maestrale: fasce strette, così non morde altrove
+  // il mare davanti alla scogliera di maestrale: fasce sovrapposte per una baia pulita
   gaps: [
-    { from: 120, to: 190, lat0: 13, lat1: 34 },
-    { from: 126, to: 184, lat0: 32, lat1: 56 },
-    { from: 132, to: 176, lat0: 54, lat1: 82 },
+    { from: 120, to: 192, lat0: 13, lat1: 38 },
+    { from: 124, to: 186, lat0: 32, lat1: 62 },
+    { from: 130, to: 178, lat0: 52, lat1: 88 },
     { from: 134, to: 158, lat0: 9.5, lat1: 20 }, // la porta: qui il muro manca e si vola
   ],
   seaY: -11,
@@ -174,15 +174,17 @@ export const ISLAND = {
     jump: true, // ci si entra solo in volo: senza turbo si finisce in acqua
     paved: true, // dentro è asfaltata: il rischio è arrivarci
     half: 6,
+    portalIn: 10, // piattaforma di atterraggio prima del portale nella scogliera
     path: [
-      { x: -66, z: -243, y: -5 }, // la bocca scavata nella scogliera
-      { x: -100, z: -206, r: 40, y: -10 },
-      { x: -108, z: -152, r: 70, y: -10 },
-      { x: -100, z: -110, r: 40, y: -10 },
-      { x: -92, z: -92 }, // B: si riemerge in pista
+      { x: -64, z: -240, y: -8.5 }, // piattaforma d'atterraggio davanti alla bocca
+      { x: -84, z: -240, r: 20, y: -9 }, // imbocco dritto verso il salto, poi curva dolce
+      { x: -102, z: -206, r: 38, y: -9 },
+      { x: -110, z: -158, r: 50, y: -9 },
+      { x: -110, z: -108, r: 28, y: 0 }, // risalita dolce in trincea aperta, lontana dalla pista
+      { x: -91, z: -74 }, // B: rientro morbido a raso sul rettilineo
     ],
-    roof: -7, // sotto questa quota la galleria è coperta
-    boxes: [0.55],
+    roof: -6.5, // sotto questa quota la galleria è coperta
+    boxes: [0.5],
   },
   boxRows: [
     { s: 70, lats: [-5.6, -2.8, 0, 2.8, 5.6] },

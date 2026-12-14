@@ -202,6 +202,15 @@ export function stepKart(k, track, dt, emit) {
     k.vy = 0;
   }
   if (k.air) {
+    // atterrando in volo su una scorciatoia interrata aggiorna la quota di riferimento prima del contatto
+    if (!overSea && track.cut && !track.cut.flat) {
+      const c = track.locateCut(k.x, k.z);
+      if (c.dist < track.cutHalf) {
+        const newGy = track.cutAt(c.t).y;
+        k.y += k.gy - newGy;
+        k.gy = newGy;
+      }
+    }
     k.vy -= GRAVITY * dt;
     k.y += k.vy * dt;
     const floor = overSea ? track.seaY : 0;

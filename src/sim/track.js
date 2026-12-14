@@ -157,7 +157,7 @@ export function buildTrack(def) {
 
   // ---- griglie di distanza con segno (negativo = dentro) ----
   let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
-  for (const p of pts) {
+  for (const p of cut ? [...pts, ...cut.pts] : pts) {
     x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x);
     z0 = Math.min(z0, p.z); z1 = Math.max(z1, p.z);
   }
