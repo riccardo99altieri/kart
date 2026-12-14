@@ -21,24 +21,28 @@ export const STAT_EFFECT = {
 };
 
 export const STEER = {
-  rate: 1.75, // quanto in fretta girano le ruote (corsa completa = 1)
-  rateBack: 2.7, // tornando verso il centro si va più svelti
-  driftZone: 0.18, // rilasciando qui dentro in derapata le ruote si raddrizzano
-  zoneRate: 0.5, // vicino al centro lo sterzo rallenta: aiuta a fermarsi dritti
-  rateReturn: 2.6, // rilasciando nel primo settore le ruote tornano dritte da sole
-  holdOn: 0.42, // oltre questa soglia le ruote restano dove le lasci, ma senza derapare
-  driftOn: 0.86, // oltre questa inclinazione parte la derapata vera e propria
-  omega: 1.95, // velocità di rotazione a sterzo pieno
-  exp: 1.15, // progressività dello sterzo
+  pressRate: 9.5,    // reattività immediata al tocco (1/s, esponenziale)
+  reverseRate: 13.5, // cambio di lato ancora più pronto
+  returnRate: 12.5,  // molla di ritorno: rilasciando torna sempre fluido a 0
+  omega: 1.85,       // velocità di rotazione massima in aderenza (rad/s)
+  exp: 1.2,          // leggera precisione al centro, pronto subito
+  omegaSmooth: 15,   // filtro fluido della velocità angolare: elimina ogni scatto nei cambi di stato
 };
 
 export const DRIFT = {
-  grip: 12, // aderenza normale
-  gripDrift: 3.4, // aderenza in derapata: il kart scivola e si mette di traverso
-  minSpeed: 0.35, // frazione di vmax sotto cui non si derapa
+  grip: 16,          // aderenza normale: precisa, zero effetto sapone
+  gripDrift: 6.5,    // aderenza fisica in derapata: reattiva, lo slittamento spettacolare lo aggiunge la grafica
+  minSpeed: 0.35,    // frazione di vmax sotto cui non si derapa
+  engageTime: 0.25,  // tenuta continua per agganciare la derapata
+  releaseTime: 0.14, // rilascio per chiudere la derapata e sparare il mini turbo (copre il cambio pollice)
+  counterExit: 0.42, // controsterzo continuo per uscire in una S sparando il mini turbo
+  omegaMin: 0.08,    // rotazione in controsterzo pieno (quasi dritto, raggio ~400 m)
+  omegaMid: 0.75,    // rotazione a riposo durante il breve rilascio (curvone ~43 m)
+  omegaMax: 2.38,    // rotazione spingendo all'interno (chiude anche i tornanti r = 14 m)
+  steerRate: 8.5,    // fluidità della modulazione sterzo dentro la derapata
+  slideIn: 7.5,      // ingresso morbido in derapata (1/s, esponenziale)
+  slideOut: 9.0,     // rientro morbido in aderenza (1/s, esponenziale)
   speedMul: 0.975,
-  turnMul: 0.78, // in derapata la curva si allarga: il kart slitta invece di girare sul posto
-  slideRate: 1.8, // il passaggio aderenza <-> derapata avanza a velocita' costante (quota al secondo)
   chargeInBoost: 0.4, // carica più lenta mentre un boost è attivo
   thresholds: [0.7, 1.5, 2.5], // secondi per azzurro, giallo, viola
   boosts: [

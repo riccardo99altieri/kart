@@ -48,120 +48,93 @@ function run(race, secs, each) {
   return ev;
 }
 
-test('un tocco breve: le ruote tornano dritte da sole', () => {
+test('un tocco breve: sterza senza derapare e torna fluido a zero', () => {
   const k = moving();
-  drive(k, 0.15, -1);
-  assert.ok(k.steer < -STEER.driftZone && k.steer > -STEER.holdOn);
+  drive(k, 0.14, -1);
+  assert.ok(k.steer < -0.5);
   assert.ok(!k.drifting);
-  drive(k, 0.5);
+  drive(k, 0.7);
   assert.equal(k.steer, 0);
   assert.ok(!k.drifting);
 });
 
-test('settore intermedio: le ruote restano dove le lascio ma non parte il drift', () => {
+test('sterzo normale sotto la soglia temporale: torna sempre fluido a zero al rilascio', () => {
   const k = moving();
-  drive(k, 0.35, 1);
-  assert.ok(k.steer >= STEER.holdOn && k.steer < STEER.driftOn, `sterzo ${k.steer.toFixed(2)}`);
+  drive(k, DRIFT.engageTime - 0.05, 1);
+  assert.ok(k.steer > 0.7, `sterzo ${k.steer.toFixed(2)}`);
   assert.ok(!k.drifting);
   assert.equal(k.slide, 0);
-  const s = k.steer;
-  drive(k, 0.5);
-  assert.equal(k.steer, s);
-  assert.ok(!k.drifting);
-  assert.equal(k.slide, 0);
-  assert.ok(Math.abs(k.h) > 0.3);
-  while (k.steer >= STEER.holdOn - 0.05) drive(k, TICK, -1);
-  drive(k, 0.5);
+  assert.ok(k.h < -0.08, `angolo ${k.h.toFixed(3)}`);
+  drive(k, 0.7);
   assert.equal(k.steer, 0);
-});
-
-test('in derapata le ruote restano dove le lascio', () => {
-  const k = moving();
-  drive(k, 1, 1);
-  assert.ok(k.drifting);
-  const s = k.steer;
-  drive(k, 0.5);
-  assert.equal(k.steer, s);
-  assert.ok(k.drifting);
-  while (k.steer > (STEER.driftZone + STEER.holdOn) / 2) drive(k, TICK, -1);
-  const mid = k.steer;
-  assert.ok(mid > STEER.driftZone && mid < STEER.holdOn);
-  drive(k, 0.5);
-  assert.equal(k.steer, mid);
-  assert.ok(k.drifting);
-});
-
-test('l\'ingresso in derapata \u00e8 un movimento unico a velocit\u00e0 costante', () => {
-  const k = moving();
-  let prev = 0, drifted = false, jumpAtStart = 0;
-  const steps = [];
-  for (let t = 0; t < 2; t += TICK) {
-    drive(k, TICK, 1);
-    const step = k.slide - prev;
-    prev = k.slide;
-    if (step > 1e-9 && prev > step * 1.5 && k.slide < 0.999) steps.push(step); // salta il primo passo, corto per forza
-    if (k.drifting && !drifted) { drifted = true; jumpAtStart = step; }
-  }
-  assert.ok(drifted && k.slide > 0.999);
-  // nessuno scatto nel momento in cui parte la derapata
-  assert.ok(jumpAtStart <= DRIFT.slideRate * TICK + 1e-9, `scatto all'ingresso ${jumpAtStart.toFixed(4)}`);
-  // e tutto il passaggio avanza sempre dello stesso passo: moto rettilineo uniforme
-  const min = Math.min(...steps), max = Math.max(...steps);
-  assert.ok(max - min < 1e-9, `passo non uniforme: da ${min.toFixed(4)} a ${max.toFixed(4)}`);
-  assert.ok(steps.length > 20, `passaggio troppo brusco (${steps.length} passi)`);
-});
-
-test('sotto la soglia della derapata il kart curva in aderenza', () => {
-  const k = moving();
-  for (let t = 0; t < 0.45; t += TICK) drive(k, TICK, 1);
-  assert.ok(k.steer > STEER.holdOn && k.steer < STEER.driftOn, `sterzo ${k.steer.toFixed(2)}`);
-  assert.equal(k.slide, 0);
   assert.ok(!k.drifting);
 });
 
-test('oltre una certa inclinazione parte la derapata, con tre livelli', () => {
+test('tenendo premuto aggancia il drift, stringe la curva e controsterzando la allarga senza uscire', () => {
   const k = moving();
   const ev = drive(k, 5, 1);
   assert.ok(k.drifting);
+  assert.equal(k.driftDir, 1);
   assert.deepEqual(ev.filter((e) => e.type === 'level').map((e) => e.level), [1, 2, 3]);
+  assert.ok(k.omega > STEER.omega, `omega in curva stretta ${k.omega.toFixed(2)} <= ${STEER.omega}`);
+
+  const tight = k.omega;
+  drive(k, 0.25, -1); // controsterzo breve: resta in drift ma allarga la traiettoria
+  assert.ok(k.drifting);
+  assert.equal(k.driftDir, 1);
+  assert.ok(k.omega < tight * 0.45 && k.omega > 0, `omega in controsterzo ${k.omega.toFixed(2)}`);
 });
 
-test('ruote dritte: parte il mini turbo, più forte a ogni colore', () => {
+test('continuità senza scatti: slide e omega cambiano in modo fluido in ingresso e modulazione', () => {
+  const k = moving();
+  let prevSlide = 0, prevOmega = 0, maxDSlide = 0, maxDOmega = 0;
+  for (let t = 0; t < 1.2; t += TICK) {
+    drive(k, TICK, t < 0.7 ? 1 : t < 0.9 ? -1 : 0);
+    maxDSlide = Math.max(maxDSlide, Math.abs(k.slide - prevSlide));
+    maxDOmega = Math.max(maxDOmega, Math.abs(k.omega - prevOmega));
+    prevSlide = k.slide;
+    prevOmega = k.omega;
+  }
+  assert.ok(maxDSlide < 0.14, `salto slide ${maxDSlide.toFixed(3)}`);
+  assert.ok(maxDOmega < 0.7, `salto omega ${maxDOmega.toFixed(3)}`);
+});
+
+test('rilascio in derapata: parte il mini turbo, più forte a ogni colore', () => {
   const gain = [1, 2, 3].map((lv) => {
     const k = moving();
     while (k.level < lv) drive(k, TICK, 1);
-    while (k.drifting) drive(k, TICK, (q) => (Math.abs(q.steer) <= STEER.driftZone ? 0 : -Math.sign(q.steer)));
-    assert.equal(k.steer, 0);
+    drive(k, DRIFT.releaseTime + 0.04, 0);
+    assert.ok(!k.drifting);
     assert.ok(k.boostT > 0);
     return k.boostT * k.boostMul;
   });
   assert.ok(gain[0] < gain[1] && gain[1] < gain[2]);
 });
 
-test('zigzag: passando dall\'altra parte senza fermarsi la derapata e la carica restano', () => {
+test('cambio pollice: un breve rilascio non interrompe la derapata', () => {
   const k = moving();
   while (k.level < 1) drive(k, TICK, 1);
-  const before = k.charge;
-  const ev = drive(k, 1.2, -1);
-  assert.ok(k.steer < -STEER.driftOn);
-  assert.ok(k.drifting && k.charge > before);
-  assert.ok(!ev.some((e) => e.type === 'miniturbo'));
+  const chargeBefore = k.charge;
+  drive(k, DRIFT.releaseTime * 0.5, 0);
+  assert.ok(k.drifting);
+  drive(k, 0.15, -1);
+  assert.ok(k.drifting && k.charge > chargeBefore);
+});
+
+test('curva a S: controsterzo continuo chiude il drift col mini turbo e vira dall\'altra parte', () => {
+  const k = moving();
+  while (k.level < 1) drive(k, TICK, 1);
+  const ev = drive(k, DRIFT.counterExit + 0.35, -1);
+  assert.ok(ev.some((e) => e.type === 'miniturbo'));
+  assert.ok(k.drifting && k.driftDir === -1);
 });
 
 test('strisciando contro il muro la derapata non si carica', () => {
   const wall = { ...plain, wallDist: (x) => -x - 3, wallNormal: () => ({ x: 1, z: 0 }) }; // muro a x = -3
   const k = moving();
-  Object.assign(k, { x: -1.5, h: -0.3, mh: -0.3, steer: STEER.driftOn + 0.05 });
-  drive(k, 1.2, (q) => { q.h = q.mh = -0.3; q.v = 30; return 0; }, wall);
+  Object.assign(k, { x: -1.5, h: -0.3, mh: -0.3, drifting: true, driftDir: 1, steer: 1, slide: 1 });
+  drive(k, 1.2, (q) => { q.h = q.mh = -0.3; q.v = 30; return 1; }, wall);
   assert.ok(k.drifting && k.level === 0 && k.charge < 0.3, `carica ${k.charge.toFixed(2)}`);
-});
-
-test('c\'è il tempo di fermarsi dritti', () => {
-  const k = moving();
-  while (k.level < 1) drive(k, TICK, 1);
-  let t = 0;
-  drive(k, 1, (q) => { if (Math.abs(q.steer) <= STEER.driftZone) t += TICK; return -1; });
-  assert.ok(t > 0.22, `finestra di ${t.toFixed(2)} s`);
 });
 
 test('candela viola: fiamme viola quasi subito, per 20 secondi', () => {

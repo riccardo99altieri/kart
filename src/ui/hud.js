@@ -1,4 +1,4 @@
-import { ITEM, STEER } from '../sim/config.js';
+import { DRIFT, ITEM } from '../sim/config.js';
 import { ITEMS } from '../sim/items.js';
 import { wrapAngle } from '../sim/util.js';
 import { ICONS } from './icons.js';
@@ -39,11 +39,8 @@ export class Hud {
     this.el.hint.classList.remove('on');
     this.el.big.className = '';
     this.el.big.textContent = '';
-    this.el.steer.style.setProperty('--hold', STEER.holdOn);
-    this.el.steer.style.setProperty('--drift', STEER.driftOn);
-    this.el.steer.style.setProperty('--zone', STEER.driftZone);
     this.prepareMap();
-    if (tutorial) this.hint('Tocco breve: torna dritto; più a lungo mantiene la curva fino alla derapata', 60);
+    if (tutorial) this.hint('Tocca sinistra o destra per sterzare; tieni premuto in curva per derapare', 60);
   }
 
   prepareMap() {
@@ -107,10 +104,10 @@ export class Hud {
   teach(e) {
     if (this.lesson > 4) return;
     const mine = e.kart === this.me.id;
-    if (e.type === 'go' && this.lesson === 0) { this.lesson = 1; this.hint('Sterza fino in fondo e il kart va in derapata', 12); }
-    else if (mine && e.type === 'drift' && this.lesson === 1) { this.lesson = 2; this.hint('Resta in curva: azzurro, giallo, viola', 9); }
-    else if (mine && e.type === 'level' && this.lesson === 2) { this.lesson = 3; this.hint('Ora raddrizza le ruote: parte il turbo', 9); }
-    else if (mine && e.type === 'miniturbo' && this.lesson <= 3) { this.lesson = 4; this.hint('Perfetto! Più la fiamma è avanti, più il turbo è forte', 4); }
+    if (e.type === 'go' && this.lesson === 0) { this.lesson = 1; this.hint('Tieni premuto in curva per entrare in derapata', 12); }
+    else if (mine && e.type === 'drift' && this.lesson === 1) { this.lesson = 2; this.hint('Controsterza per allargare la curva: azzurro, giallo, viola', 9); }
+    else if (mine && e.type === 'level' && this.lesson === 2) { this.lesson = 3; this.hint("Rilascia all'uscita della curva: parte il mini turbo", 9); }
+    else if (mine && e.type === 'miniturbo' && this.lesson <= 3) { this.lesson = 4; this.hint('Perfetto! Più la fiamma è accesa, più il turbo è forte', 4); }
   }
 
   onEvent(e) {
@@ -147,9 +144,12 @@ export class Hud {
     set(el.item, '.ready', !!me.item && me.roulette <= 0);
     set(el.item, '.rolling', me.roulette > 0);
 
-    // indicatore delle ruote
+    // indicatore delle ruote e carica della derapata
     set(el.needle, '--x', me.steer.toFixed(3));
     set(el.steer, '.straight', me.steer === 0);
+    set(el.steer, '.drifting', me.drifting);
+    const fill = me.drifting ? Math.min(1, me.charge / DRIFT.thresholds[2]) : 0;
+    set(el.steer, '--fill', fill.toFixed(3));
     const level = me.drifting ? String(me.level) : 'off';
     if (el.steer.dataset.level !== level) el.steer.dataset.level = level;
     set(el.left, '.on', dir < 0);

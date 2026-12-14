@@ -62,7 +62,7 @@ export class GarageView {
     this.scene.add(new THREE.Mesh(stand, toon()));
     this.view = new KartView(build, color);
     this.view.addTo(this.scene);
-    this.idle = { steer: 0, v: 0, plane: 0, drifting: false, spin: 0, shrink: 0, energy: 0, plug: 0, tyres: 0, immune: 0, boostT: 0, boostMul: 1, finish: 0, level: 0 };
+    this.idle = { steer: 0, v: 0, plane: 0, drifting: false, driftDir: 0, slide: 0, air: false, vy: 0, slope: 0, spin: 0, shrink: 0, energy: 0, plug: 0, tyres: 0, immune: 0, boostT: 0, boostMul: 1, finish: 0, level: 0 };
     this.angle = 0.7;
     this.drag = 0;
   }
@@ -75,7 +75,7 @@ export class GarageView {
     this.angle += dt * 0.35 + this.drag;
     this.drag *= Math.exp(-6 * dt);
     this.idle.steer = Math.sin(this.angle * 1.3) * 0.5;
-    this.view.update(this.idle, { x: 0, y: 0.03, z: 0, h: this.angle }, dt);
+    this.view.update(this.idle, { x: 0, y: 0.03, z: 0, h: this.angle, gy: 0 }, dt);
     const cam = this.stage.camera;
     cam.fov = 34;
     // il kart sta nella metà sinistra: a destra c'è il pannello
@@ -117,6 +117,7 @@ export class RaceView {
     this.prev = new Map();
     this.camA = player.h;
     this.camY = 0;
+    this.camDrift = 0;
     this.fov = 60;
     this.shake = 0;
     this.alpha = 1;
@@ -126,21 +127,28 @@ export class RaceView {
 
   /** Da chiamare prima di ogni passo: serve a interpolare tra due passi di fisica. */
   savePrev() {
-    for (const k of this.race.karts) this.store(`k${k.id}`, k.x, k.y + k.gy, k.z, k.h);
+    for (const k of this.race.karts) this.store(`k${k.id}`, k.x, k.y + k.gy, k.z, k.h, k.mh, k.gy);
     for (const l of this.race.lasers) this.store(`l${l.id}`, l.x, l.y, l.z, l.a);
   }
 
-  store(key, x, y, z, h) {
+  store(key, x, y, z, h, mh = h, gy = 0) {
     const p = this.prev.get(key);
-    if (p) Object.assign(p, { x, y, z, h });
-    else this.prev.set(key, { x, y, z, h });
+    if (p) Object.assign(p, { x, y, z, h, mh, gy });
+    else this.prev.set(key, { x, y, z, h, mh, gy });
   }
 
-  pose(key, o, h) {
+  pose(key, o, h, mh = h, gy = 0) {
     const p = this.prev.get(key);
     const a = this.alpha;
-    if (!p || Math.hypot(p.x - o.x, p.z - o.z) > 6) return { x: o.x, y: o.y, z: o.z, h };
-    return { x: p.x + (o.x - p.x) * a, y: p.y + (o.y - p.y) * a, z: p.z + (o.z - p.z) * a, h: p.h + wrapAngle(h - p.h) * a };
+    if (!p || Math.hypot(p.x - o.x, p.z - o.z) > 6) return { x: o.x, y: o.y, z: o.z, h, mh, gy };
+    return {
+      x: p.x + (o.x - p.x) * a,
+      y: p.y + (o.y - p.y) * a,
+      z: p.z + (o.z - p.z) * a,
+      h: p.h + wrapAngle(h - p.h) * a,
+      mh: p.mh + wrapAngle(mh - p.mh) * a,
+      gy: p.gy + (gy - p.gy) * a,
+    };
   }
 
   /** Traduce gli eventi della simulazione in particelle e scossoni. */
@@ -252,7 +260,7 @@ export class RaceView {
     const step = frozen ? 0 : dt;
     this.race.karts.forEach((k, i) => {
       const v = this.karts[i];
-      v.update(k, this.pose(`k${k.id}`, HIGH(k), k.h), step);
+      v.update(k, this.pose(`k${k.id}`, HIGH(k), k.h, k.mh, k.gy), step);
       if (step) this.trails(k, v, step);
     });
     this.fx.update(this.race, step, (l) => this.pose(`l${l.id}`, l, l.a));
@@ -263,24 +271,28 @@ export class RaceView {
 
   moveCamera(dt) {
     const k = this.player;
-    const p = this.pose(`k${k.id}`, HIGH(k), k.h);
+    const p = this.pose(`k${k.id}`, HIGH(k), k.h, k.mh, k.gy);
     const cam = this.stage.camera;
-    // segue la direzione di marcia, non il muso: così la derapata si vede di traverso
-    this.camA = wrapAngle(this.camA + wrapAngle(k.mh - this.camA) * (1 - Math.exp(-7 * dt)));
+    // segue la direzione di marcia interpolata, non il muso: così la derapata si vede fluida e di traverso
+    this.camA = wrapAngle(this.camA + wrapAngle(p.mh - this.camA) * (1 - Math.exp(-8.5 * dt)));
+    const wantDrift = k.drifting ? k.driftDir * (k.slide || 0) : 0;
+    this.camDrift += (wantDrift - this.camDrift) * (1 - Math.exp(-5.5 * dt));
     const rush = Math.max(0, k.v / k.p.vmax - 1);
     this.fov += (60 + Math.min(20, rush * 55) - this.fov) * Math.min(1, 6 * dt);
-    // la telecamera segue la quota della strada, e solo in parte i salti
-    this.camY += (k.gy + (p.y - k.gy) * 0.75 - this.camY) * Math.min(1, 10 * dt);
+    // la telecamera segue la quota interpolata della strada, e solo in parte i salti
+    this.camY += (p.gy + (p.y - p.gy) * 0.75 - this.camY) * Math.min(1, 10 * dt);
     this.shake = Math.max(0, this.shake - dt * 2.4);
     const s = this.shake ** 2 * 0.35;
     const back = 5.7 + (k.plane > 0 ? 1.6 : 0);
     const sx = Math.sin(this.camA), cz = Math.cos(this.camA);
+    // in derapata sposta leggermente la camera verso l'esterno e guarda verso l'interno curva
+    const outX = cz * this.camDrift, outZ = -sx * this.camDrift;
     cam.position.set(
-      p.x - sx * back + (Math.random() - 0.5) * s,
+      p.x - sx * back + outX * 0.45 + (Math.random() - 0.5) * s,
       2.75 + this.camY + (Math.random() - 0.5) * s,
-      p.z - cz * back + (Math.random() - 0.5) * s,
+      p.z - cz * back + outZ * 0.45 + (Math.random() - 0.5) * s,
     );
-    cam.lookAt(p.x + sx * 5, 0.95 + this.camY, p.z + cz * 5);
+    cam.lookAt(p.x + sx * 5 - outX * 0.9, 0.95 + this.camY, p.z + cz * 5 - outZ * 0.9);
     cam.fov = this.fov;
     cam.updateProjectionMatrix();
     this.sky.position.copy(cam.position);

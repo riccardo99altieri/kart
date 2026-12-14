@@ -13,10 +13,13 @@ export function createKart(id, build, extra = {}) {
     mh: 0, // dove sta andando davvero
     v: 0,
     ex: 0, ez: 0, // spinta da urti, si smorza da sola
-    steer: 0, // inclinazione delle ruote: nel primo settore torna dritta, poi resta dove la lasci
+    steer: 0, // inclinazione delle ruote (-1..1), torna sempre fluida a 0 al rilascio
     dir: 0, // comando premuto: -1, 0, 1
-    drifting: false, charge: 0, level: 0,
-    slide: 0, // quanto il kart scivola (0-1): sale piano, nessuno scatto
+    drifting: false, driftDir: 0, charge: 0, level: 0,
+    omega: 0, // velocità angolare filtrata corrente (rad/s)
+    holdT: 0, holdDir: 0, releaseT: 0, counterT: 0,
+    slide: 0, // quanto il kart scivola (0-1): ingresso e uscita morbidi
+    slope: 0, // pendenza longitudinale della strada (rad, solo per pitch visivo)
     boostT: 0, boostMul: 1, boostSafe: false, // boostSafe: ignora il fuoristrada
     spin: 0, immune: 0, shrink: 0, shrinkMax: 1,
     energy: 0, plane: 0, plug: 0, tyres: 0, hops: 0,
@@ -32,6 +35,21 @@ export function createKart(id, build, extra = {}) {
 export const turnRate = (steer) => Math.sign(steer) * Math.abs(steer) ** STEER.exp * STEER.omega;
 /** Inversa: che inclinazione serve per girare a quella velocità. */
 export const steerFor = (omega) => clamp(Math.sign(omega) * (Math.abs(omega) / STEER.omega) ** (1 / STEER.exp), -1, 1);
+
+/** Velocità di rotazione in derapata: side = -1/+1, u = steer * side in [-1, 1]. */
+export function driftOmega(side, u) {
+  const mag = u >= 0
+    ? DRIFT.omegaMid + (DRIFT.omegaMax - DRIFT.omegaMid) * u
+    : DRIFT.omegaMid + (DRIFT.omegaMid - DRIFT.omegaMin) * u;
+  return side * mag;
+}
+
+/** Inversa: quale u = steer * side serve per ottenere la rotazione `omega` in derapata. */
+export function driftSteerFor(side, omega) {
+  const mag = omega * side;
+  if (mag >= DRIFT.omegaMid) return clamp((mag - DRIFT.omegaMid) / (DRIFT.omegaMax - DRIFT.omegaMid), 0, 1);
+  return clamp((mag - DRIFT.omegaMid) / (DRIFT.omegaMid - DRIFT.omegaMin), -1, 0);
+}
 
 export const isInvulnerable = (k) => k.energy > 0 || k.plane > 0 || k.immune > 0 || k.finish > 0;
 export const isDangerous = (k) => k.energy > 0 || k.plane > 0;
@@ -50,6 +68,9 @@ export function hitKart(k, emit, by = null, kind = '') {
   k.boostT = 0;
   stopDrift(k);
   k.steer = 0;
+  k.omega = 0;
+  k.holdT = 0;
+  k.holdDir = 0;
   k.hops = 0;
   k.stats.hits++;
   emit({ type: 'hit', kart: k.id, by: by?.id ?? -1, kind, x: k.x, y: k.y, z: k.z });
@@ -58,71 +79,97 @@ export function hitKart(k, emit, by = null, kind = '') {
 
 function stopDrift(k) {
   k.drifting = false;
+  k.driftDir = 0;
   k.charge = 0;
   k.level = 0;
+  k.releaseT = 0;
+  k.counterT = 0;
+}
+
+function finishDrift(k, emit) {
+  const lv = k.level;
+  stopDrift(k);
+  k.holdT = 0;
+  k.holdDir = 0;
+  if (lv > 0) {
+    const b = DRIFT.boosts[lv - 1];
+    const pw = k.p.boostPower;
+    boost(k, b.t * pw, 1 + (b.mul - 1) * (0.5 + 0.5 * pw));
+    k.stats.boosts[lv - 1]++;
+    emit({ type: 'miniturbo', kart: k.id, level: lv });
+  }
 }
 
 function updateSteer(k, dt) {
   const d = k.dir;
   if (d === 0) {
-    if (k.drifting) {
-      // in derapata le ruote restano dove le lasci (a meno di essere già quasi dritte)
-      if (Math.abs(k.steer) <= STEER.driftZone) k.steer = 0;
-    } else if (Math.abs(k.steer) < STEER.holdOn) {
-      // tocco lieve: le ruote tornano dritte da sole
-      const back = STEER.rateReturn * dt;
-      k.steer = Math.abs(k.steer) <= back ? 0 : k.steer - Math.sign(k.steer) * back;
-    }
-    // tra holdOn e driftOn, rilasciando le ruote restano dove le lasci senza derapare
+    k.steer *= Math.exp(-STEER.returnRate * dt);
+    if (Math.abs(k.steer) < 0.004) k.steer = 0;
     return;
   }
-  const back = k.steer * d < 0;
-  let rate = back ? STEER.rateBack : STEER.rate;
-  if (Math.abs(k.steer) < STEER.driftZone && (back || k.drifting)) rate *= STEER.zoneRate;
-  k.steer = clamp(k.steer + d * rate * dt, -1, 1);
+  const rate = k.drifting
+    ? DRIFT.steerRate
+    : (k.steer * d < 0 ? STEER.reverseRate : STEER.pressRate);
+  k.steer += (d - k.steer) * (1 - Math.exp(-rate * dt));
 }
 
 /**
  * 0 = grip normale, 1 = derapata piena.
- * Si muove sempre a velocita' costante: niente scatti ne' frenate, l'ingresso in
- * derapata e' un unico movimento uniforme, come un asse che spazza il semicerchio.
+ * Smorzamento esponenziale morbido per evitare scatti in ingresso o uscita.
  */
 function updateSlide(k, dt) {
   const target = k.drifting ? 1 : 0;
-  const step = DRIFT.slideRate * dt;
-  const gap = target - k.slide;
-  k.slide = Math.abs(gap) <= step ? target : k.slide + Math.sign(gap) * step;
+  const rate = k.drifting ? DRIFT.slideIn : DRIFT.slideOut;
+  k.slide += (target - k.slide) * (1 - Math.exp(-rate * dt));
   if (k.slide < 0.001) k.slide = 0;
+  else if (k.slide > 0.999) k.slide = 1;
 }
 
 function updateDrift(k, dt, emit) {
   const fast = k.v > k.p.vmax * DRIFT.minSpeed;
   if (!k.drifting) {
-    if (Math.abs(k.steer) >= STEER.driftOn && fast && !k.air) {
-      k.drifting = true;
-      k.charge = 0;
-      k.level = 0;
-      emit({ type: 'drift', kart: k.id });
+    if (k.dir !== 0 && fast && !k.air) {
+      if (k.dir === k.holdDir) k.holdT += dt;
+      else {
+        k.holdDir = k.dir;
+        k.holdT = dt;
+      }
+      if (k.holdT >= DRIFT.engageTime) {
+        k.drifting = true;
+        k.driftDir = k.dir;
+        k.charge = 0;
+        k.level = 0;
+        k.releaseT = 0;
+        k.counterT = 0;
+        k.holdT = 0;
+        k.holdDir = 0;
+        emit({ type: 'drift', kart: k.id });
+      }
+    } else {
+      k.holdT = 0;
+      k.holdDir = 0;
     }
     return;
   }
   if (!fast) return stopDrift(k);
-  if (k.dir === 0 && k.steer === 0) {
-    // ruote dritte: la derapata finisce e sprigiona il mini turbo
-    const lv = k.level;
-    stopDrift(k);
-    if (lv > 0) {
-      const b = DRIFT.boosts[lv - 1];
-      const pw = k.p.boostPower;
-      boost(k, b.t * pw, 1 + (b.mul - 1) * (0.5 + 0.5 * pw));
-      k.stats.boosts[lv - 1]++;
-      emit({ type: 'miniturbo', kart: k.id, level: lv });
-    }
-    return;
+
+  if (k.dir === 0) {
+    k.releaseT += dt;
+    k.counterT = Math.max(0, k.counterT - dt * 2);
+    if (k.releaseT >= DRIFT.releaseTime) return finishDrift(k, emit);
+  } else if (k.dir === -k.driftDir) {
+    k.releaseT = 0;
+    k.counterT += dt;
+    if (k.counterT >= DRIFT.counterExit) return finishDrift(k, emit);
+  } else {
+    k.releaseT = 0;
+    k.counterT = 0;
   }
+
   if (k.air || k.scrape > 0) return; // in aria o strisciando sul muro non si carica
-  // più è stretta la derapata, più in fretta si carica
-  let rate = 0.65 + 0.35 * Math.abs(k.steer);
+  // spingendo verso l'interno carica più in fretta; controsterzando continua a caricare più piano
+  const u = k.steer * k.driftDir;
+  let rate = 0.75 + 0.30 * u;
   if (k.plug > 0) rate *= ITEM.plug.rate;
   else if (k.boostT > 0) rate *= DRIFT.chargeInBoost; // lo zigzag rende, ma non è un turbo perpetuo
   if (k.offroad) rate *= 0.5;
@@ -139,11 +186,22 @@ export function stepKart(k, track, dt, emit) {
   const gy = track.heightAt ? (k.cut >= 0 ? track.cutAt(k.cut).y : track.heightAt(k.s)) : 0;
   if (k.air) k.y += k.gy - gy; // in volo la quota assoluta non deve saltare
   k.gy = gy;
+  let slope = 0;
+  if (track.heightAt) {
+    if (k.cut >= 0 && track.cut && !track.cut.flat && track.cut.length > 0) {
+      const du = 2 / track.cut.length;
+      slope = Math.atan2(track.cutAt(k.cut + du).y - track.cutAt(k.cut - du).y, 4);
+    } else if (!track.flat) {
+      slope = Math.atan2(track.heightAt(k.s + 2) - track.heightAt(k.s - 2), 4);
+    }
+  }
+  k.slope = clamp(slope, -0.35, 0.35);
   if (k.plane > 0) return stepPlane(k, track, dt, emit);
 
   const spinning = k.spin > 0;
   if (spinning) {
     k.spin -= dt;
+    k.omega = 0;
     k.v *= Math.exp(-2.6 * dt);
     if (k.spin <= 0) {
       k.spin = 0;
@@ -157,8 +215,15 @@ export function stepKart(k, track, dt, emit) {
 
   // --- direzione ---
   const low = clamp(k.v / 9, 0, 1);
-  const turnSlide = 1 + (DRIFT.turnMul - 1) * k.slide; // scivolando si gira di meno: curva più larga
-  if (!spinning) k.h = wrapAngle(k.h - turnRate(k.steer) * low * turnSlide * (k.air ? 0.75 : 1) * dt);
+  const normalW = turnRate(k.steer);
+  const targetW = k.drifting
+    ? normalW + (driftOmega(k.driftDir, k.steer * k.driftDir) - normalW) * k.slide
+    : normalW;
+  if (!spinning) {
+    k.omega += (targetW - k.omega) * (1 - Math.exp(-STEER.omegaSmooth * dt));
+    if (Math.abs(k.omega) < 0.001 && Math.abs(targetW) < 0.001) k.omega = 0;
+    k.h = wrapAngle(k.h - k.omega * low * (k.air ? 0.7 : 1) * dt);
+  }
   const grip = DRIFT.grip + (DRIFT.gripDrift - DRIFT.grip) * k.slide;
   k.mh = wrapAngle(k.mh + wrapAngle(k.h - k.mh) * (1 - Math.exp(-grip * dt)));
 
@@ -296,6 +361,7 @@ function bounce(k, n, depth, emit) {
   const tx = fx - 1.15 * into * n.x, tz = fz - 1.15 * into * n.z;
   k.mh = Math.atan2(tx, tz);
   k.h = wrapAngle(k.h + wrapAngle(k.mh - k.h) * 0.35); // aiuto: il muso segue il muro
+  if (into < -0.25) k.omega *= 0.5;
   k.v *= 1 - SPEED.wallLoss * Math.min(1, -into * 1.2);
   if (impact > 3) {
     k.stats.walls++;
@@ -306,6 +372,8 @@ function bounce(k, n, depth, emit) {
 /** Aereo: pilota automatico a filo di terra lungo la linea centrale. */
 function stepPlane(k, track, dt, emit) {
   k.plane -= dt;
+  k.omega = 0;
+  k.slope = 0;
   const aim = track.at(k.s + 13, 0);
   const want = Math.atan2(aim.x - k.x, aim.z - k.z);
   const turn = wrapAngle(want - k.h);
@@ -372,7 +440,10 @@ const massOf = (k) => k.p.mass * (k.shrink > 0 ? 0.5 : 1) * (isDangerous(k) ? 6 
 
 export function respawn(k, track, emit) {
   const p = track.at(k.s, 0);
-  Object.assign(k, { x: p.x, z: p.z, y: 2.5, vy: 0, air: true, h: p.a, mh: p.a, v: 6, ex: 0, ez: 0, steer: 0, slide: 0, spin: 0, stuck: 0, wrong: 0, hops: 0, immune: 1.5 });
+  Object.assign(k, {
+    x: p.x, z: p.z, y: 2.5, vy: 0, air: true, h: p.a, mh: p.a, v: 6, ex: 0, ez: 0,
+    steer: 0, omega: 0, holdT: 0, holdDir: 0, slope: 0, slide: 0, spin: 0, stuck: 0, wrong: 0, hops: 0, immune: 1.5,
+  });
   stopDrift(k);
   emit({ type: 'respawn', kart: k.id });
 }

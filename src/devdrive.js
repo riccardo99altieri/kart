@@ -1,6 +1,6 @@
 // Pilota automatico per le prove nel browser (caricato solo in sviluppo).
-import { STEER } from './sim/config.js';
-import { steerFor } from './sim/kart.js';
+import { DRIFT } from './sim/config.js';
+import { driftSteerFor, steerFor } from './sim/kart.js';
 import { wrapAngle } from './sim/util.js';
 
 // globalThis.kartCut = true: prende la scorciatoia
@@ -17,13 +17,19 @@ export function autoDrive(m, race) {
     a = u < 1 ? t.cutAt(Math.max(0.08, u)) : t.at(t.cutTo + (u - 1) * t.cut.length, 2);
   }
   const al = wrapAngle(Math.atan2(a.x - m.x, a.z - m.z) - m.mh);
-  let w = steerFor((-2 * Math.max(m.v, 12) * Math.sin(al)) / Math.hypot(a.x - m.x, a.z - m.z));
-  if (!m.drifting && Math.abs(near) > 0.32 && w * near > 0) w = Math.sign(near) * Math.max(STEER.driftOn + 0.06, Math.abs(w));
-  if (m.drifting) {
-    const s = Math.sign(m.steer);
-    if (Math.abs(t.turnAhead(m.s, 18)) < 0.14 && Math.abs(al) < 0.2) w = 0;
-    else if (w * s < 0.26) w = s * 0.26;
+  const wantOmega = (-2 * Math.max(m.v, 12) * Math.sin(al)) / Math.hypot(a.x - m.x, a.z - m.z);
+  if (!m.drifting) {
+    if (Math.abs(near) > 0.32 && wantOmega * near > 0) return Math.sign(near);
+    const w = steerFor(wantOmega);
+    if (Math.abs(w) < 0.08) return 0;
+    return Math.abs(w - m.steer) > 0.06 ? Math.sign(w - m.steer) : 0;
   }
-  const d = w - m.steer;
-  return Math.abs(d) > (w === 0 ? STEER.driftZone * 0.8 : 0.06) ? Math.sign(d) : 0;
+  const s = m.driftDir;
+  if (Math.abs(t.turnAhead(m.s, 18)) < 0.14 && Math.abs(al) < 0.2) return 0;
+  if (m.releaseT > DRIFT.releaseTime * 0.5 || m.counterT > DRIFT.counterExit * 0.65) return s;
+  const wantU = driftSteerFor(s, wantOmega);
+  const u = m.steer * s;
+  if (wantU > u + 0.12) return s;
+  if (wantU < u - 0.18) return -s;
+  return wantU > 0.15 ? s : 0;
 }

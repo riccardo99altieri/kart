@@ -4,9 +4,6 @@ import { buildLook } from '../sim/stats.js';
 import { loft, merge, part, toon } from './geo.js';
 import { kartPart, paintMat, trimMat } from './kartModel.js';
 
-/** Avvicina a passo costante: moto rettilineo uniforme, nessuno scatto iniziale. */
-const approach = (now, want, step) => (Math.abs(want - now) <= step ? want : now + Math.sign(want - now) * step);
-
 const INK = '#241b3d';
 const CREAM = '#fff3d6';
 const AXLE_F = 0.76;
@@ -44,6 +41,7 @@ export class KartView {
     this.color = color;
     this.root = new THREE.Group(); // posizione e direzione
     this.tilt = new THREE.Group(); // rollio, testacoda, scala
+    this.tilt.rotation.order = 'YXZ';
     this.root.add(this.tilt);
     this.paint = paintMat(color);
     this.trim = trimMat();
@@ -96,6 +94,10 @@ export class KartView {
     this.shadow.renderOrder = -1;
     this.roll = 0;
     this.yaw = 0;
+    this.pitch = 0;
+    this.hopT = 0;
+    this.wasDrifting = false;
+    this.driftSide = 1;
     this.spinWheel = 0;
     this.scale = 1;
     this.t = Math.random() * 9;
@@ -150,22 +152,38 @@ export class KartView {
     this.root.position.set(pose.x, pose.y, pose.z);
     this.root.rotation.y = pose.h;
 
-    // in derapata il muso entra ancora di più nella curva.
-    // k.slide avanza a velocità costante e anche qui lo seguiamo a velocità costante:
-    // l'ingresso in derapata è un movimento unico e uniforme, senza nessuno scatto.
+    // hop visivo all'attacco della derapata (non tocca la fisica)
+    if (k.drifting && !this.wasDrifting && !k.air && !flying) this.hopT = 0.16;
+    this.wasDrifting = !!k.drifting;
+    if (this.hopT > 0) this.hopT = Math.max(0, this.hopT - dt);
+    const hopU = this.hopT > 0 ? 1 - this.hopT / 0.16 : 0;
+    const hopY = this.hopT > 0 ? Math.sin(hopU * Math.PI) * 0.28 : 0;
+    const hopStretch = this.hopT > 0 ? 1 + Math.sin(hopU * Math.PI) * 0.08 : 1;
+    this.kart.position.y = hopY;
+
+    // in derapata il muso entra nella curva con smorzamento morbido, legato al lato del drift
+    if (k.driftDir) this.driftSide = k.driftDir;
     const slide = k.slide || 0;
-    const side = -Math.sign(k.steer || 1);
-    const drift = side * (0.12 + 0.12 * Math.abs(k.steer)) * slide;
-    this.yaw = approach(this.yaw, drift, 1.8 * dt);
-    const lean = flying ? -k.steer * 0.7 : k.steer * (0.05 + 0.05 * slide);
-    this.roll = approach(this.roll, lean, 1.2 * dt);
+    const inPush = Math.max(0, (k.steer || 0) * this.driftSide);
+    const driftYaw = -this.driftSide * (0.24 + 0.12 * inPush) * slide;
+    this.yaw += (driftYaw - this.yaw) * (1 - Math.exp(-9.5 * dt));
+    if (slide === 0 && Math.abs(this.yaw) < 0.0005) this.yaw = 0;
+
+    const lean = flying ? -k.steer * 0.7 : (k.drifting ? (k.driftDir || 0) * 0.085 + k.steer * 0.045 : k.steer * 0.08);
+    this.roll += (lean - this.roll) * (1 - Math.exp(-10 * dt));
+
+    let wantPitch = -(k.slope || 0);
+    if (k.air) wantPitch = Math.max(-0.28, Math.min(0.28, -(k.vy || 0) * 0.022));
+    else if (k.boostT > 0 && !flying) wantPitch -= 0.055 * Math.min(1, k.boostT * 3);
+    this.pitch += (wantPitch - this.pitch) * (1 - Math.exp(-10 * dt));
+
     const spin = k.spin > 0 ? (1 - k.spin / HIT.spin) ** 0.6 * Math.PI * 4 : 0;
-    this.tilt.rotation.set(0, this.yaw + spin, this.roll);
+    this.tilt.rotation.set(this.pitch, this.yaw + spin, this.roll);
 
     const small = k.shrink > 0 ? 0.52 : 1;
     this.scale += (small - this.scale) * Math.min(1, 10 * dt);
     const bob = 1 + Math.sin(this.t * 34) * 0.006;
-    this.tilt.scale.set(this.base * this.scale, this.base * this.scale * bob, this.base * this.scale);
+    this.tilt.scale.set(this.base * this.scale, this.base * this.scale * bob * hopStretch, this.base * this.scale);
 
     // ruote
     this.spinWheel += k.v * dt;
@@ -214,8 +232,10 @@ export class KartView {
     this.boostMat.color.set(k.boostMul > 1.35 ? '#ff6a1f' : '#3aa8ff');
     this.coreMat.color.set('#fff4c4');
 
-    this.shadow.position.set(pose.x, 0.03, pose.z);
-    const sh = this.base * this.scale * (flying ? 1.5 : 0.98) * Math.max(0.45, 1 - pose.y * 0.1);
+    const gy = pose.gy ?? 0;
+    const airY = Math.max(0, pose.y - gy) + hopY;
+    this.shadow.position.set(pose.x, gy + 0.03, pose.z);
+    const sh = this.base * this.scale * (flying ? 1.5 : 0.98) * Math.max(0.45, 1 - airY * 0.12);
     this.shadow.scale.set(sh, 1, sh * 1.25);
     this.shadow.rotation.y = pose.h + this.yaw;
   }
