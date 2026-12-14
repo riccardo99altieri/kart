@@ -216,7 +216,7 @@ export const PEAK = {
   shoulder: 3,
   spline: true, // Catmull-Rom centripeta per i nodi, come nell'editor
   start: { x: -20.1, z: 44.9 }, // SF1
-  pitch: 1.2, // pendenze vere: i kart si inclinano fino a ~70°
+  pitch: 1.35, // pendenze vere: i kart si inclinano fino a ~77°
   path: [
     { x: -65, z: 65, y: 67.5 }, // #1
     { x: 15, z: 30, y: 0 }, // #2 discesa in fondovalle, passando per il traguardo
@@ -248,7 +248,7 @@ export const PEAK = {
   // SC2: rampa turbo stretta, con il vuoto ai lati (band)
   shortcut: {
     paved: true,
-    boost: 1.26,
+    boost: 2.05,
     half: 4.2,
     band: 2,
     bandFrom: 0.22, // finché costeggia la pista ha i muri; poi è un nastro sospeso nel vuoto

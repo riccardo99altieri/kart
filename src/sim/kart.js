@@ -20,6 +20,7 @@ export function createKart(id, build, extra = {}) {
     omega: 0, // velocità angolare filtrata corrente (rad/s)
     slide: 0, // quanto il kart scivola (0-1): ingresso e uscita morbidi
     slope: 0, // pendenza longitudinale della strada (rad, solo per pitch visivo)
+    roadA: 0, roadSlope: 0, airCos: 1, // orientamento reale della strada sotto le ruote e coseno in salto
     boostT: 0, boostMul: 1, boostSafe: false, // boostSafe: ignora il fuoristrada
     spin: 0, immune: 0, shrink: 0, shrinkMax: 1,
     energy: 0, plane: 0, plug: 0, tyres: 0, hops: 0,
@@ -157,14 +158,19 @@ function updateDrift(k, dt, emit) {
 /** Quanti metri si cade nel vuoto prima di essere rimessi in pista. */
 const VOID_DROP = 24;
 
-/** Un passo di fisica per un kart guidato (l'aereo e i voli guidati hanno la loro funzione). */
-export function stepKart(k, track, dt, emit) {
-  tickTimers(k, dt);
-  if (k.flight) return stepFlight(k, track, dt, emit);
+/**
+ * Riallinea quota del terreno, stato di vuoto e orientamento della strada sotto (k.x, k.z)
+ * senza toccare `k.s` (che resta di proprietà di `updateProgress` per il calcolo dei giri).
+ */
+export function syncGround(k, track, { allowDrop = false } = {}) {
+  const loc = track.locate ? track.locate(k.x, k.z, k.idx, k.flight?.kind !== 'cannon', k.gy + k.y) : null;
+  const s = loc ? loc.s : k.s;
+  const lat = loc ? loc.lat : k.lat;
+  const cut = loc ? loc.cut : k.cut;
   let gy, overVoid = false, g = null;
   if (track.hasVoid && k.plane <= 0) {
     // terreno vero sotto le ruote: strada, scorciatoia o niente (il vuoto)
-    g = track.surface(k.x, k.z, k.s, k.lat, k.cut, k.air ? k.gy + k.y : Infinity);
+    g = track.surface(k.x, k.z, s, lat, cut, k.air ? k.gy + k.y : Infinity);
     if (g) {
       gy = g.y;
       if (k.air && g.i !== undefined) k.idx = g.i; // atterra su un'altra strada: locate riparte da lì
@@ -173,27 +179,38 @@ export function stepKart(k, track, dt, emit) {
       overVoid = true;
     }
     // la strada sparisce sotto le ruote (bordo della rampa, ponte): si cade
-    if (!k.air && (overVoid || gy < k.gy - 1.5)) {
+    if (allowDrop && !k.air && (overVoid || gy < k.gy - 1.5)) {
       k.air = true;
-      k.vy = Math.min(k.vy, 0);
+      k.airCos = Math.cos(k.roadSlope || 0);
+      k.vy = Math.min(k.vy, Math.min(0, k.v * Math.sin(k.roadSlope || 0) * 0.5));
     }
   } else {
-    gy = track.heightAt ? (k.cut >= 0 ? track.cutAt(k.cut).y : track.heightAt(k.s)) : 0;
+    gy = track.heightAt ? (cut >= 0 ? track.cutAt(cut).y : track.heightAt(s)) : 0;
   }
   if (k.air) k.y += k.gy - gy; // in volo la quota assoluta non deve saltare
   k.gy = gy;
   k.void = overVoid; // per la grafica: niente ombra sopra il vuoto
-  let slope = 0;
-  if (track.heightAt) {
-    if (k.cut >= 0 && track.cut && !track.cut.flat && track.cut.length > 0) {
-      const du = 2 / track.cut.length;
-      slope = Math.atan2(track.cutAt(k.cut + du).y - track.cutAt(k.cut - du).y, 4);
-    } else if (!track.flat) {
-      slope = Math.atan2(track.heightAt(k.s + 2) - track.heightAt(k.s - 2), 4);
-    }
+  if (track.roadFrame) {
+    const fs = g && g.s !== undefined ? g.s : s;
+    const fcut = g && g.cut >= 0 ? g.cut : cut;
+    const rf = track.roadFrame(fs, fcut);
+    k.roadA = rf.a;
+    k.roadSlope = rf.slope;
+    const lim = track.pitch ?? 0.35;
+    k.slope = clamp(rf.slope, -lim, lim);
+  } else {
+    k.roadA = k.h;
+    k.roadSlope = 0;
+    k.slope = 0;
   }
-  const lim = track.pitch ?? 0.35;
-  k.slope = clamp(slope, -lim, lim);
+  return { s, lat, cut, g, overVoid };
+}
+
+/** Un passo di fisica per un kart guidato (l'aereo e i voli guidati hanno la loro funzione). */
+export function stepKart(k, track, dt, emit) {
+  tickTimers(k, dt);
+  if (k.flight) return stepFlight(k, track, dt, emit);
+  syncGround(k, track, { allowDrop: false });
   if (k.plane > 0) return stepPlane(k, track, dt, emit);
 
   const spinning = k.spin > 0;
@@ -229,6 +246,14 @@ export function stepKart(k, track, dt, emit) {
   const safe = k.energy > 0 || k.tyres > 0 || (boosting && k.boostSafe);
   let target = k.p.vmax;
   target *= 1 + (DRIFT.speedMul - 1) * k.slide;
+  if (!k.air && Math.abs(k.roadSlope) > 0.02) {
+    const onBoostCut = k.cut >= 0 && !!track.def?.shortcut?.boost;
+    if (!onBoostCut) {
+      const eff = Math.sin(k.roadSlope) * Math.cos(wrapAngle(k.mh - k.roadA));
+      if (eff < 0) target *= 1 + Math.min(0.14, -eff * 0.20);
+      else target *= 1 - Math.min(0.08, eff * 0.14);
+    }
+  }
   if (boosting) target *= k.boostMul;
   if (k.energy > 0) target *= ITEM.energy.mul;
   if (k.shrink > 0) target *= ITEM.lightning.mul;
@@ -246,17 +271,32 @@ export function stepKart(k, track, dt, emit) {
     }
   }
 
-  // --- spostamento ---
-  k.x += (Math.sin(k.mh) * k.v + k.ex) * dt;
-  k.z += (Math.cos(k.mh) * k.v + k.ez) * dt;
+  // --- spostamento lungo il piano della strada (la velocità k.v è 3D, non solo in pianta) ---
+  const vx = Math.sin(k.mh) * k.v + k.ex;
+  const vz = Math.cos(k.mh) * k.v + k.ez;
+  const cosAlong = k.air ? k.airCos : Math.cos(k.roadSlope || 0);
+  if (Math.abs(cosAlong - 1) > 1e-4) {
+    const ra = k.roadA, rsx = Math.sin(ra), rcz = Math.cos(ra);
+    const vAlong = vx * rsx + vz * rcz;
+    const vAcross = -vx * rcz + vz * rsx;
+    const hzAlong = vAlong * cosAlong;
+    k.x += (hzAlong * rsx - vAcross * rcz) * dt;
+    k.z += (hzAlong * rcz + vAcross * rsx) * dt;
+  } else {
+    k.x += vx * dt;
+    k.z += vz * dt;
+  }
   const damp = Math.exp(-4.5 * dt);
   k.ex *= damp;
   k.ez *= damp;
+
+  let gr = syncGround(k, track, { allowDrop: true });
 
   // oltre il bordo aperto sul mare non c'è terreno: si cade
   const overSea = !track.hasVoid && track.inGap ? track.inGap(k.x, k.z) : false;
   if (overSea && !k.air && k.plane <= 0) {
     k.air = true;
+    k.airCos = Math.cos(k.roadSlope || 0);
     k.vy = 0;
   }
   if (k.air) {
@@ -271,7 +311,7 @@ export function stepKart(k, track, dt, emit) {
     }
     k.vy -= GRAVITY * dt;
     k.y += k.vy * dt;
-    if (overVoid) {
+    if (gr.overVoid) {
       if (k.y < -VOID_DROP) return fall(k, track, emit);
     } else {
       const floor = overSea ? track.seaY : 0;
@@ -281,23 +321,26 @@ export function stepKart(k, track, dt, emit) {
       }
     }
   }
-  if (track.hasVoid && !k.air && g) {
-    k.safe = { s: k.s, cut: g.cut };
-    usePads(k, track, emit);
+  if (track.hasVoid && !k.air && gr.g) {
+    k.safe = { s: gr.s, cut: gr.g.cut };
+    usePads(k, track, emit, gr.s, gr.lat, gr.cut);
   }
   useRamps(k, track, emit);
   updateTrick(k, track, dt, emit);
-  if (!overSea && !overVoid) collideWalls(k, track, dt, emit);
+  if (!overSea && !gr.overVoid) {
+    collideWalls(k, track, dt, emit);
+    if (!k.air && !k.flight) gr = syncGround(k, track, { allowDrop: false });
+  }
   // il cannone prende chi arriva da terra sulla pista: niente volo da chi cade dalla rampa turbo
-  if (track.cannon && !k.flight && k.cut < 0 && (k.safe ? k.safe.cut < 0 : !k.air) && Math.abs(k.lat) < track.wall) {
-    const d = track.wrapS(k.s - track.cannon.from);
-    if (d < 9 || d > track.length - 1) startCannon(k, track, emit);
+  if (track.cannon && !k.flight && gr.cut < 0 && (k.safe ? k.safe.cut < 0 : !k.air) && Math.abs(gr.lat) < track.wall) {
+    const d = track.wrapS(gr.s - track.cannon.from);
+    if (d < 9 || d > track.length - 1) startCannon(k, track, emit, false, gr.s, gr.lat);
   }
 }
 
 /** Pannelli turbo sulla strada e rampa tutta turbo della scorciatoia. */
-function usePads(k, track, emit) {
-  if (k.cut >= 0) {
+function usePads(k, track, emit, s = k.s, lat = k.lat, cut = k.cut) {
+  if (cut >= 0) {
     const sc = track.def.shortcut;
     if (sc?.boost) {
       boost(k, 0.3, sc.boost, true);
@@ -307,8 +350,8 @@ function usePads(k, track, emit) {
     return;
   }
   for (const p of track.pads) {
-    const d = track.wrapS(k.s - p.s + p.len / 2);
-    if (d > p.len || Math.abs(k.lat - p.lat) > p.half) continue;
+    const d = track.wrapS(s - p.s + p.len / 2);
+    if (d > p.len || Math.abs(lat - p.lat) > p.half) continue;
     boost(k, p.t, p.mul, true);
     if (k.padT <= 0) emit({ type: 'pad', kart: k.id });
     k.padT = 0.3;
@@ -316,14 +359,14 @@ function usePads(k, track, emit) {
 }
 
 /** Il cannone: il kart parte in volo lungo la traiettoria fino all'atterraggio in vetta. */
-function startCannon(k, track, emit, fromPlane = false) {
+function startCannon(k, track, emit, fromPlane = false, s = k.s, lat = k.lat) {
   const c = track.cannon;
-  let d = track.wrapS(k.s - c.from);
+  let d = track.wrapS(s - c.from);
   if (d > c.len) d = 0;
   stopDrift(k);
   Object.assign(k, {
-    flight: { kind: 'cannon', u: d / c.len, lat0: fromPlane ? 0 : clamp(k.lat, -track.road, track.road), v: c.len / c.time },
-    air: true, trickAir: true, vy: 0, y: 0, steer: 0, omega: 0, driftCmd: false, slide: 0, hops: 0, ex: 0, ez: 0,
+    flight: { kind: 'cannon', u: d / c.len, lat0: fromPlane ? 0 : clamp(lat, -track.road, track.road), v: c.len / c.time },
+    air: true, airCos: 1, trickAir: true, vy: 0, y: 0, steer: 0, omega: 0, driftCmd: false, slide: 0, hops: 0, ex: 0, ez: 0,
   });
   emit({ type: 'cannon', kart: k.id, x: k.x, y: k.gy, z: k.z });
 }
@@ -364,7 +407,8 @@ function stepFlight(k, track, dt, emit) {
     f.u = Math.min(1, f.u + dt / c.time);
     const p = track.at(c.from + c.len * f.u, f.lat0 * (1 - smooth01(f.u / 0.35)));
     const rise = c.slope(f.u);
-    Object.assign(k, { x: p.x, z: p.z, gy: p.y, y: 0, h: p.a, mh: p.a, v: f.v, vy: rise * f.v, slope: clamp(Math.atan(rise), -1.3, 1.3) });
+    const sl = clamp(Math.atan(rise), -1.3, 1.3);
+    Object.assign(k, { x: p.x, z: p.z, gy: p.y, y: 0, h: p.a, mh: p.a, v: f.v, vy: rise * f.v, slope: sl, roadA: p.a, roadSlope: sl, airCos: 1 });
   } else {
     f.u = Math.min(1, f.u + dt / f.T);
     const u = f.u, T = f.T;
@@ -380,7 +424,11 @@ function stepFlight(k, track, dt, emit) {
     k.gy = f.gy0 + (f.Y1 - f.gy0) * smooth01(u);
     k.y = Math.max(0, Y - k.gy);
     k.vy = (pop + 2 * (f.Y1 - f.Y0 - pop) * u) / T;
-    k.slope = 0;
+    const sl = clamp(Math.atan2(k.vy, Math.max(12, k.v)) * 0.5, -0.55, 0.35);
+    k.slope = sl;
+    k.roadA = k.mh;
+    k.roadSlope = sl;
+    k.airCos = 1;
     k.v = f.v;
     if (u >= 1) {
       k.idx = f.i1; // locate riparte dalla pista di sotto
@@ -410,7 +458,8 @@ function tickTimers(k, dt) {
 
 export function jump(k, emit) {
   k.air = true;
-  k.vy = ITEM.spring.vy;
+  k.airCos = Math.cos(k.roadSlope || 0);
+  k.vy = ITEM.spring.vy + Math.max(0, k.v * Math.sin(k.roadSlope || 0));
   emit({ type: 'jump', kart: k.id });
 }
 
@@ -424,6 +473,7 @@ function land(k, emit) {
   k.y = 0;
   k.vy = 0;
   k.air = false;
+  k.airCos = 1;
   k.trickAir = false;
   if (k.tricking) {
     k.tricking = false;
@@ -449,8 +499,10 @@ function useRamps(k, track, emit) {
     const a = Math.atan2(r.b.x - r.a.x, r.b.z - r.a.z);
     if (Math.cos(wrapAngle(k.mh - a)) < 0.45) continue; // la si prende solo nel verso del salto
     k.air = true;
+    k.airCos = Math.cos(k.roadSlope || 0);
     k.trickAir = true;
-    k.vy = (r.vy ?? 7) * Math.min(1.35, k.v / 26);
+    const roadVy = k.v * Math.sin(k.roadSlope || 0);
+    k.vy = (r.vy ?? 7) * Math.min(1.35, k.v / 26) + Math.min(0, roadVy) * 0.55;
     emit({ type: 'jump', kart: k.id });
     return;
   }
@@ -545,6 +597,7 @@ function updateTrick(k, track, dt, emit) {
     if (!z) return;
     const roadVy = Math.max(0, k.v * Math.tan(k.slope));
     k.air = true;
+    k.airCos = Math.cos(k.roadSlope || 0);
     k.trickAir = true;
     k.vy = Math.min(TRICK.maxVy, Math.max(z.vy ?? TRICK.hopVy, roadVy + TRICK.slopeAdd));
     emit({ type: 'jump', kart: k.id });
@@ -615,7 +668,6 @@ function bounce(k, n, depth, emit) {
 function stepPlane(k, track, dt, emit) {
   k.plane -= dt;
   k.omega = 0;
-  k.slope = 0;
   const aim = track.at(k.s + 13, 0);
   const want = Math.atan2(aim.x - k.x, aim.z - k.z);
   const turn = wrapAngle(want - k.h);
@@ -625,8 +677,19 @@ function stepPlane(k, track, dt, emit) {
   const top = 32 * ITEM.plane.mul;
   k.v = Math.min(top, k.v + 70 * dt);
   k.ex = k.ez = 0;
-  k.x += Math.sin(k.mh) * k.v * dt;
-  k.z += Math.cos(k.mh) * k.v * dt;
+  const vx = Math.sin(k.mh) * k.v, vz = Math.cos(k.mh) * k.v;
+  const cosAlong = Math.cos(k.roadSlope || 0);
+  if (Math.abs(cosAlong - 1) > 1e-4) {
+    const ra = k.roadA, rsx = Math.sin(ra), rcz = Math.cos(ra);
+    const vAlong = vx * rsx + vz * rcz;
+    const vAcross = -vx * rcz + vz * rsx;
+    const hzAlong = vAlong * cosAlong;
+    k.x += (hzAlong * rsx - vAcross * rcz) * dt;
+    k.z += (hzAlong * rcz + vAcross * rsx) * dt;
+  } else {
+    k.x += vx * dt;
+    k.z += vz * dt;
+  }
   k.y += (1.5 - k.y) * Math.min(1, 8 * dt);
   const d = track.wallDist(k.x, k.z);
   if (d > -k.p.radius) {
@@ -634,10 +697,12 @@ function stepPlane(k, track, dt, emit) {
     k.x += n.x * (d + k.p.radius);
     k.z += n.z * (d + k.p.radius);
   }
+  syncGround(k, track, { allowDrop: false });
   if (k.plane <= 0) {
     k.plane = 0;
     k.steer = 0;
     k.air = true;
+    k.airCos = Math.cos(k.roadSlope || 0);
     k.vy = 0;
     k.immune = 1;
     boost(k, 0.6, 1.2, true);
@@ -685,28 +750,38 @@ const massOf = (k) => k.p.mass * (k.shrink > 0 ? 0.5 : 1) * (isDangerous(k) ? 6 
 
 export function respawn(k, track, emit) {
   let p = null;
+  let rs = k.s, rcut = -1;
   if (track.hasVoid) {
     // dove si era a terra l'ultima volta: sulla scorciatoia o sulla pista, mai sopra il vuoto del cannone
     const safe = k.safe ?? { s: k.s, cut: k.cut };
     if (safe.cut >= 0 && track.cut) {
-      const c = track.cutAt(Math.max(0.03, safe.cut - 5 / track.cut.length));
+      rcut = Math.max(0.03, safe.cut - 5 / track.cut.length);
+      const c = track.cutAt(rcut);
       p = { x: c.x, z: c.z, y: c.y, a: c.a };
     } else {
       let s = safe.s - 3;
       const c = track.cannon;
       if (c && track.wrapS(s - c.from + 6) < c.len + 6) s = c.from - 14;
-      p = track.at(s, 0);
+      rs = track.wrapS(s);
+      p = track.at(rs, 0);
     }
     k.gy = p.y;
     k.flight = null;
     k.safe = null;
   } else {
     p = track.at(k.s, 0);
+    k.gy = p.y ?? 0;
   }
   Object.assign(k, {
-    x: p.x, z: p.z, y: 2.5, vy: 0, air: true, h: p.a, mh: p.a, v: 6, ex: 0, ez: 0,
-    steer: 0, omega: 0, driftCmd: false, slope: 0, slide: 0, spin: 0, stuck: 0, wrong: 0, hops: 0, immune: 1.5,
+    x: p.x, z: p.z, y: 2.5, vy: 0, air: true, airCos: 1, h: p.a, mh: p.a, v: 6, ex: 0, ez: 0,
+    steer: 0, omega: 0, driftCmd: false, slope: 0, roadA: p.a, roadSlope: 0, slide: 0, spin: 0, stuck: 0, wrong: 0, hops: 0, immune: 1.5,
   });
+  if (track.roadFrame) {
+    const rf = track.roadFrame(rs, rcut);
+    k.roadA = rf.a;
+    k.roadSlope = rf.slope;
+    k.slope = clamp(rf.slope, -(track.pitch ?? 0.35), track.pitch ?? 0.35);
+  }
   stopDrift(k);
   clearTrick(k);
   emit({ type: 'respawn', kart: k.id });

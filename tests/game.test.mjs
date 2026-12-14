@@ -2,15 +2,16 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { DRIFT, ITEM, STAT_POINTS, STEER, TICK, TRICK } from '../src/sim/config.js';
 import { ITEMS, rollItem, useItem } from '../src/sim/items.js';
-import { canCueTrick, collideKarts, createKart, hitKart, requestTrick, stepKart } from '../src/sim/kart.js';
+import { canCueTrick, collideKarts, createKart, hitKart, jump, requestTrick, stepKart } from '../src/sim/kart.js';
 import { createRace, stepRace } from '../src/sim/race.js';
 import { buildLook, buildParams, pointsUsed, sanitizeBuild } from '../src/sim/stats.js';
 import { makeRng } from '../src/sim/util.js';
 import { checkKart } from '../tools/check-kart.mjs';
 import { runRace, track } from '../tools/sim.mjs';
 import { buildTrack } from '../src/sim/track.js';
-import { EIGHT, TRACKS } from '../src/sim/tracks.js';
+import { EIGHT, PEAK, TRACKS } from '../src/sim/tracks.js';
 import { createAi } from '../src/sim/ai.js';
+import { autoDrive } from '../src/devdrive.js';
 
 const EVEN = { weight: 5, speed: 5, accel: 5, drift: 5 };
 const plain = { wallDist: () => -99, isRoad: () => true, barriers: [] }; // asfalto infinito
@@ -499,4 +500,134 @@ test('acrobazia: nulla su rettilineo piatto, contromano o se colpito in volo', (
   assert.equal(hitEv.filter((e) => e.type === 'trickBoost').length, 0);
   assert.equal(hitK.stats.tricks, 0);
   assert.equal(hitK.boostT, 0);
+});
+
+test('Picco di La Thuile: partenza in discesa già inclinata', () => {
+  const peak = buildTrack(PEAK);
+  const karts = Array.from({ length: 8 }, () => createKart(0, EVEN));
+  createRace({ track: peak, karts, seed: 1, countdown: 3 });
+  for (const k of karts) {
+    assert.ok(k.slope < -0.5, `pendenza griglia troppo piatta: ${k.slope.toFixed(3)}`);
+    assert.ok(Math.abs(k.roadSlope - k.slope) < 0.01);
+  }
+});
+
+test('Picco di La Thuile: quota continua senza ritardo né teletrasporti sui tornanti ripidi', () => {
+  const peak = buildTrack(PEAK);
+  // guida su entrambi i bordi (interno ed esterno) nel tornante s=425..460 (-48°)
+  for (const lat of [-7, 7]) {
+    const k = moving();
+    const race = createRace({ track: peak, karts: [k], seed: 2, countdown: 0 });
+    const p = peak.at(420, lat);
+    Object.assign(k, { x: p.x, z: p.z, gy: p.y, h: p.a, mh: p.a, s: 420, prog: 420, v: 32, idx: Math.floor(420 / peak.ds) });
+    let prevY = k.gy;
+    let maxErr = 0;
+    let maxJump = 0;
+    for (let step = 0; step < 90; step++) {
+      const target = peak.at(k.s + 10, lat);
+      const al = Math.atan2(target.x - k.x, target.z - k.z) - k.mh;
+      const w = Math.atan2(Math.sin(al), Math.cos(al));
+      k.dir = Math.abs(w) > 0.08 ? Math.sign(w) : 0;
+      k.driftCmd = false;
+      stepRace(race);
+      race.events.length = 0;
+      if (!k.air && !k.flight) {
+        const trueY = peak.heightAt(k.s);
+        maxErr = Math.max(maxErr, Math.abs(k.gy - trueY));
+        maxJump = Math.max(maxJump, Math.abs(k.gy - prevY));
+      }
+      prevY = k.gy;
+    }
+    assert.ok(maxErr < 0.25, `lat=${lat}: errore quota ${maxErr.toFixed(3)} m`);
+    assert.ok(maxJump < 1.5, `lat=${lat}: salto verticale ${maxJump.toFixed(3)} m`);
+  }
+});
+
+test('Picco di La Thuile: velocità 3D reale su rampa turbo SC2 e in discesa ripida', () => {
+  const peak = buildTrack(PEAK);
+  const prevCut = globalThis.kartCut;
+  try {
+    globalThis.kartCut = true;
+    const k = createKart(0, EVEN);
+    const race = createRace({ track: peak, karts: [k], seed: 1, countdown: 0, laps: 1 });
+    let enteredCut = false;
+    let exitedCut = false;
+    let maxScErr = 0;
+    let maxSc3d = 0;
+    let maxDown3d = 0;
+    for (let step = 0; step < 60 * 40 && race.finished < 1; step++) {
+      const cmd = autoDrive(k, race);
+      k.dir = typeof cmd === 'object' ? cmd.dir : cmd;
+      k.driftCmd = typeof cmd === 'object' ? !!cmd.drift : false;
+      const px = k.x, py = k.y + k.gy, pz = k.z;
+      stepRace(race);
+      race.events.length = 0;
+      const v3d = Math.hypot(k.x - px, (k.y + k.gy) - py, k.z - pz) / TICK;
+      if (k.cut >= 0) {
+        enteredCut = true;
+        maxScErr = Math.max(maxScErr, Math.abs(k.gy - peak.cutAt(k.cut).y));
+        maxSc3d = Math.max(maxSc3d, v3d);
+      } else if (enteredCut && !exitedCut && k.s > 250 && k.s < 300) {
+        exitedCut = true;
+      }
+      if (!k.air && !k.flight && k.cut < 0 && k.s > 360 && k.s < 470 && k.boostT <= 0) {
+        maxDown3d = Math.max(maxDown3d, v3d);
+      }
+    }
+    assert.ok(enteredCut && exitedCut, 'deve imboccare e completare SC2 fino in vetta');
+    assert.ok(maxScErr < 0.25, `errore quota su SC2 ${maxScErr.toFixed(3)} m`);
+    assert.ok(maxSc3d < 80, `velocità 3D su SC2 troppo alta: ${maxSc3d.toFixed(1)} m/s`);
+    assert.ok(maxDown3d < 66, `picco velocità 3D in discesa dopo SC2: ${maxDown3d.toFixed(1)} m/s`);
+
+    // In discesa senza boost residuo (da s=360) la velocità 3D resta realistica
+    const kd = moving();
+    const rd = createRace({ track: peak, karts: [kd], seed: 2, countdown: 0 });
+    const pd = peak.at(360, 0);
+    Object.assign(kd, { x: pd.x, z: pd.z, gy: pd.y, h: pd.a, mh: pd.a, s: 360, prog: 360, idx: Math.floor(360 / peak.ds) });
+    let cleanDown3d = 0;
+    for (let step = 0; step < 240; step++) {
+      const target = peak.at(kd.s + 10, 0);
+      const al = Math.atan2(target.x - kd.x, target.z - kd.z) - kd.mh;
+      const w = Math.atan2(Math.sin(al), Math.cos(al));
+      kd.dir = Math.abs(w) > 0.08 ? Math.sign(w) : 0;
+      const px = kd.x, py = kd.y + kd.gy, pz = kd.z;
+      stepRace(rd);
+      rd.events.length = 0;
+      if (!kd.air && !kd.flight) cleanDown3d = Math.max(cleanDown3d, Math.hypot(kd.x - px, (kd.y + kd.gy) - py, kd.z - pz) / TICK);
+    }
+    assert.ok(cleanDown3d < 46, `velocità 3D in discesa pulita troppo alta: ${cleanDown3d.toFixed(1)} m/s`);
+  } finally {
+    globalThis.kartCut = prevCut;
+  }
+});
+
+test('Picco di La Thuile: rampa J2 in discesa e salto con molle su SC2', () => {
+  const peak = buildTrack(PEAK);
+  const k = moving();
+  const race = createRace({ track: peak, karts: [k], seed: 1, countdown: 0 });
+  const p = peak.at(582, -0.89);
+  Object.assign(k, { x: p.x, z: p.z, gy: p.y, h: p.a, mh: p.a, s: 582, prog: 582, v: 32.5, idx: Math.floor(582 / peak.ds) });
+  let maxY = 0;
+  let clearedB1 = false;
+  for (let step = 0; step < 120; step++) {
+    stepRace(race);
+    race.events.length = 0;
+    maxY = Math.max(maxY, k.y);
+    if (k.air && Math.abs(k.s - 612.6) < 4 && k.y > 0.5) clearedB1 = true;
+  }
+  assert.ok(maxY < 5, `salto J2 troppo alto: ${maxY.toFixed(2)} m`);
+  assert.ok(clearedB1, 'J2 deve scavalcare il pannello B1');
+  assert.ok(!k.air, 'deve atterrare prima di uscire di pista');
+
+  const ks = moving();
+  const rs = createRace({ track: peak, karts: [ks], seed: 1, countdown: 0 });
+  const ps = peak.cutAt(0.45);
+  Object.assign(ks, {
+    x: ps.x, z: ps.z, gy: ps.y, h: ps.a, mh: ps.a,
+    s: peak.cutFrom + 0.45 * (peak.cutTo - peak.cutFrom), cut: 0.45, prog: 150, v: 45, roadA: ps.a, roadSlope: 1.2,
+  });
+  jump(ks, () => {});
+  const ev = run(rs, 2);
+  assert.equal(ev.filter((e) => e.type === 'fall').length, 0);
+  assert.ok(!ks.void);
 });

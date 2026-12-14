@@ -83,6 +83,7 @@ export class GarageView {
     const w = window.innerWidth, h = window.innerHeight;
     cam.setViewOffset(w, h, w * 0.25, -h * 0.02, w, h);
     const far = Math.max(1, 2.6 / (w / h)); // schermi meno larghi: la pedana deve stare nella sua metà
+    cam.up.set(0, 1, 0);
     cam.position.set(0, 0.55 + 1.6 * far, 5.8 * far);
     cam.lookAt(0, 0.55, 0);
     cam.updateProjectionMatrix();
@@ -114,8 +115,9 @@ export class RaceView {
     this.fragile = this.track.getObjectByName('fragile'); // guardrail che si può sfondare
     // piste ripide (montagna): la telecamera segue la pendenza e non resta indietro in quota
     this.steep = (race.track.pitch ?? 0) > 0.5;
-    this.camPitch = 0;
+    this.camPitch = this.steep ? this.wantCamPitch(player) : 0;
     this.camJump = 0;
+    this.snap = true;
     this.scene.add(this.track);
     this.karts = race.karts.map((k) => {
       const v = new KartView(k.build, k.color);
@@ -136,20 +138,20 @@ export class RaceView {
 
   /** Da chiamare prima di ogni passo: serve a interpolare tra due passi di fisica. */
   savePrev() {
-    for (const k of this.race.karts) this.store(`k${k.id}`, k.x, k.y + k.gy, k.z, k.h, k.mh, k.gy);
+    for (const k of this.race.karts) this.store(`k${k.id}`, k.x, k.y + k.gy, k.z, k.h, k.mh, k.gy, k.roadA ?? k.h, k.roadSlope ?? 0);
     for (const l of this.race.lasers) this.store(`l${l.id}`, l.x, l.y, l.z, l.a);
   }
 
-  store(key, x, y, z, h, mh = h, gy = 0) {
+  store(key, x, y, z, h, mh = h, gy = 0, roadA = h, roadSlope = 0) {
     const p = this.prev.get(key);
-    if (p) Object.assign(p, { x, y, z, h, mh, gy });
-    else this.prev.set(key, { x, y, z, h, mh, gy });
+    if (p) Object.assign(p, { x, y, z, h, mh, gy, roadA, roadSlope });
+    else this.prev.set(key, { x, y, z, h, mh, gy, roadA, roadSlope });
   }
 
-  pose(key, o, h, mh = h, gy = 0) {
+  pose(key, o, h, mh = h, gy = 0, roadA = h, roadSlope = 0) {
     const p = this.prev.get(key);
     const a = this.alpha;
-    if (!p || Math.hypot(p.x - o.x, p.z - o.z) > 6) return { x: o.x, y: o.y, z: o.z, h, mh, gy };
+    if (!p || Math.hypot(p.x - o.x, p.y - o.y, p.z - o.z) > 12) return { x: o.x, y: o.y, z: o.z, h, mh, gy, roadA, roadSlope };
     return {
       x: p.x + (o.x - p.x) * a,
       y: p.y + (o.y - p.y) * a,
@@ -157,6 +159,8 @@ export class RaceView {
       h: p.h + wrapAngle(h - p.h) * a,
       mh: p.mh + wrapAngle(mh - p.mh) * a,
       gy: p.gy + (gy - p.gy) * a,
+      roadA: p.roadA + wrapAngle(roadA - p.roadA) * a,
+      roadSlope: p.roadSlope + (roadSlope - p.roadSlope) * a,
     };
   }
 
@@ -324,7 +328,7 @@ export class RaceView {
     const step = frozen ? 0 : dt;
     this.race.karts.forEach((k, i) => {
       const v = this.karts[i];
-      v.update(k, this.pose(`k${k.id}`, HIGH(k), k.h, k.mh, k.gy), step);
+      v.update(k, this.pose(`k${k.id}`, HIGH(k), k.h, k.mh, k.gy, k.roadA ?? k.h, k.roadSlope ?? 0), step);
       if (step) this.trails(k, v, step);
     });
     this.fx.update(this.race, step, (l) => this.pose(`l${l.id}`, l, l.a));
@@ -334,12 +338,47 @@ export class RaceView {
     this.stage.render(this.scene);
   }
 
+  /** Pendenza ideale della camera: fonde strada sotto al kart e tratto 16m davanti. */
+  wantCamPitch(k) {
+    const track = this.race.track;
+    if (k.flight?.kind === 'cannon') return Math.max(-0.45, Math.min(0.92, (k.slope || 0) * 0.72));
+    if (k.flight?.kind === 'drop') return Math.max(-0.55, Math.min(0.25, Math.atan2(k.vy || 0, Math.max(15, k.v || 15)) * 0.65));
+    const rf = track.roadFrame(k.s, k.cut);
+    const dirSign = Math.cos(wrapAngle(k.mh - rf.a)) >= 0 ? 1 : -1;
+    const slLocal = rf.slope * dirSign;
+    const LA = 16;
+    const ds2d = Math.max(5, Math.min(16, LA * Math.cos(rf.slope)));
+    let pHere, pAhead;
+    if (k.cut >= 0 && track.cut) {
+      pHere = track.cutAt(k.cut);
+      const uAhead = k.cut + (dirSign * ds2d) / track.cut.length;
+      if (uAhead > 1) pAhead = track.at(track.cutTo + (uAhead - 1) * track.cut.length, 0);
+      else if (uAhead < 0) pAhead = track.at(track.cutFrom + uAhead * track.cut.length, 0);
+      else pAhead = track.cutAt(uAhead);
+    } else {
+      pHere = track.at(k.s, 0);
+      let sAhead = k.s + dirSign * ds2d;
+      if (track.cannon && !track.inCannon(k.s)) {
+        const pad = track.ds + 0.5;
+        if (dirSign > 0 && track.wrapS(track.cannon.from - k.s) < ds2d + pad) sAhead = track.cannon.from - pad;
+        else if (dirSign < 0 && track.wrapS(k.s - track.cannon.to) < ds2d + pad) sAhead = track.cannon.to + pad;
+      }
+      pAhead = track.at(sAhead, 0);
+    }
+    const hDist = Math.hypot(pAhead.x - pHere.x, pAhead.z - pHere.z);
+    const slAhead = hDist > 2 ? Math.atan2(pAhead.y - pHere.y, hDist) : slLocal;
+    const blended = slLocal * 0.45 + slAhead * 0.55;
+    return blended >= 0 ? Math.min(1.22, blended * 0.95) : Math.max(-1.05, blended * 0.92);
+  }
+
   moveCamera(dt) {
     const k = this.player;
-    const p = this.pose(`k${k.id}`, HIGH(k), k.h, k.mh, k.gy);
+    const p = this.pose(`k${k.id}`, HIGH(k), k.h, k.mh, k.gy, k.roadA ?? k.h, k.roadSlope ?? 0);
     const cam = this.stage.camera;
+    const snap = this.snap;
+    this.snap = false;
     // segue la direzione di marcia interpolata, non il muso: così la derapata si vede fluida e di traverso
-    this.camA = wrapAngle(this.camA + wrapAngle(p.mh - this.camA) * (1 - Math.exp(-8.5 * dt)));
+    this.camA = snap ? p.mh : wrapAngle(this.camA + wrapAngle(p.mh - this.camA) * (1 - Math.exp(-8.5 * dt)));
     const wantDrift = k.drifting ? k.steer * (k.slide || 0) : 0;
     this.camDrift += (wantDrift - this.camDrift) * (1 - Math.exp(-5.5 * dt));
     const rush = Math.max(0, k.v / k.p.vmax - 1);
@@ -354,26 +393,43 @@ export class RaceView {
       // la quota della strada si segue subito (sulle rampe cambia di decine di metri al
       // secondo), i salti con dolcezza; la camera si inclina con la pendenza
       // nei voli guidati (cannone, caduta dal ponte) la camera sta col kart
-      this.camJump += ((p.y - p.gy) * (k.flight ? 1 : 0.75) - this.camJump) * Math.min(1, (k.flight ? 16 : 10) * dt);
+      const jumpTarget = (p.y - p.gy) * (k.flight ? 1 : 0.75);
+      this.camJump = snap ? jumpTarget : this.camJump + (jumpTarget - this.camJump) * (1 - Math.exp(-(k.flight ? 16 : 10) * dt));
       this.camY = p.gy + this.camJump;
-      // in salita la camera guarda su con la rampa; in discesa poco, o sparirebbe l'orizzonte
-      const sl = k.slope || 0;
-      const want = sl > 0 ? Math.min(0.85, sl * 0.72) : Math.max(-0.3, sl * 0.4);
-      this.camPitch = this.snap ? want : this.camPitch + (want - this.camPitch) * Math.min(1, 6 * dt);
-      this.snap = false;
+      const want = this.wantCamPitch(k);
+      this.camPitch = snap ? want : this.camPitch + (want - this.camPitch) * (1 - Math.exp(-10 * dt));
       const cp = Math.cos(this.camPitch), sp = Math.sin(this.camPitch);
+      const downExtra = Math.max(0, -this.camPitch);
+      const upExtra = Math.max(0, this.camPitch - 0.5);
+      const upH = 2.75 + downExtra * 0.55 + upExtra * 0.55;
+      const backD = back + downExtra * 0.6;
+      const lookFwd = 5 + upExtra * 2.5;
       // (alto, avanti) nel riferimento inclinato -> mondo
       const at = (up, fwd) => [sx * (fwd * cp - up * sp), up * cp + fwd * sp, cz * (fwd * cp - up * sp)];
-      const c = at(2.75, -back), l = at(0.95, 5);
-      cam.position.set(
-        p.x + c[0] + outX * 0.45 + (Math.random() - 0.5) * s,
-        this.camY + c[1] + (Math.random() - 0.5) * s,
-        p.z + c[2] + outZ * 0.45 + (Math.random() - 0.5) * s,
-      );
+      const c = at(upH, -backD), l = at(0.95, lookFwd);
+      const camX = p.x + c[0] + outX * 0.45 + (Math.random() - 0.5) * s;
+      let camY = this.camY + c[1] + (Math.random() - 0.5) * s;
+      const camZ = p.z + c[2] + outZ * 0.45 + (Math.random() - 0.5) * s;
+      if (!k.flight) {
+        const track = this.race.track;
+        let roadYAtCam = null;
+        if (k.cut >= 0 && track.cut) {
+          const cc = track.locateCut(camX, camZ);
+          if (cc.dist < track.cutHalf + 3) roadYAtCam = track.cutAt(cc.t).y;
+        } else {
+          const cl = track.locate(camX, camZ, k.idx, false, this.camY);
+          if (Math.abs(cl.lat) < track.wall + 4 && !track.inCannon(cl.s)) roadYAtCam = track.heightAt(cl.s);
+        }
+        if (roadYAtCam !== null) camY = Math.max(camY, roadYAtCam + 1.6);
+      }
+      cam.up.set(-sx * sp, cp, -cz * sp);
+      cam.position.set(camX, camY, camZ);
       cam.lookAt(p.x + l[0] - outX * 0.9, this.camY + l[1], p.z + l[2] - outZ * 0.9);
     } else {
       // la telecamera segue la quota interpolata della strada, e solo in parte i salti
-      this.camY += (p.gy + (p.y - p.gy) * 0.75 - this.camY) * Math.min(1, 10 * dt);
+      const yTarget = p.gy + (p.y - p.gy) * 0.75;
+      this.camY = snap ? yTarget : this.camY + (yTarget - this.camY) * Math.min(1, 10 * dt);
+      cam.up.set(0, 1, 0);
       cam.position.set(
         p.x - sx * back + outX * 0.45 + (Math.random() - 0.5) * s,
         2.75 + this.camY + (Math.random() - 0.5) * s,
@@ -387,6 +443,7 @@ export class RaceView {
   }
 
   dispose() {
+    this.stage.camera.up.set(0, 1, 0);
     this.stage.camera.far = 900;
     this.stage.camera.updateProjectionMatrix();
     for (const v of this.karts) v.dispose();

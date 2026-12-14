@@ -442,11 +442,11 @@ export function buildTrack(def) {
       if (cut && (cutT >= 0 || Math.abs(lat) > road || track.inCannon(s))) {
         const c = track.locateCut(x, z);
         const y = track.cutAt(c.t).y;
-        if (c.dist < cutHalf + 0.4 && y <= top + 1.5) return { y, cut: c.t };
+        if (c.dist < cutHalf + 0.4 && y <= top + 4.5) return { y, cut: c.t };
       }
       if (Math.abs(lat) <= wall + 0.4 && !track.inCannon(s)) {
         const y = track.heightAt(s);
-        if (y <= top + 1.5) return { y, cut: -1, s };
+        if (y <= top + 4.5) return { y, cut: -1, s };
       }
       if (top === Infinity) return null;
       // in volo: la strada più alta tra quelle che passano sotto
@@ -454,7 +454,7 @@ export function buildTrack(def) {
       for (let i = 0; i < n; i++) {
         const p = pts[i];
         const d2 = (p.x - x) ** 2 + (p.z - z) ** 2;
-        if (d2 > (wall + 0.4) ** 2 || p.y > top + 1.5 || track.inCannon(i * ds)) continue;
+        if (d2 > (wall + 0.4) ** 2 || p.y > top + 4.5 || track.inCannon(i * ds)) continue;
         if (!best || p.y > best.y) best = { y: p.y, cut: -1, s: i * ds, i };
       }
       return best;
@@ -524,32 +524,72 @@ export function buildTrack(def) {
      * Posizione lungo la pista. `hint` è l'indice precedente: la ricerca resta locale quando può.
      * Con `cutOk` falso conta solo la pista principale.
      */
-    locate(x, z, hint = -1, cutOk = true) {
-      let best = -1, bd = Infinity;
-      const scan = (from, m) => {
-        for (let q = 0; q < m; q++) {
-          const i = (from + q + n) % n;
-          const d = (pts[i].x - x) ** 2 + (pts[i].z - z) ** 2;
-          if (d < bd) { bd = d; best = i; }
+    locate(x, z, hint = -1, cutOk = true, yHint = undefined) {
+      let bestSeg = 0, bestT = 0, bestPx = pts[0].x, bestPz = pts[0].z, bd2 = Infinity, bestScore = Infinity;
+      const scan = (from, m, checkY) => {
+        for (let k = 0; k < m; k++) {
+          const i = (from + k + n) % n;
+          const p = pts[i], q = pts[(i + 1) % n];
+          const dx = q.x - p.x, dz = q.z - p.z;
+          const l2 = dx * dx + dz * dz;
+          const t = l2 ? clamp(((x - p.x) * dx + (z - p.z) * dz) / l2, 0, 1) : 0;
+          const px = p.x + dx * t, pz = p.z + dz * t;
+          const d2 = (x - px) ** 2 + (z - pz) ** 2;
+          let score = d2;
+          if (checkY) {
+            const dy = Math.abs(p.y + (q.y - p.y) * t - yHint);
+            if (dy > 2.5) score += (dy - 2.5) ** 2 * 16;
+          }
+          if (score < bestScore) {
+            bestScore = score;
+            bd2 = d2;
+            bestSeg = i;
+            bestT = t;
+            bestPx = px;
+            bestPz = pz;
+          }
         }
       };
-      if (hint >= 0) scan(hint - 8, 17);
-      if (hint < 0 || bd > (wall * 0.75) ** 2) scan(0, n);
-      const p = pts[best];
-      const along = (x - p.x) * Math.sin(p.a) + (z - p.z) * Math.cos(p.a);
-      const lat = -(x - p.x) * Math.cos(p.a) + (z - p.z) * Math.sin(p.a);
-      let s = track.wrapS(best * ds + along);
+      const useY = yHint !== undefined && !track.flat;
+      if (hint >= 0) scan(hint - 6, 13, useY);
+      const localP = pts[bestSeg], localQ = pts[(bestSeg + 1) % n];
+      const localY = localP.y + (localQ.y - localP.y) * bestT;
+      if (hint < 0 || bd2 > (wall + 2) ** 2 || (useY && Math.abs(localY - yHint) > 14)) {
+        bestScore = Infinity;
+        bd2 = Infinity;
+        scan(0, n, useY);
+      }
+      const p = pts[bestSeg], q = pts[(bestSeg + 1) % n];
+      const bestY = p.y + (q.y - p.y) * bestT;
+      const a = p.a + wrapAngle(q.a - p.a) * bestT;
+      const d = Math.sqrt(bd2);
+      const cross = -(x - bestPx) * Math.cos(a) + (z - bestPz) * Math.sin(a);
+      const lat = cross < 0 ? -d : d;
+      // Proiezione continua sul ventaglio delle normali: elimina i salti di `s` (e di quota)
+      // quando si guida sul lato interno di una curva in pendenza.
+      const dot = (idx) => {
+        const v = pts[(idx + n) % n];
+        return (x - v.x) * Math.sin(v.a) + (z - v.z) * Math.cos(v.a);
+      };
+      let seg = bestSeg;
+      let d0 = dot(seg), d1 = dot(seg + 1);
+      for (let k = 0; k < 3 && d0 < 0 && d1 < 0; k++) { seg = (seg - 1 + n) % n; d1 = d0; d0 = dot(seg); }
+      for (let k = 0; k < 3 && d0 > 0 && d1 > 0; k++) { seg = (seg + 1) % n; d0 = d1; d1 = dot(seg + 1); }
+      const sOff = (d0 >= 0 && d1 <= 0 && d0 - d1 > 1e-6) ? (seg + d0 / (d0 - d1)) : (bestSeg + bestT);
+      let s = track.wrapS(sOff * ds);
       // nella scorciatoia il progresso segue la scorciatoia, altrimenti salterebbe.
       // Sopra al tratto del cannone non c'è strada: lì vale sempre la scorciatoia.
       const overCannon = track.inCannon(s);
-      if (cut && cutOk && (Math.abs(lat) > road || overCannon)) {
+      const nearCannonEnd = cannon && track.wrapS(s - cannon.to) < ds * 2;
+      if (cut && cutOk && (Math.abs(lat) > road || overCannon || (useY && Math.abs(bestY - yHint) > 5))) {
         const c = track.locateCut(x, z);
-        if (c.dist < cutHalf + (track.hasVoid ? 0.4 : 0) && (overCannon || sample(dMain, x, z) > road)) {
+        const cutMatchY = useY && Math.abs(track.cutAt(c.t).y - yHint) + 1.5 < Math.abs(bestY - yHint);
+        if (c.dist < cutHalf + (track.hasVoid ? 0.4 : 0) && (overCannon || (nearCannonEnd && Math.abs(lat) > road) || cutMatchY || sample(dMain, x, z) > road)) {
           s = track.wrapS(track.cutFrom + (track.cutTo - track.cutFrom) * c.t);
-          return { i: best, s, lat, cut: c.t };
+          return { i: bestSeg, s, lat, cut: c.t };
         }
       }
-      return { i: best, s, lat, cut: -1 };
+      return { i: bestSeg, s, lat, cut: -1 };
     },
 
     locateCut(x, z) {
@@ -567,7 +607,31 @@ export function buildTrack(def) {
       const f = clamp(t, 0, 1) * m;
       const i = Math.min(m - 1, Math.floor(f));
       const p = cut.pts[i], q = cut.pts[i + 1], u = f - i;
-      return { x: p.x + (q.x - p.x) * u, z: p.z + (q.z - p.z) * u, y: p.y + (q.y - p.y) * u, a: p.a };
+      return { x: p.x + (q.x - p.x) * u, z: p.z + (q.z - p.z) * u, y: p.y + (q.y - p.y) * u, a: p.a + wrapAngle(q.a - p.a) * u };
+    },
+
+    /** Orientamento e pendenza della strada al punto (s, cutT), senza sconfinare nel cannone. */
+    roadFrame(s, cutT = -1) {
+      if (cutT >= 0 && cut) {
+        const a = track.cutAt(cutT).a;
+        if (cut.flat || cut.length <= 0) return { slope: 0, a };
+        const du = 2 / cut.length;
+        const t0 = clamp(cutT - du, 0, 1), t1 = clamp(cutT + du, 0, 1);
+        const chord = (t1 - t0) * cut.length;
+        const slope = chord > 1e-3 ? Math.atan2(track.cutAt(t1).y - track.cutAt(t0).y, chord) : 0;
+        return { slope, a };
+      }
+      const a = track.at(s).a;
+      if (main.flat) return { slope: 0, a };
+      let s0 = s - 2, s1 = s + 2;
+      if (cannon && !track.inCannon(s)) {
+        const pad = ds + 0.5;
+        const dTo = track.wrapS(cannon.from - s);
+        const dFrom = track.wrapS(s - cannon.to);
+        if (dTo < 2 + pad) { s1 = cannon.from - pad; s0 = s1 - 4; }
+        else if (dFrom < 2 + pad) { s0 = cannon.to + pad; s1 = s0 + 4; }
+      }
+      return { slope: Math.atan2(track.heightAt(s1) - track.heightAt(s0), 4), a };
     },
 
     /**

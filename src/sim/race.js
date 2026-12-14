@@ -1,7 +1,7 @@
 import { ITEM, LAPS, TICK } from './config.js';
 import { thinkAi } from './ai.js';
 import { stepItems, useItem } from './items.js';
-import { collideKarts, hitKart, respawn, stepKart } from './kart.js';
+import { collideKarts, hitKart, respawn, stepKart, syncGround } from './kart.js';
 import { makeRng, wrapAngle } from './util.js';
 
 /**
@@ -30,6 +30,13 @@ export function createRace({ track, karts, seed = 1, laps = LAPS, countdown = 3 
     Object.assign(k, { x: p.x, z: p.z, gy: p.y ?? 0, h: p.a, mh: p.a, prog: -back, s: track.wrapS(-back), rank: i + 1 });
     const loc = track.locate(k.x, k.z);
     Object.assign(k, { idx: loc.i, lat: loc.lat });
+    if (track.roadFrame) {
+      const rf = track.roadFrame(k.s, -1);
+      const lim = track.pitch ?? 0.35;
+      k.roadA = rf.a;
+      k.roadSlope = rf.slope;
+      k.slope = Math.max(-lim, Math.min(lim, rf.slope));
+    }
   });
   // il circuito resta lo stesso tra una gara e l'altra: il guardrail fragile riparte intero
   for (const b of track.barriers) if (b.fragile) b.broken = 0;
@@ -74,10 +81,11 @@ function shockwaves(race) {
 function updateProgress(race, k, dt) {
   const { track } = race;
   // sparati dal cannone si vola sopra la linea centrale, anche dove la rampa turbo le passa accanto
-  const loc = track.locate(k.x, k.z, k.idx, k.flight?.kind !== 'cannon');
+  const loc = track.locate(k.x, k.z, k.idx, k.flight?.kind !== 'cannon', k.gy + k.y);
   k.idx = loc.i;
   k.lat = loc.lat;
   k.cut = loc.cut;
+  if (!k.flight && !k.air && !k.void && !track.flat) syncGround(k, track, { allowDrop: false });
   let ds = loc.s - k.s;
   if (ds > track.length / 2) ds -= track.length;
   else if (ds < -track.length / 2) ds += track.length;

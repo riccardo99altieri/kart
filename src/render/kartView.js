@@ -9,6 +9,10 @@ import { createItemMesh, ITEM_USE_STYLE } from './itemModels.js';
 const HAND_R_LOCAL = [0.068, 0.005, 0.285];
 const HOLD_ROT = [-0.75, -1.65, 0];
 const HOLD_INV_Q = new THREE.Quaternion().setFromEuler(new THREE.Euler(...HOLD_ROT, 'YXZ')).invert();
+const UP = new THREE.Vector3(0, 1, 0);
+const _targetUp = new THREE.Vector3();
+const _shadowUp = new THREE.Vector3();
+const _qYaw = new THREE.Quaternion();
 
 const USE_POSES = {
   forward: {
@@ -137,6 +141,8 @@ export class KartView {
     this.roll = 0;
     this.yaw = 0;
     this.pitch = 0;
+    this.upVec = new THREE.Vector3(0, 1, 0);
+    this.hasUp = false;
     this.hopT = 0;
     this.wasDrifting = false;
     this.wasTricking = false;
@@ -239,7 +245,27 @@ export class KartView {
     this.plane.visible = flying;
 
     this.root.position.set(pose.x, pose.y, pose.z);
-    this.root.rotation.y = pose.h;
+    if (!k.air && !k.flight && !flying) {
+      const ra = pose.roadA ?? k.roadA ?? pose.h;
+      const rs = pose.roadSlope ?? k.roadSlope ?? k.slope ?? 0;
+      _targetUp.set(-Math.sin(ra) * Math.sin(rs), Math.cos(rs), -Math.cos(ra) * Math.sin(rs)).normalize();
+    } else if (k.flight?.kind === 'cannon') {
+      const sl = k.slope || 0;
+      _targetUp.set(-Math.sin(pose.h) * Math.sin(sl), Math.cos(sl), -Math.cos(pose.h) * Math.sin(sl)).normalize();
+    } else if (flying) {
+      const sl = (k.slope || 0) * 0.85;
+      _targetUp.set(-Math.sin(pose.h) * Math.sin(sl), Math.cos(sl), -Math.cos(pose.h) * Math.sin(sl)).normalize();
+    } else {
+      const ap = Math.max(-0.45, Math.min(0.45, Math.atan2(k.vy || 0, Math.max(12, k.v || 12)) * 0.45));
+      _targetUp.set(-Math.sin(pose.h) * Math.sin(ap), Math.cos(ap), -Math.cos(pose.h) * Math.sin(ap)).normalize();
+    }
+    if (!this.hasUp || dt === 0) {
+      this.upVec.copy(_targetUp);
+      this.hasUp = true;
+    } else {
+      this.upVec.lerp(_targetUp, 1 - Math.exp(-14 * dt)).normalize();
+    }
+    this.root.quaternion.setFromUnitVectors(UP, this.upVec).multiply(_qYaw.setFromAxisAngle(UP, pose.h));
 
     // hop visivo all'attacco della derapata (non tocca la fisica)
     if (k.drifting && !this.wasDrifting && !k.air && !flying) this.hopT = 0.16;
@@ -284,10 +310,7 @@ export class KartView {
     const lean = flying ? -k.steer * 0.7 : k.steer * (0.08 + 0.05 * slide);
     this.roll += (lean - this.roll) * (1 - Math.exp(-10 * dt));
 
-    let wantPitch = -(k.slope || 0);
-    if (k.flight?.kind === 'cannon') wantPitch = -(k.slope || 0); // sparati in alto: muso lungo la traiettoria
-    else if (k.air) wantPitch = Math.max(-0.28, Math.min(0.28, -(k.vy || 0) * 0.022));
-    else if (k.boostT > 0 && !flying) wantPitch -= 0.055 * Math.min(1, k.boostT * 3);
+    const wantPitch = (!k.air && !k.flight && !flying && k.boostT > 0) ? -0.055 * Math.min(1, k.boostT * 3) : 0;
     this.pitch += (wantPitch - this.pitch) * (1 - Math.exp(-10 * dt));
 
     const spin = k.spin > 0 ? (1 - k.spin / HIT.spin) ** 0.6 * Math.PI * 4 : 0;
@@ -421,11 +444,14 @@ export class KartView {
 
     const gy = pose.gy ?? 0;
     const airY = Math.max(0, pose.y - gy) + hopY;
-    this.shadow.position.set(pose.x, gy + 0.03 + Math.abs(Math.sin(k.slope || 0)) * 0.25, pose.z);
+    const ra = pose.roadA ?? k.roadA ?? pose.h;
+    const rs = pose.roadSlope ?? k.roadSlope ?? k.slope ?? 0;
+    _shadowUp.set(-Math.sin(ra) * Math.sin(rs), Math.cos(rs), -Math.cos(ra) * Math.sin(rs)).normalize();
+    this.shadow.position.set(pose.x + _shadowUp.x * 0.05, gy + _shadowUp.y * 0.05, pose.z + _shadowUp.z * 0.05);
     const sh = this.base * this.scale * (flying ? 1.5 : 0.98) * Math.max(0.45, 1 - airY * 0.12);
     this.shadow.scale.set(sh, 1, sh * 1.25);
     // sulle rampe ripide l'ombra si stende sulla strada; in volo guidato o sopra il vuoto non c'è
-    this.shadow.rotation.set(k.air ? 0 : -(k.slope || 0), pose.h + this.yaw, 0, 'YXZ');
+    this.shadow.quaternion.setFromUnitVectors(UP, _shadowUp).multiply(_qYaw.setFromAxisAngle(UP, pose.h + this.yaw));
     this.shadow.visible = !k.flight && !k.void;
   }
 
