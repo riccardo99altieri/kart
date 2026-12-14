@@ -346,8 +346,8 @@ export class RaceView {
     const rf = track.roadFrame(k.s, k.cut);
     const dirSign = Math.cos(wrapAngle(k.mh - rf.a)) >= 0 ? 1 : -1;
     const slLocal = rf.slope * dirSign;
-    const LA = 16;
-    const ds2d = Math.max(5, Math.min(16, LA * Math.cos(rf.slope)));
+    const LA = 22;
+    const ds2d = Math.max(5, Math.min(22, LA * Math.cos(rf.slope)));
     let pHere, pAhead;
     if (k.cut >= 0 && track.cut) {
       pHere = track.cutAt(k.cut);
@@ -367,7 +367,7 @@ export class RaceView {
     }
     const hDist = Math.hypot(pAhead.x - pHere.x, pAhead.z - pHere.z);
     const slAhead = hDist > 2 ? Math.atan2(pAhead.y - pHere.y, hDist) : slLocal;
-    const blended = slLocal * 0.45 + slAhead * 0.55;
+    const blended = slLocal * 0.35 + slAhead * 0.65;
     return blended >= 0 ? Math.min(1.22, blended * 0.95) : Math.max(-1.05, blended * 0.92);
   }
 
@@ -397,13 +397,13 @@ export class RaceView {
       this.camJump = snap ? jumpTarget : this.camJump + (jumpTarget - this.camJump) * (1 - Math.exp(-(k.flight ? 16 : 10) * dt));
       this.camY = p.gy + this.camJump;
       const want = this.wantCamPitch(k);
-      this.camPitch = snap ? want : this.camPitch + (want - this.camPitch) * (1 - Math.exp(-10 * dt));
+      this.camPitch = snap ? want : this.camPitch + (want - this.camPitch) * (1 - Math.exp(-7.5 * dt));
       const cp = Math.cos(this.camPitch), sp = Math.sin(this.camPitch);
       const downExtra = Math.max(0, -this.camPitch);
       const upExtra = Math.max(0, this.camPitch - 0.5);
-      const upH = 2.75 + downExtra * 0.55 + upExtra * 0.55;
+      const upH = 2.85 + downExtra * 0.95 + upExtra * 0.55;
       const backD = back + downExtra * 0.6;
-      const lookFwd = 5 + upExtra * 2.5;
+      const lookFwd = 5.5 + downExtra * 3.5 + upExtra * 2.5;
       // (alto, avanti) nel riferimento inclinato -> mondo
       const at = (up, fwd) => [sx * (fwd * cp - up * sp), up * cp + fwd * sp, cz * (fwd * cp - up * sp)];
       const c = at(upH, -backD), l = at(0.95, lookFwd);

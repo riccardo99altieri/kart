@@ -78,59 +78,110 @@ export function filletPath(verts, closed, step = 2) {
   return res;
 }
 
-/** Un punto della Catmull-Rom centripeta (Barry-Goldman) tra p1 e p2, in 3D. */
-function centripetal(p0, p1, p2, p3, u) {
-  const d = (a, b) => Math.max(1e-6, Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) ** 0.5);
+/** Un punto della Catmull-Rom centripeta (Barry-Goldman) tra p1 e p2, in pianta 2D. */
+function centripetal2D(p0, p1, p2, p3, u) {
+  const d = (a, b) => Math.max(1e-6, Math.hypot(b[0] - a[0], b[1] - a[1]) ** 0.5);
   const t1 = d(p0, p1), t2 = t1 + d(p1, p2), t3 = t2 + d(p2, p3);
   const t = t1 + (t2 - t1) * u;
-  const L = (a, b, ta, tb) => [0, 1, 2].map((i) => ((tb - t) * a[i] + (t - ta) * b[i]) / (tb - ta));
+  const L = (a, b, ta, tb) => [((tb - t) * a[0] + (t - ta) * b[0]) / (tb - ta), ((tb - t) * a[1] + (t - ta) * b[1]) / (tb - ta)];
   const a1 = L(p0, p1, 0, t1), a2 = L(p1, p2, t1, t2), a3 = L(p2, p3, t2, t3);
   return L(L(a1, a2, 0, t2), L(a2, a3, t1, t3), t1, t2);
 }
 
 /**
- * Linea centrale chiusa che passa morbida per i nodi, come nell'editor delle piste (KartForge):
- * Catmull-Rom centripeta in 3D, dove anche la quota allunga le corde. I punti escono equidistanti
- * in pianta; `start` sposta il traguardo (s = 0) sul punto più vicino.
+ * Linea centrale chiusa che passa morbida per i nodi: Catmull-Rom centripeta in 2D
+ * disaccoppiata dalla quota, che segue un'interpolazione cubica monotona (niente rimbalzi
+ * né distorsioni dovute a salti come il cannone). `start` sposta il traguardo (s = 0).
  */
-export function splinePath(verts, step = 2, start = null) {
+export function splinePath(verts, step = 2, start = null, cannon = null) {
   const n = verts.length;
-  const P = (i) => { const v = verts[((i % n) + n) % n]; return [v.x, v.y ?? 0, v.z]; };
+  const P = (i) => { const v = verts[((i % n) + n) % n]; return [v.x, v.z]; };
   const SUB = 96;
   const dense = [];
+  const vertIdx = [];
   for (let i = 0; i < n; i++) {
+    vertIdx.push(dense.length);
     const p0 = P(i - 1), p1 = P(i), p2 = P(i + 1), p3 = P(i + 2);
-    for (let k = 0; k < SUB; k++) dense.push(centripetal(p0, p1, p2, p3, k / SUB));
+    for (let k = 0; k < SUB; k++) dense.push(centripetal2D(p0, p1, p2, p3, k / SUB));
   }
   const m = dense.length;
   const acc = new Float64Array(m + 1);
   for (let i = 0; i < m; i++) {
     const a = dense[i], b = dense[(i + 1) % m];
-    acc[i + 1] = acc[i] + Math.hypot(b[0] - a[0], b[2] - a[2]);
+    acc[i + 1] = acc[i] + Math.hypot(b[0] - a[0], b[1] - a[1]);
   }
   const length = acc[m];
-  // punto della spline alla distanza s (in pianta)
+  const wrapS = (s) => ((s % length) + length) % length;
   let j = 0;
   const pointAt = (s) => {
-    s = ((s % length) + length) % length;
+    s = wrapS(s);
     if (acc[j] > s) j = 0;
     while (acc[j + 1] < s) j++;
     const a = dense[j], b = dense[(j + 1) % m];
     const t = (s - acc[j]) / (acc[j + 1] - acc[j] || 1);
-    return { x: a[0] + (b[0] - a[0]) * t, y: a[1] + (b[1] - a[1]) * t, z: a[2] + (b[2] - a[2]) * t };
+    return { x: a[0] + (b[0] - a[0]) * t, y: 0, z: a[1] + (b[1] - a[1]) * t };
   };
   let s0 = 0;
   if (start) {
     let bd = Infinity;
     for (let i = 0; i < m; i++) {
-      const d = (dense[i][0] - start.x) ** 2 + (dense[i][2] - start.z) ** 2;
+      const d = (dense[i][0] - start.x) ** 2 + (dense[i][1] - start.z) ** 2;
       if (d < bd) { bd = d; s0 = acc[i]; }
     }
   }
+  const vertS = vertIdx.map((idx) => wrapS(acc[idx] - s0));
   const count = Math.round(length / step);
   const ds = length / count;
   const pts = [];
   for (let i = 0; i < count; i++) { j = 0; pts.push(pointAt(s0 + i * ds)); }
+
+  const flat = !verts.some((v) => v.y);
+  if (!flat) {
+    if (cannon) {
+      const nearV = (q) => {
+        let best = 0, bd = Infinity;
+        verts.forEach((v, i) => { const d = (v.x - q.x) ** 2 + (v.z - q.z) ** 2; if (d < bd) { bd = d; best = i; } });
+        return best;
+      };
+      const iFrom = nearV(cannon.from), iTo = nearV(cannon.to);
+      const knots = [];
+      let prevU = -1;
+      for (let k = 0; k < n; k++) {
+        const idx = (iTo + k) % n;
+        let u = wrapS(vertS[idx] - vertS[iTo]);
+        if (u < prevU) u += length;
+        knots.push([u, verts[idx].y ?? 0]);
+        prevU = u;
+        if (idx === iFrom) break;
+      }
+      const yFn = monotone(knots);
+      const driveLen = knots[knots.length - 1][0];
+      const canLen = length - driveLen;
+      for (let i = 0; i < count; i++) {
+        const u = wrapS(i * ds - vertS[iTo]);
+        if (u <= driveLen) pts[i].y = yFn(u);
+        else if (u - driveLen < 2 * ds) pts[i].y = yFn(driveLen);
+        else if (length - u < 2 * ds) pts[i].y = yFn(0);
+        else pts[i].y = yFn(driveLen) + (yFn(0) - yFn(driveLen)) * ((u - driveLen) / canLen);
+      }
+      for (let pass = 0; pass < 4; pass++) {
+        const ny = pts.map((p) => p.y);
+        for (let i = 0; i < count; i++) {
+          const u = wrapS(i * ds - vertS[iTo]);
+          if (u < 2 * ds || driveLen - u < 2 * ds) continue;
+          ny[i] = 0.25 * pts[(i - 1 + count) % count].y + 0.5 * pts[i].y + 0.25 * pts[(i + 1) % count].y;
+        }
+        for (let i = 0; i < count; i++) pts[i].y = ny[i];
+      }
+    } else {
+      const knots = [];
+      for (let rep = -1; rep <= 1; rep++) for (let i = 0; i < n; i++) knots.push([vertS[i] + rep * length, verts[i].y ?? 0]);
+      knots.sort((a, b) => a[0] - b[0]);
+      const yFn = monotone(knots);
+      for (let i = 0; i < count; i++) pts[i].y = yFn(i * ds);
+    }
+  }
+
   for (let i = 0; i < count; i++) {
     const p = pts[(i - 1 + count) % count], q = pts[(i + 1) % count];
     pts[i].a = Math.atan2(q.x - p.x, q.z - p.z);
@@ -142,11 +193,11 @@ export function splinePath(verts, step = 2, start = null) {
     for (let d = -2; d <= 2; d++) sum += raw[(i + d + count) % count];
     p.k = Math.abs(sum / 5) < 0.004 ? 0 : sum / 5;
   });
-  return { pts, length, ds, flat: false };
+  return { pts, length, ds, flat };
 }
 
 /** La linea centrale del circuito: vertici con raccordi, oppure spline dell'editor. */
-export const mainLine = (def, step = 2) => (def.spline ? splinePath(def.path, step, def.start) : filletPath(def.path, true, step));
+export const mainLine = (def, step = 2) => (def.spline ? splinePath(def.path, step, def.start, def.cannon) : filletPath(def.path, true, step));
 
 /** Interpolazione cubica monotona (Fritsch-Carlson) tra nodi [u, y]: niente scalini né rimbalzi. */
 export function monotone(knots) {

@@ -55,7 +55,7 @@ function inPoly(x, z, poly) {
  * scendere a scarpata (`down`, quasi a picco nelle zone di vuoto). Lontano dalle strade
  * il monte segue le quote vicine e poi precipita nel mare di nuvole.
  */
-function terrainField(track) {
+function terrainField(track, maxY = 150) {
   const { pts, n, ds, wall, cannon } = track;
   const voids = track.def.voids ?? [];
   const roads = [];
@@ -108,7 +108,7 @@ function terrainField(track) {
     let M = sw ? sy / sw : 0;
     // creste e valloni lontano dalle strade, poi giù a precipizio
     const wild = Math.min(1, Math.max(0, (dmin - 8) / 30));
-    M += (rough(x / 46, z / 46) - 0.5) * 70 * wild + (fine(x / 13, z / 13) - 0.5) * 9 * wild;
+    M += (rough(x / 46, z / 46) - 0.5) * Math.min(70, Math.max(38, maxY * 0.34)) * wild + (fine(x / 13, z / 13) - 0.5) * 9 * wild;
     M -= 1.05 * Math.max(0, dmin - 45);
     if (isVoid) M = DEEP;
     let H = Math.min(U, Math.max(L, M));
@@ -126,7 +126,7 @@ function axis(a0, a1, fine, outer) {
   return [...head, ...mid, ...tail];
 }
 
-function terrainMesh(track, H, C) {
+function terrainMesh(track, H, C, maxY = 150) {
   const { grid } = track;
   const xs = axis(grid.x0 - 20, grid.x0 + grid.w + 20, 4, 900);
   const zs = axis(grid.z0 - 20, grid.z0 + grid.h + 20, 4, 900);
@@ -140,8 +140,8 @@ function terrainMesh(track, H, C) {
   const pick = (x, y, z, steep) => {
     if (y < CLOUD_Y - 30) return C.rockDark;
     const t = tint(x / 26, z / 26);
-    if (y > 292 + t * 26 && steep < 0.95) return t > 0.5 ? C.snow : C.snowB;
-    if (y < 230 + t * 40 && steep < 0.72) return t > 0.45 ? C.grass : C.grassB;
+    if (y > maxY * 0.78 + t * (maxY * 0.08) && steep < 0.95) return t > 0.5 ? C.snow : C.snowB;
+    if (y < maxY * 0.55 + t * (maxY * 0.14) && steep < 0.72) return t > 0.45 ? C.grass : C.grassB;
     const band = Math.floor((y + t * 9) / 8) % 3;
     return band === 0 ? C.rockB : band === 1 ? C.rock : C.rockC;
   };
@@ -173,7 +173,7 @@ function terrainMesh(track, H, C) {
 }
 
 /** Il mare di nuvole: un piano chiaro e qualche cumulo che ci galleggia sopra. */
-function clouds(track, C, rng) {
+function clouds(track, C, rng, maxY = 150) {
   const g = new THREE.Group();
   const { grid } = track;
   const cx = grid.x0 + grid.w / 2, cz = grid.z0 + grid.h / 2;
@@ -204,7 +204,7 @@ function clouds(track, C, rng) {
     const x = cx + Math.cos(a) * r, z = cz + Math.sin(a) * r;
     // qualche nuvola in quota, ma lontana dalle strade per non coprire la vista
     const high = rng() < 0.3 && track.wallDist(x, z) > 70;
-    const y = high ? 120 + rng() * 200 : CLOUD_Y + 2 + rng() * 8;
+    const y = high ? maxY * 0.35 + rng() * (maxY * 0.7) : CLOUD_Y + 2 + rng() * 8;
     spots.push([x, y, z, (high ? 9 : 14) + rng() * (high ? 12 : 26), rng() * 6.3]);
   }
   const mesh = new THREE.InstancedMesh(blob, new THREE.MeshBasicMaterial({ vertexColors: true }), spots.length);
@@ -279,6 +279,11 @@ function roads(track, C, flags) {
       strip(top, p, q, -road, road, band ? C.road : C.roadB);
       // solchi delle ruote: due fasce appena più scure
       for (const l of [-4.4, 4.4]) strip(marks, p, q, l - 0.7, l + 0.7, band ? C.roadB : '#a9784a');
+      if (Math.abs(p.k) > 0.018) {
+        const kerb = (i & 1) ? C.post : C.line;
+        strip(marks, p, q, -road, -road + 0.75, kerb);
+        strip(marks, p, q, road - 0.75, road, kerb);
+      }
     }
     strip(base, p, q, -edge, -road, band ? C.shoulder : C.shoulderB);
     strip(base, p, q, road, edge, band ? C.shoulder : C.shoulderB);
@@ -368,7 +373,7 @@ function landingModel(track, C) {
   const c = track.cannon;
   const g = [];
   const paint = new FlatPaint();
-  const p0 = track.at(c.to + 6);
+  const p0 = track.at(c.to + 9);
   // bersaglio dipinto a cerchi
   const rings = [[8.5, '#ffd21f'], [6.6, '#ff5a4e'], [4.6, '#fff3d6'], [2.6, '#ff5a4e'], [1, '#fff3d6']];
   for (const [r, col] of rings) {
@@ -411,9 +416,10 @@ export function buildMountainView(track) {
   const group = new THREE.Group();
   const rng = makeRng(311);
   const { pts, n, ds, road, wall, cannon } = track;
-  const H = terrainField(track);
-  group.add(terrainMesh(track, H, C));
-  group.add(clouds(track, C, rng));
+  const maxY = Math.max(100, ...pts.map((p) => p.y));
+  const H = terrainField(track, maxY);
+  group.add(terrainMesh(track, H, C, maxY));
+  group.add(clouds(track, C, rng, maxY));
   group.add(farPeaks(track, C, rng));
 
   // --- quali tratti si disegnano e come ---
@@ -636,7 +642,7 @@ export function buildMountainView(track) {
     // niente alberi dentro la scarpata di una strada che passa sopra
     if (track.cut && track.locateCut(x, z).dist < track.cutHalf + 6) continue;
     if (slope > 0.9) continue; // sulle pareti a picco niente: i massi sembrerebbero appesi
-    if (y > 300) continue;
+    if (y > maxY * 0.80) continue;
     spots[rng() < 0.85 ? 'pine' : 'rock'].push([x, y - 0.3, z, 0.8 + rng() * 0.8, rng() * 6.3]);
   }
   for (const [key, geo] of [['pine', pine], ['rock', rock]]) {
