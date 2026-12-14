@@ -35,9 +35,10 @@ export const STEER = {
 
 export const DRIFT = {
   grip: 12, // aderenza normale
-  gripDrift: 5, // aderenza in derapata: il kart scivola e si mette di traverso
+  gripDrift: 3.4, // aderenza in derapata: il kart scivola e si mette di traverso
   minSpeed: 0.35, // frazione di vmax sotto cui non si derapa
   speedMul: 0.975,
+  turnMul: 0.78, // in derapata la curva si allarga: il kart slitta invece di girare sul posto
   slideRate: 1.8, // il passaggio aderenza <-> derapata avanza a velocita' costante (quota al secondo)
   chargeInBoost: 0.4, // carica più lenta mentre un boost è attivo
   thresholds: [0.7, 1.5, 2.5], // secondi per azzurro, giallo, viola

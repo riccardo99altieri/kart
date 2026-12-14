@@ -160,7 +160,8 @@ export function stepKart(k, track, dt, emit) {
 
   // --- direzione ---
   const low = clamp(k.v / 9, 0, 1);
-  if (!spinning) k.h = wrapAngle(k.h - turnRate(k.steer) * low * (k.air ? 0.75 : 1) * dt);
+  const turnSlide = 1 + (DRIFT.turnMul - 1) * k.slide; // scivolando si gira di meno: curva più larga
+  if (!spinning) k.h = wrapAngle(k.h - turnRate(k.steer) * low * turnSlide * (k.air ? 0.75 : 1) * dt);
   const grip = DRIFT.grip + (DRIFT.gripDrift - DRIFT.grip) * k.slide;
   k.mh = wrapAngle(k.mh + wrapAngle(k.h - k.mh) * (1 - Math.exp(-grip * dt)));
 
