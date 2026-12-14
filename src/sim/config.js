@@ -27,8 +27,8 @@ export const STEER = {
   driftZone: 0.18, // lo stesso in derapata, più generoso
   zoneRate: 0.5, // vicino al centro lo sterzo rallenta: aiuta a fermarsi dritti
   rateReturn: 2.6, // rilasciando senza derapare le ruote tornano dritte da sole
-  driftOn: 0.62, // oltre questa inclinazione parte la derapata
-  slideFrom: 0.38, // da qui il kart comincia a scivolare, piano piano, fino alla derapata
+  driftOn: 0.74, // oltre questa inclinazione parte la derapata
+  slideFrom: 0.52, // da qui il kart comincia a scivolare: sotto, curva sempre in aderenza
   omega: 1.95, // velocità di rotazione a sterzo pieno
   exp: 1.15, // progressività dello sterzo
 };
@@ -38,7 +38,7 @@ export const DRIFT = {
   gripDrift: 5, // aderenza in derapata: il kart scivola e si mette di traverso
   minSpeed: 0.35, // frazione di vmax sotto cui non si derapa
   speedMul: 0.975,
-  slideRate: 10, // quanto in fretta il kart passa da scivolamento a derapata e viceversa
+  slideRate: 1.8, // il passaggio aderenza <-> derapata avanza a velocita' costante (quota al secondo)
   chargeInBoost: 0.4, // carica più lenta mentre un boost è attivo
   thresholds: [0.7, 1.5, 2.5], // secondi per azzurro, giallo, viola
   boosts: [

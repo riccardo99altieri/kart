@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { ITEM, STAT_POINTS, STEER, TICK } from '../src/sim/config.js';
+import { DRIFT, ITEM, STAT_POINTS, STEER, TICK } from '../src/sim/config.js';
 import { ITEMS, rollItem, useItem } from '../src/sim/items.js';
 import { collideKarts, createKart, hitKart, stepKart } from '../src/sim/kart.js';
 import { createRace, stepRace } from '../src/sim/race.js';
@@ -68,17 +68,32 @@ test('in derapata le ruote restano dove le lascio', () => {
   assert.ok(k.drifting);
 });
 
-test('l\'ingresso in derapata è graduale: scivolamento continuo, nessuno scatto', () => {
+test('l\'ingresso in derapata \u00e8 un movimento unico a velocit\u00e0 costante', () => {
   const k = moving();
-  let prev = 0, maxStep = 0, drifted = false;
-  for (let t = 0; t < 1.5; t += TICK) {
+  let prev = 0, drifted = false, jumpAtStart = 0;
+  const steps = [];
+  for (let t = 0; t < 2; t += TICK) {
     drive(k, TICK, 1);
-    maxStep = Math.max(maxStep, Math.abs(k.slide - prev));
+    const step = k.slide - prev;
     prev = k.slide;
-    if (k.drifting && !drifted) { drifted = true; assert.ok(k.slide > 0.4 && k.slide < 0.97, `slide all'ingresso ${k.slide.toFixed(2)}`); }
+    if (step > 1e-9 && prev > step * 1.5 && k.slide < 0.999) steps.push(step); // salta il primo passo, corto per forza
+    if (k.drifting && !drifted) { drifted = true; jumpAtStart = step; }
   }
-  assert.ok(drifted && k.slide > 0.97);
-  assert.ok(maxStep < 0.1, `salto massimo ${maxStep.toFixed(3)}`);
+  assert.ok(drifted && k.slide > 0.999);
+  // nessuno scatto nel momento in cui parte la derapata
+  assert.ok(jumpAtStart <= DRIFT.slideRate * TICK + 1e-9, `scatto all'ingresso ${jumpAtStart.toFixed(4)}`);
+  // e tutto il passaggio avanza sempre dello stesso passo: moto rettilineo uniforme
+  const min = Math.min(...steps), max = Math.max(...steps);
+  assert.ok(max - min < 1e-9, `passo non uniforme: da ${min.toFixed(4)} a ${max.toFixed(4)}`);
+  assert.ok(steps.length > 20, `passaggio troppo brusco (${steps.length} passi)`);
+});
+
+test('sotto la soglia della derapata il kart curva in aderenza', () => {
+  const k = moving();
+  for (let t = 0; t < 0.25; t += TICK) drive(k, TICK, 1);
+  assert.ok(k.steer > 0.3 && k.steer < STEER.slideFrom, `sterzo ${k.steer.toFixed(2)}`);
+  assert.equal(k.slide, 0);
+  assert.ok(!k.drifting);
 });
 
 test('oltre una certa inclinazione parte la derapata, con tre livelli', () => {
@@ -113,7 +128,7 @@ test('zigzag: passando dall\'altra parte senza fermarsi la derapata e la carica 
 test('strisciando contro il muro la derapata non si carica', () => {
   const wall = { ...plain, wallDist: (x) => -x - 3, wallNormal: () => ({ x: 1, z: 0 }) }; // muro a x = -3
   const k = moving();
-  Object.assign(k, { x: -1.5, h: -0.3, mh: -0.3, steer: 0.7 });
+  Object.assign(k, { x: -1.5, h: -0.3, mh: -0.3, steer: STEER.driftOn + 0.05 });
   drive(k, 1.2, (q) => { q.h = q.mh = -0.3; q.v = 30; return 0; }, wall);
   assert.ok(k.drifting && k.level === 0 && k.charge < 0.3, `carica ${k.charge.toFixed(2)}`);
 });

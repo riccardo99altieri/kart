@@ -81,15 +81,20 @@ function updateSteer(k, dt) {
   k.steer = clamp(k.steer + d * rate * dt, -1, 1);
 }
 
-/** 0 = grip normale, 1 = derapata piena. Sale piano con l'inclinazione, senza scatti. */
+/**
+ * 0 = grip normale, 1 = derapata piena.
+ * Si muove sempre a velocita' costante: niente scatti ne' frenate, l'ingresso in
+ * derapata e' un unico movimento uniforme, come un asse che spazza il semicerchio.
+ */
 function updateSlide(k, dt) {
   let target = 0;
   if (k.drifting) target = 1;
   else if (!k.air && k.spin <= 0) {
-    const t = clamp((Math.abs(k.steer) - STEER.slideFrom) / (STEER.driftOn - STEER.slideFrom), 0, 1);
-    target = t * t * (3 - 2 * t);
+    target = clamp((Math.abs(k.steer) - STEER.slideFrom) / (STEER.driftOn - STEER.slideFrom), 0, 1);
   }
-  k.slide += (target - k.slide) * (1 - Math.exp(-DRIFT.slideRate * dt));
+  const step = DRIFT.slideRate * dt;
+  const gap = target - k.slide;
+  k.slide = Math.abs(gap) <= step ? target : k.slide + Math.sign(gap) * step;
   if (k.slide < 0.001) k.slide = 0;
 }
 

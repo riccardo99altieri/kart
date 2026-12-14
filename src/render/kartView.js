@@ -4,6 +4,9 @@ import { buildLook } from '../sim/stats.js';
 import { loft, merge, part, toon } from './geo.js';
 import { kartPart, paintMat, trimMat } from './kartModel.js';
 
+/** Avvicina a passo costante: moto rettilineo uniforme, nessuno scatto iniziale. */
+const approach = (now, want, step) => (Math.abs(want - now) <= step ? want : now + Math.sign(want - now) * step);
+
 const INK = '#241b3d';
 const CREAM = '#fff3d6';
 const AXLE_F = 0.76;
@@ -147,14 +150,15 @@ export class KartView {
     this.root.position.set(pose.x, pose.y, pose.z);
     this.root.rotation.y = pose.h;
 
-    // in derapata il muso entra ancora di più nella curva
-    // (k.slide cresce piano con l'inclinazione: l'ingresso in derapata è un movimento unico)
+    // in derapata il muso entra ancora di più nella curva.
+    // k.slide avanza a velocità costante e anche qui lo seguiamo a velocità costante:
+    // l'ingresso in derapata è un movimento unico e uniforme, senza nessuno scatto.
     const slide = k.slide || 0;
     const side = -Math.sign(k.steer || 1);
     const drift = side * (0.12 + 0.12 * Math.abs(k.steer)) * slide;
-    this.yaw += (drift - this.yaw) * Math.min(1, 9 * dt);
+    this.yaw = approach(this.yaw, drift, 1.8 * dt);
     const lean = flying ? -k.steer * 0.7 : k.steer * (0.05 + 0.05 * slide);
-    this.roll += (lean - this.roll) * Math.min(1, 9 * dt);
+    this.roll = approach(this.roll, lean, 1.2 * dt);
     const spin = k.spin > 0 ? (1 - k.spin / HIT.spin) ** 0.6 * Math.PI * 4 : 0;
     this.tilt.rotation.set(0, this.yaw + spin, this.roll);
 
