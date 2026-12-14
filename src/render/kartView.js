@@ -285,7 +285,8 @@ export class KartView {
     this.roll += (lean - this.roll) * (1 - Math.exp(-10 * dt));
 
     let wantPitch = -(k.slope || 0);
-    if (k.air) wantPitch = Math.max(-0.28, Math.min(0.28, -(k.vy || 0) * 0.022));
+    if (k.flight?.kind === 'cannon') wantPitch = -(k.slope || 0); // sparati in alto: muso lungo la traiettoria
+    else if (k.air) wantPitch = Math.max(-0.28, Math.min(0.28, -(k.vy || 0) * 0.022));
     else if (k.boostT > 0 && !flying) wantPitch -= 0.055 * Math.min(1, k.boostT * 3);
     this.pitch += (wantPitch - this.pitch) * (1 - Math.exp(-10 * dt));
 
@@ -420,10 +421,12 @@ export class KartView {
 
     const gy = pose.gy ?? 0;
     const airY = Math.max(0, pose.y - gy) + hopY;
-    this.shadow.position.set(pose.x, gy + 0.03, pose.z);
+    this.shadow.position.set(pose.x, gy + 0.03 + Math.abs(Math.sin(k.slope || 0)) * 0.25, pose.z);
     const sh = this.base * this.scale * (flying ? 1.5 : 0.98) * Math.max(0.45, 1 - airY * 0.12);
     this.shadow.scale.set(sh, 1, sh * 1.25);
-    this.shadow.rotation.y = pose.h + this.yaw;
+    // sulle rampe ripide l'ombra si stende sulla strada; in volo guidato o sopra il vuoto non c'è
+    this.shadow.rotation.set(k.air ? 0 : -(k.slope || 0), pose.h + this.yaw, 0, 'YXZ');
+    this.shadow.visible = !k.flight && !k.void;
   }
 
   addTo(scene) {

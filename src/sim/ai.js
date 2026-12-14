@@ -19,6 +19,8 @@ export function createAi(rng, skill = 0.8) {
     decided: false,
     trickTried: false,
     itemT: 0,
+    dropDecided: false,
+    useDrop: false,
   };
 }
 
@@ -29,10 +31,15 @@ export function thinkAi(race, k, dt) {
   const m = k.ai;
   // quanto manca alla scorciatoia che si prende in volo: il nitro lì serve tutto
   const jumpIn = track.cut && track.def.shortcut.jump ? track.wrapS(track.cutFrom - k.s) : Infinity;
-  if (k.spin > 0 || k.plane > 0) {
+  if (k.spin > 0 || k.plane > 0 || k.flight) {
     k.dir = 0;
     k.driftCmd = false;
     m.drift = 0;
+    // sparati dal cannone: un'acrobazia in volo vale il mini turbo all'atterraggio
+    if (k.flight && canTrickNow(k, track) && !m.trickTried) {
+      m.trickTried = true;
+      if (rng() < 0.3 + 0.6 * m.skill) requestTrick(k);
+    }
     return;
   }
 
@@ -48,6 +55,8 @@ export function thinkAi(race, k, dt) {
   if (track.cut) {
     const toCut = track.wrapS(track.cutFrom - k.s);
     const jump = track.def.shortcut.jump;
+    // sulla rampa sospesa ormai ci si è: tornare verso la pista vorrebbe dire cadere
+    if (k.cut >= (track.def.shortcut.bandFrom ?? 0) - 0.14 && track.def.shortcut.boost) m.useCut = m.decided = true;
     if (toCut > 60 && k.cut < 0 && !(toCut > track.length - 40)) {
       m.decided = false;
       m.useCut = false;
@@ -62,8 +71,35 @@ export function thinkAi(race, k, dt) {
       if (toCut > 20) m.useCut = m.dare && push; // sotto i 20 m la scelta è fatta
     } else if (!jump && toCut < 45 && !m.decided) {
       m.decided = true;
-      const worth = canIgnoreDirt(k) || k.p.offroadKeep > race.cutBreakEven;
-      m.useCut = worth && rng() < 0.35 + 0.6 * m.skill;
+      if (track.def.shortcut.boost) {
+        // rampa tutta turbo senza protezioni: piena di blocchi, la cerca chi è senza strumento
+        m.useCut = m.skill > 0.4 && rng() < (k.item ? 0.12 : 0.5) * (0.4 + 0.6 * m.skill);
+      } else {
+        const worth = canIgnoreDirt(k) || k.p.offroadKeep > race.cutBreakEven;
+        m.useCut = worth && rng() < 0.35 + 0.6 * m.skill;
+      }
+    }
+  }
+
+  // guardrail fragile del ponte: con un turbo in mano lo si sfonda e si cade sulla pista di sotto
+  let dropAim = null;
+  if (track.drop) {
+    const d = track.drop;
+    const to = track.wrapS(d.from - k.s);
+    if (to > 110 && to < track.length - 20) {
+      m.dropDecided = false;
+      m.useDrop = false;
+    } else if (to < 100 && !m.dropDecided) {
+      m.dropDecided = true;
+      const fuel = k.energy > 1 || ['nitro', 'energy'].includes(k.item?.type);
+      m.useDrop = fuel && m.skill > 0.45 && rng() < 0.25 + 0.6 * m.skill;
+    }
+    if (m.useDrop && to < 70) {
+      const span = d.to - d.from;
+      dropAim = track.at(d.from + span * 0.55, d.side * (track.road + 4));
+      const fueled = k.energy > 0 || (k.boostT > 0.25 && k.boostMul >= 1.2);
+      if (!fueled && to < 30 && k.item && ['nitro', 'energy'].includes(k.item.type)) useItem(race, k);
+      if (!fueled && to < 12 && !(k.item && ['nitro', 'energy'].includes(k.item.type))) m.useDrop = false;
     }
   }
 
@@ -75,10 +111,14 @@ export function thinkAi(race, k, dt) {
   let curve = near;
   const inCut = k.cut >= 0;
   const toCut = track.cut ? track.wrapS(track.cutFrom - k.s) : Infinity;
-  if (m.useCut && (inCut || toCut < (track.def.shortcut.jump ? 26 : 14))) {
+  if (dropAim) {
+    aim = dropAim;
+    curve = near = far = 0;
+  } else if (m.useCut && (inCut || toCut < (track.def.shortcut.jump || track.def.shortcut.boost ? 26 : 14))) {
     const len = track.cut.length;
     const t = inCut ? k.cut : -toCut / len;
-    const ahead = t + look / len;
+    // sul nastro stretto si guarda più vicino: si corregge prima
+    const ahead = t + (track.def.shortcut.boost ? 6 + k.v * 0.24 : look) / len;
     aim = ahead < 1 ? track.cutAt(Math.max(ahead, 0.08)) : track.at(track.cutTo + (ahead - 1) * len, 2);
     curve = 0;
     near = 0; // puntando alla scorciatoia non si deve derapare dietro alla curva
@@ -89,7 +129,11 @@ export function thinkAi(race, k, dt) {
   } else {
     // traiettoria: largo prima, all'interno nella curva
     let lat = m.lane * 0.6 + clamp(curve * 4.5, -5, 5);
-    if (m.useCut && toCut < 45) lat = -5.5;
+    if (m.useCut && toCut < 45) lat = track.def.shortcut.boost ? 4 * track.cutSide : -5.5;
+    // la rampa sospesa si apre di fianco alla pista: chi non la vuole resta dall'altra parte
+    if (track.def.shortcut?.boost && !m.useCut && track.wrapS(k.s - track.cutFrom + 25) < 60) {
+      lat = track.cutSide > 0 ? Math.min(lat, 0.5) : Math.max(lat, -0.5);
+    }
     lat = avoid(race, k, lat, look);
     aim = track.at(k.s + look, clamp(lat, -6.4, 6.4));
   }
@@ -103,6 +147,8 @@ export function thinkAi(race, k, dt) {
   let cmd = 0;
   let driftCmd = false;
   let want = 0;
+  // per imboccare la rampa turbo stretta serve la traiettoria pulita, non la derapata
+  if (m.useCut && track.def.shortcut.boost && (inCut || toCut < 40)) near = far = 0;
   if (!k.drifting) {
     const ok = !k.air && k.v > k.p.vmax * 0.6;
     if (ok && Math.abs(near) > 0.30 && Math.abs(far) > 0.70 && near * far > 0 && wantOmega * near > 0) m.drift = Math.sign(near);
@@ -198,7 +244,8 @@ function thinkItem(race, k, dt, near, jumpIn = Infinity) {
     case 'green': go = late || race.karts.some((o) => o !== k && inSights(k, o)); break;
     case 'red': go = k.rank > 1 && (late || gap(race, k, race.order[k.rank - 2]) < 70); break;
     case 'blue': go = k.rank > 1 || late; break;
-    case 'nitro': go = straight && !k.offroad && k.boostT <= 0 && !m.useCut && jumpIn > 70; break;
+    case 'nitro': go = straight && !k.offroad && k.boostT <= 0 && !m.useCut && !m.useDrop && jumpIn > 70; break;
+    case 'energy': go = !m.useDrop; break;
     case 'spring': go = late || (straight && behind); break;
     case 'plug': go = Math.abs(near) > 0.3 || late; break;
     case 'tyres': go = m.useCut || late; break;

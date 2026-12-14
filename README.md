@@ -1,6 +1,6 @@
 # Kart
 
-Gioco di kart per smartphone, installabile come app. Versione beta: tre circuiti (Grand'8, Isola di Monza e il circuito di prova), un kart, undici strumenti (cinque anche in versione tripla). Il kart ha modello e texture definitivi, piste e strumenti sono ancora a colori pieni.
+Gioco di kart per smartphone, installabile come app. Versione beta: quattro circuiti (Grand'8, Isola di Monza, Picco di La Thuile e il circuito di prova), un kart, undici strumenti (cinque anche in versione tripla). Il kart ha modello e texture definitivi, piste e strumenti sono ancora a colori pieni.
 
 **Per giocare:** https://riccardo99altieri.github.io/kart/
 
@@ -23,6 +23,7 @@ Ogni push su `main` fa girare i test e ripubblica il gioco da solo. Per provarlo
 - `src/sim/config.js`: tutti i numeri (sterzo, derapata, velocità, durate, effetto delle statistiche). Dopo ogni modifica alle statistiche rilancia `npm run balance`.
 - `src/sim/items.js`: strumenti e probabilità in base alla posizione (`odds`: primo, metà gruppo, ultimo).
 - `src/sim/tracks.js`: i circuiti, descritti da vertici con un raggio di curva (`r`) e, dove serve, una quota (`y`). Un circuito può avere una scorciatoia (`shortcut`), rampe (`ramps`), fasce di terreno diverso (`areas`), barriere a quote diverse (`barriers`) e zone d'acqua dove si vola (`gaps`). Dopo ogni modifica lancia `node tools/plot-track.mjs all`.
+- Le piste disegnate nell'editor (come il Picco di La Thuile, istruzioni in `Istruzioni piste/`) usano `spline: true`: i vertici sono i nodi della curva, con la quota di ognuno. Hanno in più il cannone che spara i kart in quota (`cannon`), i burroni dove si cade e si riparte dall'ultimo punto sicuro (`voids`), il ponte che scavalca la strada (`overpass`), il guardrail che si sfonda con un turbo forte e fa cadere sulla strada di sotto (`fragile`), pannelli turbo (`pads`), trampolini (`jumps`), ostacoli (`props`) e file di casse messe per punto (`boxRows` con `at`). La grafica di montagna è in `src/render/mountainView.js`.
 - `src/sim/`: le regole, senza grafica. `src/render/`: il 3D. `src/ui/`: garage, comandi e schermata di gara.
 
 ## Modelli (Blender)

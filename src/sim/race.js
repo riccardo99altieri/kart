@@ -27,9 +27,12 @@ export function createRace({ track, karts, seed = 1, laps = LAPS, countdown = 3 
     k.id = i;
     const back = 6 + i * 4.5;
     const p = track.at(-back, i % 2 ? 3.4 : -3.4);
-    Object.assign(k, { x: p.x, z: p.z, h: p.a, mh: p.a, prog: -back, s: track.wrapS(-back), rank: i + 1 });
-    k.idx = track.locate(k.x, k.z).i;
+    Object.assign(k, { x: p.x, z: p.z, gy: p.y ?? 0, h: p.a, mh: p.a, prog: -back, s: track.wrapS(-back), rank: i + 1 });
+    const loc = track.locate(k.x, k.z);
+    Object.assign(k, { idx: loc.i, lat: loc.lat });
   });
+  // il circuito resta lo stesso tra una gara e l'altra: il guardrail fragile riparte intero
+  for (const b of track.barriers) if (b.fragile) b.broken = 0;
   return race;
 }
 
@@ -44,6 +47,7 @@ export function stepRace(race, dt = TICK) {
   }
   if (before < 0) emit({ type: 'go' });
 
+  for (const b of track.barriers) if (b.broken > 0) b.broken = Math.max(0, b.broken - dt);
   for (const k of karts) if (k.ai) thinkAi(race, k, dt);
   for (const k of karts) stepKart(k, track, dt, emit);
   for (let i = 0; i < karts.length; i++) {
@@ -69,7 +73,8 @@ function shockwaves(race) {
 
 function updateProgress(race, k, dt) {
   const { track } = race;
-  const loc = track.locate(k.x, k.z, k.idx);
+  // sparati dal cannone si vola sopra la linea centrale, anche dove la rampa turbo le passa accanto
+  const loc = track.locate(k.x, k.z, k.idx, k.flight?.kind !== 'cannon');
   k.idx = loc.i;
   k.lat = loc.lat;
   k.cut = loc.cut;
@@ -94,9 +99,9 @@ function updateProgress(race, k, dt) {
 
   // contromano o incastrato: si torna in pista
   const along = k.cut >= 0 ? track.cutAt(k.cut).a : track.pts[k.idx].a;
-  const backwards = Math.abs(wrapAngle(k.mh - along)) > 2 && k.v > 4 && k.spin <= 0;
+  const backwards = Math.abs(wrapAngle(k.mh - along)) > 2 && k.v > 4 && k.spin <= 0 && !k.flight;
   k.wrong = backwards ? k.wrong + dt : 0;
-  k.stuck = k.v < 3 && k.spin <= 0 && race.time > 2 ? k.stuck + dt : 0;
+  k.stuck = k.v < 3 && k.spin <= 0 && !k.flight && race.time > 2 ? k.stuck + dt : 0;
   if (k.wrong > 2.5 || k.stuck > 2) respawn(k, track, race.emit);
 }
 

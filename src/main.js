@@ -259,7 +259,7 @@ loadKartModel().then(() => {
 
 if (import.meta.env.DEV) {
   window.kart = {
-    get game() { return game; }, input, stage, garage, fire, trick: doTrick,
+    get game() { return game; }, input, stage, garage, fire, trick: doTrick, start: startRace,
     /** Fa scorrere il gioco di `secs` secondi; `drive(me, race)` restituisce -1, 0 o 1. */
     async advance(secs, drive = 'auto') {
       manual = true;

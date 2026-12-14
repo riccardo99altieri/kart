@@ -197,5 +197,83 @@ export const ISLAND = {
   ],
 };
 
-export const TRACKS = [EIGHT, ISLAND, TEST_TRACK];
+// --- Coppa 1, pista 3: Picco di La Thuile ----------------------------------
+// Circuito di montagna disegnato nell'editor (KartForge): la linea centrale è la sua
+// spline, che passa per i nodi in 3D. Dal fondovalle un cannone spara i kart in vetta,
+// 345 m più su; poi si scende a rotta di collo tra rocce e sterrato, passando sopra al
+// tratto finale con un ponte. Tutto intorno c'è il vuoto, ma i guardrail lo tengono fuori.
+//   SC1: un pezzo di guardrail del ponte è fragile: con un turbo forte lo si sfonda e si
+//        cade sulla strada di sotto, saltando un bel pezzo di discesa.
+//   SC2: al posto del cannone una rampa stretta tutta pannelli turbo, piena di cubi:
+//        un filo più lenta del cannone, e chi sbaglia cade nel vuoto.
+
+export const PEAK = {
+  id: 'picco',
+  name: 'Picco di La Thuile',
+  blurb: 'Il cannone ti spara in vetta, poi giù a rotta di collo. Un turbo sfonda il guardrail del ponte.',
+  theme: 'montagna',
+  roadHalf: 9,
+  shoulder: 3,
+  spline: true, // Catmull-Rom centripeta per i nodi, come nell'editor
+  start: { x: -20.1, z: 44.9 }, // SF1
+  pitch: 1.2, // pendenze vere: i kart si inclinano fino a ~70°
+  path: [
+    { x: -65, z: 65, y: 67.5 }, // #1
+    { x: 15, z: 30, y: 0 }, // #2 discesa in fondovalle, passando per il traguardo
+    { x: 35, z: 70, y: 0 }, // #3 tornante: da qui parte la rampa turbo (SC2)
+    { x: 65, z: 45, y: 0 }, // #4 G1, il cannone
+    { x: 190, z: 20, y: 345 }, // #5 J1, l'atterraggio in vetta
+    { x: 220, z: 0, y: 334 },
+    { x: 210, z: -40, y: 333.5 },
+    { x: 150, z: -50, y: 280 }, // #8 -> #9 asfaltato
+    { x: 125, z: -15, y: 239 },
+    { x: 85, z: -75, y: 220 },
+    { x: 20, z: -65, y: 190 }, // rettilineo nord: rampa J2 e pannello B1
+    { x: -65, z: -70, y: 144.5 },
+    { x: -140, z: 25, y: 91.5 }, // il ponte passa sopra al tratto finale
+    { x: -180, z: 0, y: 50 },
+    { x: -130, z: -40, y: 73.5 },
+  ],
+  // G1 -> J1: la traiettoria del proiettile, che passa `over` metri sopra l'atterraggio
+  cannon: { from: { x: 65, z: 45 }, to: { x: 190, z: 20 }, over: 12, time: 2.5 },
+  // le zone di vuoto dell'editor (Z1, Z2, Z3): servono alla grafica, il vuoto vero è ovunque
+  voids: [
+    [{ x: -210, z: -55 }, { x: -150, z: -70 }, { x: -105, z: -60 }, { x: -80, z: -20 }, { x: -100, z: 45 }, { x: -165, z: 55 }, { x: -220, z: 25 }],
+    [{ x: 45, z: 90 }, { x: 190, z: 35 }, { x: 165, z: 15 }, { x: 45, z: 45 }, { x: 40, z: 50 }],
+    [{ x: -85, z: -95 }, { x: -85, z: -75 }, { x: 110, z: -75 }, { x: 110, z: -100 }],
+  ],
+  overpass: true, // parapetti sul ponte e pareti sotto, calcolati dalle quote
+  // SC1: metri del parapetto (dal punto dove il ponte scavalca la strada) e dove si atterra
+  fragile: { from: -9, to: 11, land: { x: -99, z: 7 } },
+  // SC2: rampa turbo stretta, con il vuoto ai lati (band)
+  shortcut: {
+    paved: true,
+    boost: 1.26,
+    half: 4.2,
+    band: 2,
+    bandFrom: 0.22, // finché costeggia la pista ha i muri; poi è un nastro sospeso nel vuoto
+    path: [
+      { x: 45, z: 75 },
+      { x: 186, z: 27, r: 24 },
+      { x: 201.7, z: 16.7 }, // si rientra sulla pista oltre l'atterraggio del cannone
+    ],
+    // quota lungo la rampa: piatta finché è accanto alla strada, poi su fino alla vetta
+    profile: [[0, -1.1], [0.13, -2], [0.5, 165], [0.86, 343.5], [0.92, 346.2], [1, 345.6]],
+    boxes: [0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8],
+  },
+  pads: [{ at: { x: -10.267, z: -68.713 }, lat: 1.31, len: 6, half: 2.25, t: 1.2 }], // B1
+  jumps: [{ at: { x: 5.133, z: -65.875 }, lat: -0.89, half: 3.8, vy: 8, height: 1.6 }], // J2: si scavalca B1
+  props: [{ kind: 'barrels', at: { x: -55.46, z: 66.05 }, lat: 4, r: 1.6, h: 2.2 }], // O1
+  asphalt: [{ from: { x: 150, z: -50 }, to: { x: 125, z: -15 } }],
+  boxRows: [
+    { at: { x: 200.69, z: -46.41 }, lats: [-5, -1.7, 1.7, 5] }, // IB1
+    { at: { x: 40.3, z: -69.01 }, lats: [-5, -1.7, 1.7, 5] }, // IB2
+    { at: { x: 0, z: -60 }, lats: [-5, -1.7, 1.7, 5] }, // IB3, appena dopo la rampa J2
+    { at: { x: -158.62, z: 21.99 }, lats: [-5, -1.7, 1.7, 5] }, // IB4
+    { at: { x: -155.04, z: -30.05 }, lats: [-5, -1.7, 1.7, 5] }, // IB5
+    { at: { x: -82.88, z: 44.24 }, lats: [-5.6, -2.8, 0, 2.8, 5.6] }, // IB6
+  ],
+};
+
+export const TRACKS = [EIGHT, ISLAND, PEAK, TEST_TRACK];
 export const trackById = (id) => TRACKS.find((t) => t.id === id) ?? TRACKS[0];

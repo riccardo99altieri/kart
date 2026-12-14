@@ -44,7 +44,7 @@ function plot(def) {
     const p = t.at(s);
     r += `<circle cx="${p.x}" cy="${p.z}" r="1.6" fill="#003"/><text x="${p.x + 2}" y="${p.z}" font-size="8">${s}${p.y ? ` (${p.y.toFixed(1)}m)` : ''}</text>`;
   }
-  const errs = [...checkFillets(def.path, true, 'pista'), ...(def.shortcut ? checkFillets(def.shortcut.path, false, 'scorciatoia') : [])];
+  const errs = [...(def.spline ? [] : checkFillets(def.path, true, 'pista')), ...(def.shortcut ? checkFillets(def.shortcut.path, false, 'scorciatoia') : [])];
   const info = {
     id: def.id, length: Math.round(t.length), punti: t.n,
     quotaMax: Math.round(Math.max(...t.pts.map((p) => p.y)) * 10) / 10,

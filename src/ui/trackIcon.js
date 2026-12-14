@@ -1,8 +1,8 @@
-import { filletPath } from '../sim/track.js';
+import { filletPath, mainLine } from '../sim/track.js';
 
 /** Mappina del circuito per i pulsanti di scelta: linea centrale e scorciatoia. */
 export function trackIcon(def, w = 108, h = 66) {
-  const main = filletPath(def.path, true, 6);
+  const main = mainLine(def, 6);
   const cut = def.shortcut ? filletPath(def.shortcut.path, false, 6) : null;
   const all = [...main.pts, ...(cut?.pts ?? [])];
   let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;

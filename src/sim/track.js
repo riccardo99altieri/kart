@@ -78,6 +78,99 @@ export function filletPath(verts, closed, step = 2) {
   return res;
 }
 
+/** Un punto della Catmull-Rom centripeta (Barry-Goldman) tra p1 e p2, in 3D. */
+function centripetal(p0, p1, p2, p3, u) {
+  const d = (a, b) => Math.max(1e-6, Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) ** 0.5);
+  const t1 = d(p0, p1), t2 = t1 + d(p1, p2), t3 = t2 + d(p2, p3);
+  const t = t1 + (t2 - t1) * u;
+  const L = (a, b, ta, tb) => [0, 1, 2].map((i) => ((tb - t) * a[i] + (t - ta) * b[i]) / (tb - ta));
+  const a1 = L(p0, p1, 0, t1), a2 = L(p1, p2, t1, t2), a3 = L(p2, p3, t2, t3);
+  return L(L(a1, a2, 0, t2), L(a2, a3, t1, t3), t1, t2);
+}
+
+/**
+ * Linea centrale chiusa che passa morbida per i nodi, come nell'editor delle piste (KartForge):
+ * Catmull-Rom centripeta in 3D, dove anche la quota allunga le corde. I punti escono equidistanti
+ * in pianta; `start` sposta il traguardo (s = 0) sul punto più vicino.
+ */
+export function splinePath(verts, step = 2, start = null) {
+  const n = verts.length;
+  const P = (i) => { const v = verts[((i % n) + n) % n]; return [v.x, v.y ?? 0, v.z]; };
+  const SUB = 96;
+  const dense = [];
+  for (let i = 0; i < n; i++) {
+    const p0 = P(i - 1), p1 = P(i), p2 = P(i + 1), p3 = P(i + 2);
+    for (let k = 0; k < SUB; k++) dense.push(centripetal(p0, p1, p2, p3, k / SUB));
+  }
+  const m = dense.length;
+  const acc = new Float64Array(m + 1);
+  for (let i = 0; i < m; i++) {
+    const a = dense[i], b = dense[(i + 1) % m];
+    acc[i + 1] = acc[i] + Math.hypot(b[0] - a[0], b[2] - a[2]);
+  }
+  const length = acc[m];
+  // punto della spline alla distanza s (in pianta)
+  let j = 0;
+  const pointAt = (s) => {
+    s = ((s % length) + length) % length;
+    if (acc[j] > s) j = 0;
+    while (acc[j + 1] < s) j++;
+    const a = dense[j], b = dense[(j + 1) % m];
+    const t = (s - acc[j]) / (acc[j + 1] - acc[j] || 1);
+    return { x: a[0] + (b[0] - a[0]) * t, y: a[1] + (b[1] - a[1]) * t, z: a[2] + (b[2] - a[2]) * t };
+  };
+  let s0 = 0;
+  if (start) {
+    let bd = Infinity;
+    for (let i = 0; i < m; i++) {
+      const d = (dense[i][0] - start.x) ** 2 + (dense[i][2] - start.z) ** 2;
+      if (d < bd) { bd = d; s0 = acc[i]; }
+    }
+  }
+  const count = Math.round(length / step);
+  const ds = length / count;
+  const pts = [];
+  for (let i = 0; i < count; i++) { j = 0; pts.push(pointAt(s0 + i * ds)); }
+  for (let i = 0; i < count; i++) {
+    const p = pts[(i - 1 + count) % count], q = pts[(i + 1) % count];
+    pts[i].a = Math.atan2(q.x - p.x, q.z - p.z);
+  }
+  // curvatura (positiva = curva a destra), appena lisciata: serve a IA e cordoli
+  const raw = pts.map((_, i) => -wrapAngle(pts[(i + 1) % count].a - pts[(i - 1 + count) % count].a) / (2 * ds));
+  pts.forEach((p, i) => {
+    let sum = 0;
+    for (let d = -2; d <= 2; d++) sum += raw[(i + d + count) % count];
+    p.k = Math.abs(sum / 5) < 0.004 ? 0 : sum / 5;
+  });
+  return { pts, length, ds, flat: false };
+}
+
+/** La linea centrale del circuito: vertici con raccordi, oppure spline dell'editor. */
+export const mainLine = (def, step = 2) => (def.spline ? splinePath(def.path, step, def.start) : filletPath(def.path, true, step));
+
+/** Interpolazione cubica monotona (Fritsch-Carlson) tra nodi [u, y]: niente scalini né rimbalzi. */
+export function monotone(knots) {
+  const n = knots.length;
+  const u = knots.map((k) => k[0]), y = knots.map((k) => k[1]);
+  const d = [];
+  for (let i = 0; i < n - 1; i++) d.push((y[i + 1] - y[i]) / (u[i + 1] - u[i]));
+  const m = y.map((_, i) => (i === 0 ? d[0] : i === n - 1 ? d[n - 2] : d[i - 1] * d[i] <= 0 ? 0 : (d[i - 1] + d[i]) / 2));
+  for (let i = 0; i < n - 1; i++) {
+    if (d[i] === 0) { m[i] = m[i + 1] = 0; continue; }
+    const a = m[i] / d[i], b = m[i + 1] / d[i], h = a * a + b * b;
+    if (h > 9) { const t = 3 / Math.sqrt(h); m[i] = t * a * d[i]; m[i + 1] = t * b * d[i]; }
+  }
+  return (x) => {
+    if (x <= u[0]) return y[0];
+    if (x >= u[n - 1]) return y[n - 1];
+    let i = 0;
+    while (x > u[i + 1]) i++;
+    const h = u[i + 1] - u[i], t = (x - u[i]) / h;
+    const t2 = t * t, t3 = t2 * t;
+    return (2 * t3 - 3 * t2 + 1) * y[i] + (t3 - 2 * t2 + t) * h * m[i] + (-2 * t3 + 3 * t2) * y[i + 1] + (t3 - t2) * h * m[i + 1];
+  };
+}
+
 /** Quote: i vertici con `y` sono nodi, in mezzo si sale e si scende con raccordo morbido. */
 function applyHeights(verts, res, closed) {
   const { pts, length, ds, vertS } = res;
@@ -146,14 +239,62 @@ function spread(grid, w, h, cap) {
   }
 }
 
+/** Punto della linea centrale più vicino (in pianta): indice, distanza s e scostamento laterale. */
+function project(pts, ds, q, from = 0, count = pts.length) {
+  const n = pts.length;
+  let best = 0, bd = Infinity;
+  for (let k = 0; k < count; k++) {
+    const i = (from + k + n) % n;
+    const d = (pts[i].x - q.x) ** 2 + (pts[i].z - q.z) ** 2;
+    if (d < bd) { bd = d; best = i; }
+  }
+  const p = pts[best];
+  const along = (q.x - p.x) * Math.sin(p.a) + (q.z - p.z) * Math.cos(p.a);
+  const lat = -(q.x - p.x) * Math.cos(p.a) + (q.z - p.z) * Math.sin(p.a);
+  const len = n * ds;
+  return { i: best, s: (((best * ds + along) % len) + len) % len, lat, d: Math.sqrt(bd) };
+}
+
+/**
+ * Cannone: tra `from` e `to` la "strada" è la traiettoria di volo, una parabola che parte
+ * quasi in verticale, passa `over` metri sopra l'arrivo e ci ricade sopra.
+ */
+function cannonArc(def, pts, ds, length) {
+  const n = pts.length;
+  const s0 = project(pts, ds, def.from).s;
+  let s1 = project(pts, ds, def.to).s;
+  if (s1 < s0) s1 += length;
+  const len = s1 - s0;
+  const yOf = (s) => { const f = ((s % length) + length) % length / ds; const i = Math.floor(f) % n; return pts[i].y + (pts[(i + 1) % n].y - pts[i].y) * (f - Math.floor(f)); };
+  const y0 = yOf(s0), y1 = yOf(s1);
+  const rise = y1 - y0;
+  const top = Math.max(rise, 0) + (def.over ?? 10);
+  const A = 2 * top + 2 * Math.sqrt(Math.max(0, top * (top - rise)));
+  const B = A - rise;
+  const arc = (u) => y0 + A * u - B * u * u;
+  for (let i = 0; i < n; i++) {
+    let d = i * ds - s0;
+    if (d < 0) d += length;
+    if (d <= len) pts[i].y = arc(d / len);
+  }
+  return { from: s0, to: s1 % length, len, time: def.time ?? 3, arc, slope: (u) => (A - 2 * B * u) / len };
+}
+
 export function buildTrack(def) {
-  const main = filletPath(def.path, true);
+  const main = mainLine(def);
   const { pts, length, ds } = main;
   const n = pts.length;
   const road = def.roadHalf;
   const wall = def.roadHalf + def.shoulder;
+  const cannon = def.cannon ? cannonArc(def.cannon, pts, ds, length) : null;
   const cut = def.shortcut ? filletPath(def.shortcut.path, false) : null;
   const cutHalf = def.shortcut?.half ?? 0;
+  if (cut && def.shortcut.profile) {
+    // quote della scorciatoia lungo la sua lunghezza (0 = imbocco, 1 = uscita)
+    const f = monotone(def.shortcut.profile);
+    cut.pts.forEach((p, i) => { p.y = f((i * cut.ds) / cut.length); });
+    cut.flat = false;
+  }
 
   // ---- griglie di distanza con segno (negativo = dentro) ----
   let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
@@ -201,8 +342,13 @@ export function buildTrack(def) {
   };
   for (let i = 0; i < n; i++) stamp(dMain, pts[i], pts[(i + 1) % n], 0);
   if (cut) {
-    for (let i = 0; i + 1 < cut.pts.length; i++) {
-      stamp(dOther, cut.pts[i], cut.pts[i + 1], cutHalf);
+    // `band`: oltre il bordo della scorciatoia c'è il vuoto prima del muro, si può cadere.
+    // Prima di `bandFrom` (frazione della scorciatoia) i bordi restano muri: accanto alla
+    // pista non si apre nessuna fessura nel vuoto per chi esce largo.
+    const band = def.shortcut.band ?? 0;
+    const m = cut.pts.length - 1;
+    for (let i = 0; i < m; i++) {
+      stamp(dOther, cut.pts[i], cut.pts[i + 1], cutHalf + (i / m >= (def.shortcut.bandFrom ?? 0) ? band : 0));
       // una scorciatoia `paved` è asfaltata come la pista; le altre sono sterrato e rallentano
       if (def.shortcut.paved) stamp(dTar, cut.pts[i], cut.pts[i + 1], cutHalf);
     }
@@ -267,14 +413,52 @@ export function buildTrack(def) {
   };
 
   const track = {
-    def, pts, n, ds, length, road, wall, cut, cutHalf,
-    barriers: def.barriers ?? [],
-    ramps: def.ramps ?? [],
+    def, pts, n, ds, length, road, wall, cut, cutHalf, cannon,
+    barriers: [...(def.barriers ?? [])],
+    ramps: [...(def.ramps ?? [])],
     tricks: def.tricks ?? [],
+    pads: [],
     gaps,
     seaY: def.seaY ?? -9,
     flat: main.flat && (!cut || cut.flat),
+    // fuori dalle strade c'è il vuoto: chi ci finisce cade e viene rimesso in pista
+    hasVoid: !!def.voids,
+    pitch: def.pitch ?? 0.35,
     grid: { x0, z0, w, h, cell: CELL, dWall },
+
+    /** Vero se s cade nel tratto di volo del cannone (lì sotto non c'è strada). */
+    inCannon(s) {
+      if (!cannon) return false;
+      const d = (((s - cannon.from) % length) + length) % length;
+      return d > 0.5 && d < cannon.len - 0.5;
+    },
+
+    /**
+     * Quota del terreno solido sotto un punto, o null se sotto c'è il vuoto. `s`, `lat` e
+     * `cutT` sono quelli trovati da locate; `top` è la quota assoluta del kart: per chi è in
+     * volo vale solo una strada che sta sotto di lui, cercata anche fuori dal tratto atteso.
+     */
+    surface(x, z, s, lat, cutT, top = Infinity) {
+      if (cut && (cutT >= 0 || Math.abs(lat) > road || track.inCannon(s))) {
+        const c = track.locateCut(x, z);
+        const y = track.cutAt(c.t).y;
+        if (c.dist < cutHalf + 0.4 && y <= top + 1.5) return { y, cut: c.t };
+      }
+      if (Math.abs(lat) <= wall + 0.4 && !track.inCannon(s)) {
+        const y = track.heightAt(s);
+        if (y <= top + 1.5) return { y, cut: -1, s };
+      }
+      if (top === Infinity) return null;
+      // in volo: la strada più alta tra quelle che passano sotto
+      let best = null;
+      for (let i = 0; i < n; i++) {
+        const p = pts[i];
+        const d2 = (p.x - x) ** 2 + (p.z - z) ** 2;
+        if (d2 > (wall + 0.4) ** 2 || p.y > top + 1.5 || track.inCannon(i * ds)) continue;
+        if (!best || p.y > best.y) best = { y: p.y, cut: -1, s: i * ds, i };
+      }
+      return best;
+    },
 
     /** Distanza dal muro: negativa dentro la pista. */
     wallDist: (x, z) => sample(dWall, x, z),
@@ -336,8 +520,11 @@ export function buildTrack(def) {
       return sum * ds;
     },
 
-    /** Posizione lungo la pista. `hint` è l'indice precedente: la ricerca resta locale quando può. */
-    locate(x, z, hint = -1) {
+    /**
+     * Posizione lungo la pista. `hint` è l'indice precedente: la ricerca resta locale quando può.
+     * Con `cutOk` falso conta solo la pista principale.
+     */
+    locate(x, z, hint = -1, cutOk = true) {
       let best = -1, bd = Infinity;
       const scan = (from, m) => {
         for (let q = 0; q < m; q++) {
@@ -352,10 +539,12 @@ export function buildTrack(def) {
       const along = (x - p.x) * Math.sin(p.a) + (z - p.z) * Math.cos(p.a);
       const lat = -(x - p.x) * Math.cos(p.a) + (z - p.z) * Math.sin(p.a);
       let s = track.wrapS(best * ds + along);
-      // nella scorciatoia il progresso segue la scorciatoia, altrimenti salterebbe
-      if (cut && Math.abs(lat) > road) {
+      // nella scorciatoia il progresso segue la scorciatoia, altrimenti salterebbe.
+      // Sopra al tratto del cannone non c'è strada: lì vale sempre la scorciatoia.
+      const overCannon = track.inCannon(s);
+      if (cut && cutOk && (Math.abs(lat) > road || overCannon)) {
         const c = track.locateCut(x, z);
-        if (c.dist < cutHalf && sample(dMain, x, z) > road) {
+        if (c.dist < cutHalf + (track.hasVoid ? 0.4 : 0) && (overCannon || sample(dMain, x, z) > road)) {
           s = track.wrapS(track.cutFrom + (track.cutTo - track.cutFrom) * c.t);
           return { i: best, s, lat, cut: c.t };
         }
@@ -418,13 +607,37 @@ export function buildTrack(def) {
     track.cutFrom = near(a);
     track.cutTo = near(b);
     if (track.cutTo < track.cutFrom) track.cutTo += length;
+    // da che lato della pista si apre la scorciatoia (+1 = destra)
+    track.cutSide = Math.sign(project(pts, ds, cut.pts[Math.min(cut.pts.length - 1, 6)]).lat) || 1;
+  }
+
+  const sOf = (q) => project(pts, ds, q).s;
+  if (def.overpass) addOverpass(track, def, sOf);
+
+  // pannelli turbo sulla strada: in coordinate di pista
+  for (const p of def.pads ?? []) {
+    const q = project(pts, ds, p.at);
+    track.pads.push({ s: q.s, lat: p.lat ?? q.lat, len: p.len ?? 6, half: p.half ?? 2.3, t: p.t ?? 1.2, mul: p.mul ?? 1.36 });
+  }
+  // rampe messe dove dice l'editor, allineate alla strada
+  for (const r of def.jumps ?? []) {
+    const q = project(pts, ds, r.at);
+    const lat = r.lat ?? q.lat, len = r.len ?? 5;
+    track.ramps.push({ a: track.at(q.s - len / 2, lat), b: track.at(q.s + len / 2, lat), half: r.half ?? 3.6, vy: r.vy ?? 8, height: r.height ?? 1.6 });
+  }
+  // ostacoli fissi (pile di barili): barriere puntiformi alla quota della strada
+  for (const o of def.props ?? []) {
+    const q = project(pts, ds, o.at);
+    const p = track.at(q.s + (o.ds ?? 0), o.lat ?? q.lat);
+    track.barriers.push({ a: { x: p.x, z: p.z }, b: { x: p.x, z: p.z }, r: o.r ?? 1.5, h: o.h ?? 2.4, y0: p.y, kind: o.kind ?? 'barrels' });
   }
 
   // blocchi strumento: file trasversali sulla strada e singoli nella scorciatoia
   track.boxes = [];
   for (const row of def.boxRows) {
+    const s = row.at ? sOf(row.at) + (row.ds ?? 0) : row.s;
     for (const lat of row.lats) {
-      const p = track.at(row.s, lat);
+      const p = track.at(s, lat);
       track.boxes.push({ x: p.x, y: p.y, z: p.z });
     }
   }
@@ -433,6 +646,82 @@ export function buildTrack(def) {
     track.boxes.push({ x: p.x, y: p.y, z: p.z });
   }
   return track;
+}
+
+/**
+ * Sovrappassi: in pianta le due carreggiate si sovrappongono, quindi il muro "piatto" lì non
+ * c'è. Sul ponte servono parapetti alla quota del ponte, sotto servono pareti alla quota di
+ * sotto: barriere che seguono la strada anche in pendenza (y0 -> y1).
+ * Un tratto del parapetto può essere fragile (`def.fragile`): sfondato con un turbo fa cadere
+ * il kart sulla pista di sotto, nel punto `land`.
+ */
+function addOverpass(track, def, sOf) {
+  const { pts, n, ds, road, wall } = track;
+  const mark = new Int8Array(n);
+  const gap = new Float32Array(n).fill(Infinity);
+  const sep = Math.ceil((wall * 5) / ds);
+  for (let i = 0; i < n; i++) {
+    if (track.inCannon(i * ds)) continue;
+    for (let j = 0; j < n; j++) {
+      const di = Math.abs(i - j);
+      if (Math.min(di, n - di) < sep || track.inCannon(j * ds)) continue;
+      if ((pts[i].x - pts[j].x) ** 2 + (pts[i].z - pts[j].z) ** 2 > (2 * wall + 1) ** 2) continue;
+      const dy = pts[i].y - pts[j].y;
+      if (Math.abs(dy) < 3) continue;
+      mark[i] = Math.sign(dy);
+      gap[i] = Math.min(gap[i], Math.abs(dy));
+    }
+  }
+  // tratti consecutivi con lo stesso segno, allungati di qualche metro per sicurezza
+  const runs = [];
+  let start = mark.findIndex((m, i) => m !== 0 && mark[(i - 1 + n) % n] !== m);
+  if (start < 0) return;
+  for (let k = 0, i = start; k < n; k++, i = (start + k) % n) {
+    if (!mark[i] || mark[(i - 1 + n) % n] === mark[i]) continue;
+    let j = i, g = Infinity;
+    while (mark[j % n] === mark[i] && j - i < n) { g = Math.min(g, gap[j % n]); j++; }
+    runs.push({ high: mark[i] > 0, from: (i - 3) * ds, to: (j + 3) * ds, gap: g });
+  }
+  const segs = (from, to, lat, opts) => {
+    const out = [];
+    for (let s = from; s < to - 0.5; s += 4) {
+      const a = track.at(s, lat), b = track.at(Math.min(s + 4, to), lat);
+      out.push({ a: { x: a.x, z: a.z }, b: { x: b.x, z: b.z }, y0: a.y, y1: b.y, s, ...opts });
+    }
+    return out;
+  };
+  track.overpass = runs;
+  for (const r of runs) {
+    for (const side of [-1, 1]) {
+      const rail = r.high
+        ? segs(r.from, r.to, side * (road + 1.1), { r: 0.3, h: 1.3, kind: 'parapet', side })
+        : segs(r.from, r.to, side * (wall - 0.35), { r: 0.4, h: Math.min(7, r.gap - 2), kind: 'tunnel', side });
+      track.barriers.push(...rail);
+      r[side > 0 ? 'right' : 'left'] = rail;
+    }
+  }
+
+  const f = def.fragile;
+  const high = runs.find((r) => r.high);
+  if (!f || !high) return;
+  // il punto dove la pista di sotto passa sotto il ponte
+  const low = runs.find((r) => !r.high);
+  let cross = high.from, bd = Infinity;
+  for (let s = high.from; s <= high.to; s += 1) {
+    const p = track.at(s);
+    for (let t = low.from; t <= low.to; t += 2) {
+      const q = track.at(t);
+      const d = (p.x - q.x) ** 2 + (p.z - q.z) ** 2;
+      if (d < bd) { bd = d; cross = s; }
+    }
+  }
+  const landS = sOf(f.land);
+  const lp = track.at(landS);
+  const cp = track.at(cross + (f.from + f.to) / 2);
+  const side = Math.sign(-(lp.x - cp.x) * Math.cos(cp.a) + (lp.z - cp.z) * Math.sin(cp.a));
+  const rail = high[side > 0 ? 'right' : 'left'];
+  for (const b of rail) if (b.s >= cross + f.from - 0.1 && b.s < cross + f.to) Object.assign(b, { fragile: true, kind: 'fragile', broken: 0 });
+  track.drop = { s: landS, y: lp.y, a: lp.a, side, from: cross + f.from, to: cross + f.to, cross };
 }
 
 export function segDist(x, z, a, b) {

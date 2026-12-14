@@ -9,11 +9,16 @@ export function autoDrive(m, race) {
   const t = race.track;
   const look = 7 + m.v * 0.36;
   const toCut = t.wrapS(t.cutFrom - m.s);
-  const cutting = globalThis.kartCut && (m.cut >= 0 || toCut < 14);
+  const boost = !!t.def.shortcut?.boost;
+  // sulla rampa sospesa, una volta sopra, si va fino in fondo
+  const cutting = (globalThis.kartCut || (boost && m.cut >= 0.08)) && (m.cut >= 0 || toCut < (boost ? 26 : 14));
   const near = cutting ? 0 : t.turnAhead(m.s, 26);
-  let a = t.at(m.s + look, globalThis.kartCut && toCut < 45 ? -5.5 : Math.max(-5, Math.min(5, near * 4.5)));
+  const side = t.def.shortcut?.boost ? t.cutSide * 4 : -5.5; // la rampa turbo si apre a destra
+  let lane = globalThis.kartCut && toCut < 45 ? side : Math.max(-5, Math.min(5, near * 4.5));
+  if (boost && !globalThis.kartCut && t.wrapS(m.s - t.cutFrom + 25) < 60) lane = t.cutSide > 0 ? Math.min(lane, 0) : Math.max(lane, 0);
+  let a = t.at(m.s + look, lane);
   if (cutting) {
-    const u = (m.cut >= 0 ? m.cut : -toCut / t.cut.length) + look / t.cut.length;
+    const u = (m.cut >= 0 ? m.cut : -toCut / t.cut.length) + (t.def.shortcut.boost ? 6 + m.v * 0.24 : look) / t.cut.length;
     a = u < 1 ? t.cutAt(Math.max(0.08, u)) : t.at(t.cutTo + (u - 1) * t.cut.length, 2);
   }
   const al = wrapAngle(Math.atan2(a.x - m.x, a.z - m.z) - m.mh);

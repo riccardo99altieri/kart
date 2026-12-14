@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { segDist } from '../sim/track.js';
 import { makeRng } from '../sim/util.js';
 import { FlatPaint, merge, part, toon } from './geo.js';
+import { buildMountainView, MOUNTAIN } from './mountainView.js';
 
 const BASE = {
   ground: '#39b54a', groundB: '#33a843',
@@ -19,6 +20,7 @@ const BASE = {
 // Isola di Monza: mare intorno, spiaggia sul bordo, montagne dentro.
 const THEMES = {
   prato: BASE,
+  montagna: MOUNTAIN, // Picco di La Thuile: costruito a parte, in mountainView.js
   isola: {
     ...BASE,
     ground: '#49c45a', groundB: '#41b852',
@@ -109,6 +111,11 @@ const layerMat = (depth, rank) => new THREE.MeshBasicMaterial({
 });
 
 export function buildTrackView(track) {
+  if (track.def.theme === 'montagna') {
+    const g = buildMountainView(track);
+    g.add(sky(MOUNTAIN));
+    return g;
+  }
   const group = new THREE.Group();
   const C = themeOf(track);
   const { pts, n, road, wall } = track;

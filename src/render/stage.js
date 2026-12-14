@@ -104,10 +104,18 @@ export class RaceView {
     this.race = race;
     this.player = player;
     this.scene = new THREE.Scene();
-    this.scene.fog = new THREE.Fog(themeOf(race.track).sky.low, 130, 420);
+    const C = themeOf(race.track);
+    this.scene.fog = new THREE.Fog(C.sky.low, ...(C.fog ?? [130, 420]));
+    stage.camera.far = C.far ?? 900;
+    stage.camera.updateProjectionMatrix();
     lights(this.scene);
     this.track = buildTrackView(race.track);
     this.sky = this.track.getObjectByName('sky');
+    this.fragile = this.track.getObjectByName('fragile'); // guardrail che si può sfondare
+    // piste ripide (montagna): la telecamera segue la pendenza e non resta indietro in quota
+    this.steep = (race.track.pitch ?? 0) > 0.5;
+    this.camPitch = 0;
+    this.camJump = 0;
     this.scene.add(this.track);
     this.karts = race.karts.map((k) => {
       const v = new KartView(k.build, k.color);
@@ -117,7 +125,7 @@ export class RaceView {
     this.fx = new Effects(this.scene, race.track);
     this.prev = new Map();
     this.camA = player.h;
-    this.camY = 0;
+    this.camY = player.gy ?? 0;
     this.camDrift = 0;
     this.fov = 60;
     this.shake = 0;
@@ -222,7 +230,34 @@ export class RaceView {
         if (mine) this.shake = Math.max(this.shake, 0.45);
         break;
       }
+      case 'cannon':
+        // il mortaio spara: lampo, fumo e un bel colpo
+        fx.explode(e.x, e.y + 1, e.z, '#ffb400', 30, 14);
+        fx.ring(e.x, e.z, 9, '#ffd21f', e.y + 0.3);
+        fx.puff(e.x, e.y + 1.5, e.z, 18, '#e9e2ff', 9);
+        if (mine) this.shake = 1;
+        break;
+      case 'landing':
+        fx.ring(e.x, e.z, e.kind === 'drop' ? 5 : 7, '#fff3d6', e.y + 0.15);
+        fx.puff(e.x, e.y + 0.3, e.z, 14, '#d9b48a', 7);
+        if (mine) this.shake = Math.max(this.shake, 0.6);
+        break;
+      case 'smash':
+        // il guardrail di legno va in pezzi
+        fx.explode(e.x, e.y + 0.4, e.z, '#a8683a', 26, 9);
+        fx.explode(e.x, e.y + 0.6, e.z, '#ffd21f', 10, 6);
+        if (mine) this.shake = 0.9;
+        break;
+      case 'fall':
+        fx.puff(e.x, e.y, e.z, 8, '#f4f8ff', 6);
+        break;
+      case 'pad':
+        if (mine) fx.explode(k.x, k.gy + 0.3, k.z, '#ff7a1f', 6, 4, k);
+        break;
       case 'respawn':
+        if (mine) this.snap = true; // rimessi in pista: la camera si riallinea subito
+        fx.puff(k.x, k.y + k.gy, k.z, 10, '#ffffff', 5);
+        break;
       case 'planeEnd':
         fx.puff(k.x, k.y + k.gy, k.z, 10, '#ffffff', 5);
         break;
@@ -293,6 +328,7 @@ export class RaceView {
       if (step) this.trails(k, v, step);
     });
     this.fx.update(this.race, step, (l) => this.pose(`l${l.id}`, l, l.a));
+    if (this.fragile) this.fragile.visible = !this.race.track.barriers.some((b) => b.fragile && b.broken > 0);
     if (this.prev.size > 200) for (const key of this.prev.keys()) if (key[0] === 'l' && !this.race.lasers.some((l) => `l${l.id}` === key)) this.prev.delete(key);
     this.moveCamera(dt);
     this.stage.render(this.scene);
@@ -308,26 +344,51 @@ export class RaceView {
     this.camDrift += (wantDrift - this.camDrift) * (1 - Math.exp(-5.5 * dt));
     const rush = Math.max(0, k.v / k.p.vmax - 1);
     this.fov += (60 + Math.min(20, rush * 55) - this.fov) * Math.min(1, 6 * dt);
-    // la telecamera segue la quota interpolata della strada, e solo in parte i salti
-    this.camY += (p.gy + (p.y - p.gy) * 0.75 - this.camY) * Math.min(1, 10 * dt);
     this.shake = Math.max(0, this.shake - dt * 2.4);
     const s = this.shake ** 2 * 0.35;
-    const back = 5.7 + (k.plane > 0 ? 1.6 : 0);
+    const back = 5.7 + (k.plane > 0 ? 1.6 : 0) + (k.flight?.kind === 'cannon' ? 3 : 0);
     const sx = Math.sin(this.camA), cz = Math.cos(this.camA);
     // in derapata sposta leggermente la camera verso l'esterno e guarda verso l'interno curva
     const outX = cz * this.camDrift, outZ = -sx * this.camDrift;
-    cam.position.set(
-      p.x - sx * back + outX * 0.45 + (Math.random() - 0.5) * s,
-      2.75 + this.camY + (Math.random() - 0.5) * s,
-      p.z - cz * back + outZ * 0.45 + (Math.random() - 0.5) * s,
-    );
-    cam.lookAt(p.x + sx * 5 - outX * 0.9, 0.95 + this.camY, p.z + cz * 5 - outZ * 0.9);
+    if (this.steep) {
+      // la quota della strada si segue subito (sulle rampe cambia di decine di metri al
+      // secondo), i salti con dolcezza; la camera si inclina con la pendenza
+      // nei voli guidati (cannone, caduta dal ponte) la camera sta col kart
+      this.camJump += ((p.y - p.gy) * (k.flight ? 1 : 0.75) - this.camJump) * Math.min(1, (k.flight ? 16 : 10) * dt);
+      this.camY = p.gy + this.camJump;
+      // in salita la camera guarda su con la rampa; in discesa poco, o sparirebbe l'orizzonte
+      const sl = k.slope || 0;
+      const want = sl > 0 ? Math.min(0.85, sl * 0.72) : Math.max(-0.3, sl * 0.4);
+      this.camPitch = this.snap ? want : this.camPitch + (want - this.camPitch) * Math.min(1, 6 * dt);
+      this.snap = false;
+      const cp = Math.cos(this.camPitch), sp = Math.sin(this.camPitch);
+      // (alto, avanti) nel riferimento inclinato -> mondo
+      const at = (up, fwd) => [sx * (fwd * cp - up * sp), up * cp + fwd * sp, cz * (fwd * cp - up * sp)];
+      const c = at(2.75, -back), l = at(0.95, 5);
+      cam.position.set(
+        p.x + c[0] + outX * 0.45 + (Math.random() - 0.5) * s,
+        this.camY + c[1] + (Math.random() - 0.5) * s,
+        p.z + c[2] + outZ * 0.45 + (Math.random() - 0.5) * s,
+      );
+      cam.lookAt(p.x + l[0] - outX * 0.9, this.camY + l[1], p.z + l[2] - outZ * 0.9);
+    } else {
+      // la telecamera segue la quota interpolata della strada, e solo in parte i salti
+      this.camY += (p.gy + (p.y - p.gy) * 0.75 - this.camY) * Math.min(1, 10 * dt);
+      cam.position.set(
+        p.x - sx * back + outX * 0.45 + (Math.random() - 0.5) * s,
+        2.75 + this.camY + (Math.random() - 0.5) * s,
+        p.z - cz * back + outZ * 0.45 + (Math.random() - 0.5) * s,
+      );
+      cam.lookAt(p.x + sx * 5 - outX * 0.9, 0.95 + this.camY, p.z + cz * 5 - outZ * 0.9);
+    }
     cam.fov = this.fov;
     cam.updateProjectionMatrix();
     this.sky.position.copy(cam.position);
   }
 
   dispose() {
+    this.stage.camera.far = 900;
+    this.stage.camera.updateProjectionMatrix();
     for (const v of this.karts) v.dispose();
     this.fx.dispose();
     this.scene.traverse((o) => { o.geometry?.dispose(); o.material?.dispose?.(); });

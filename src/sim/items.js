@@ -45,6 +45,8 @@ const front = (k, d) => ({ x: k.x + Math.sin(k.h) * d, z: k.z + Math.cos(k.h) * 
 export function useItem(race, k) {
   if (!k.item || k.roulette > 0 || k.spin > 0 || k.plane > 0 || k.finish) return false;
   const type = k.item.type;
+  // sparati dal cannone o in caduta dal ponte: aereo e molle aspettano l'atterraggio
+  if (k.flight && (type === 'plane' || type === 'spring')) return false;
   USE[type](race, k);
   race.emit({ type: 'use', kart: k.id, item: type });
   if (--k.item.count <= 0) k.item = null;
@@ -122,6 +124,7 @@ export function stepItems(race, dt) {
     }
     for (const k of karts) {
       if (k.y > 2.2 || k.finish || (k.x - b.x) ** 2 + (k.z - b.z) ** 2 > 5.3) continue;
+      if (b.y !== undefined && Math.abs(k.gy + k.y - b.y) > 4) continue; // un'altra strada sopra o sotto
       b.cool = ITEM.boxRespawn;
       emit({ type: 'box', kart: k.id, x: b.x, y: b.y ?? 0, z: b.z });
       if (!k.item && k.roulette <= 0 && k.plane <= 0) k.roulette = ITEM.roulette;
@@ -169,6 +172,13 @@ function stepLaser(race, l, dt) {
 
   l.x += Math.sin(l.a) * l.speed * dt;
   l.z += Math.cos(l.a) * l.speed * dt;
+  if (!track.flat) {
+    // il laser segue la strada su e giù; sopra il vuoto si perde
+    const loc = track.locate(l.x, l.z, l.idx);
+    l.idx = loc.i;
+    if (track.hasVoid && !track.surface(l.x, l.z, loc.s, loc.lat, loc.cut)) return burst(race, l);
+    l.y = (loc.cut >= 0 ? track.cutAt(loc.cut).y : track.heightAt(loc.s)) + 0.6;
+  }
 
   // muri e barriere
   let n = null, depth = 0;
@@ -178,8 +188,13 @@ function stepLaser(race, l, dt) {
     depth = d + 0.35;
   }
   for (const b of track.barriers) {
+    if (b.broken > 0) continue;
     const q = segDist(l.x, l.z, b.a, b.b);
     const pen = b.r + 0.35 - q.d;
+    if (pen > 0 && b.y0 !== undefined) {
+      const base = b.y0 + ((b.y1 ?? b.y0) - b.y0) * q.t;
+      if (l.y < base - 0.8 || l.y > base + b.h + 0.8) continue; // barriera a un'altra quota
+    }
     if (pen > 0) {
       n = { x: (l.x - q.px) / (q.d || 1), z: (l.z - q.pz) / (q.d || 1) };
       depth = pen;
@@ -194,7 +209,7 @@ function stepLaser(race, l, dt) {
     if (into < 0) {
       l.a = Math.atan2(fx - 2 * into * n.x, fz - 2 * into * n.z);
       l.bounces++;
-      emit({ type: 'ricochet', x: l.x, z: l.z });
+      emit({ type: 'ricochet', x: l.x, y: l.y, z: l.z });
     }
   }
   if (l.t > (l.type === 'green' ? ITEM.greenLife : ITEM.redLife)) return burst(race, l);
@@ -255,11 +270,11 @@ function stepBlue(race, l, dt) {
     const pull = 1 - Math.exp(-(6 + 22 * u) * dt);
     l.x = lerp(l.x, t.x, pull);
     l.z = lerp(l.z, t.z, pull);
-    l.y = lerp(ITEM.blueHeight, t.y + 0.4, u * u);
+    l.y = lerp(l.cruise ?? ITEM.blueHeight, t.gy + t.y + 0.4, u * u);
     l.a = t.mh;
     if (u >= 1) {
       hitKart(t, emit, karts[l.owner], 'blue');
-      emit({ type: 'blast', x: t.x, y: t.y, z: t.z });
+      emit({ type: 'blast', x: t.x, y: t.gy + t.y, z: t.z });
       l.dead = true;
     }
     return;
@@ -272,5 +287,8 @@ function stepBlue(race, l, dt) {
   l.a += clamp(turn, -9 * dt, 9 * dt);
   l.x += Math.sin(l.a) * l.speed * dt;
   l.z += Math.cos(l.a) * l.speed * dt;
-  l.y += (ITEM.blueHeight - l.y) * Math.min(1, 4 * dt);
+  // vola sempre alla stessa altezza sopra la strada, anche in salita
+  const want = ITEM.blueHeight + (track.flat ? 0 : track.heightAt(loc.s));
+  l.y += (want - l.y) * Math.min(1, 4 * dt);
+  l.cruise = l.y;
 }
