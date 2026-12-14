@@ -38,9 +38,9 @@ export const turnRate = (steer) => Math.sign(steer) * Math.abs(steer) ** STEER.e
 export const steerFor = (omega) => clamp(Math.sign(omega) * (Math.abs(omega) / STEER.omega) ** (1 / STEER.exp), -1, 1);
 
 /** Velocità di rotazione in derapata: simmetrica, passa fluida da 0 nello zigzag. */
-export const driftTurnRate = (steer) => Math.sign(steer) * Math.abs(steer) ** STEER.exp * DRIFT.omegaMax;
+export const driftTurnRate = (steer) => Math.sign(steer) * Math.abs(steer) ** DRIFT.exp * DRIFT.omegaMax;
 /** Inversa: quale inclinazione ruote serve per ottenere `omega` in derapata. */
-export const driftSteerFor = (omega) => clamp(Math.sign(omega) * (Math.abs(omega) / DRIFT.omegaMax) ** (1 / STEER.exp), -1, 1);
+export const driftSteerFor = (omega) => clamp(Math.sign(omega) * (Math.abs(omega) / DRIFT.omegaMax) ** (1 / DRIFT.exp), -1, 1);
 
 export const isInvulnerable = (k) => k.energy > 0 || k.plane > 0 || k.immune > 0 || k.finish > 0;
 export const isDangerous = (k) => k.energy > 0 || k.plane > 0;

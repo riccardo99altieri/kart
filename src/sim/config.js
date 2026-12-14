@@ -33,11 +33,12 @@ export const DRIFT = {
   grip: 16,          // aderenza normale: precisa, zero effetto sapone
   gripDrift: 6.5,    // aderenza fisica in derapata: reattiva, lo slittamento spettacolare lo aggiunge la grafica
   minSpeed: 0.35,    // frazione di vmax sotto cui non si derapa
-  startSteer: 0.55,  // inclinazione iniziale minima all'ingresso in derapata
+  startSteer: 0.28,  // inclinazione iniziale minima all'ingresso in derapata
   straightZone: 0.18, // fascia centrale delle ruote: rilasciando qui dentro si esce col mini turbo
   zoneRate: 0.5,     // nella fascia centrale sterza più piano per fermarsi dritti con facilità
-  steerRate: 2.2,    // velocità sterzo in derapata verso l'esterno (lineare)
+  steerRate: 1.5,    // velocità sterzo in derapata verso l'esterno (lineare)
   steerBack: 3.0,    // velocità sterzo in derapata verso il centro (lineare)
+  exp: 1.6,          // progressione in derapata: ampia all'inizio, chiude fino in fondo sterzando
   omegaMax: 2.38,    // rotazione massima in derapata (chiude anche i tornanti r = 14 m)
   slideIn: 7.5,      // ingresso morbido in derapata (1/s, esponenziale)
   slideOut: 9.0,     // rientro morbido in aderenza (1/s, esponenziale)

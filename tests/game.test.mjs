@@ -107,6 +107,7 @@ test('freccia drift: lento o in aria non parte, in velocità aggancia subito', (
   // rilasciando subito dopo l'avvio resta in drift
   drive(k, 0.25, 0);
   assert.ok(k.drifting);
+  assert.ok(k.omega > 0 && k.omega < 0.5, `omega iniziale troppo stretta ${k.omega.toFixed(2)}`);
 
   const ev = drive(k, 5, 1);
   assert.deepEqual(ev.filter((e) => e.type === 'level').map((e) => e.level), [1, 2, 3]);
