@@ -33,12 +33,23 @@ const trackFor = (id) => {
   if (!built.has(id)) built.set(id, buildTrack(trackById(id)));
   return built.get(id);
 };
-const input = new Input($('#pad'), { onItem: fire, onPause: () => pause(!game?.paused) });
+const input = new Input($('#pad'), {
+  onItem: fire,
+  onPause: () => pause(!game?.paused),
+  zones: { turnL: $('#arrow-l'), driftL: $('#drift-l'), turnR: $('#arrow-r'), driftR: $('#drift-r') },
+});
 let game = null; // gara in corso, null = home o garage
 let showroom = null;
 
 for (const el of document.querySelectorAll('[data-icon]')) el.innerHTML = UI[el.dataset.icon];
-for (const [id, icon] of [['#arrow-l', UI.left], ['#arrow-r', UI.right], ['#pause', UI.pause], ['#turn-icon', UI.rotate]]) $(id).innerHTML = icon;
+for (const [id, icon] of [
+  ['#arrow-l .arrow-icon', UI.left],
+  ['#arrow-r .arrow-icon', UI.right],
+  ['#drift-l .arrow-icon', UI.driftLeft],
+  ['#drift-r .arrow-icon', UI.driftRight],
+  ['#pause', UI.pause],
+  ['#turn-icon', UI.rotate],
+]) $(id).innerHTML = icon;
 
 const garage = new Garage({ onChange: (b) => showroom?.setBuild(b), onStart: startRace });
 
@@ -162,7 +173,10 @@ function tick(raw) {
     game.acc += dt;
     while (game.acc >= TICK) {
       view.savePrev();
-      if (!me.ai) me.dir = input.dir;
+      if (!me.ai) {
+        me.dir = input.dir;
+        me.driftCmd = input.drift;
+      }
       if (race.time < 0) aimBeforeStart(me);
       stepRace(race);
       game.acc -= TICK;
@@ -173,7 +187,7 @@ function tick(raw) {
       }
       race.events.length = 0;
     }
-    hud.update(dt, me.ai ? 0 : input.dir);
+    hud.update(dt, me.ai ? 0 : input.dir, me.ai ? false : input.drift);
     if (game.over && (game.listT += dt) > 0.5) {
       game.listT = 0;
       paintResults();
@@ -245,8 +259,10 @@ if (import.meta.env.DEV) {
       if (drive === 'auto') drive = (await import('./devdrive.js')).autoDrive;
       for (let t = 0; t < secs; t += 1 / 60) {
         if (drive && game) {
-          const d = drive(game.me, game.race);
-          input.fingers = d ? [{ id: 'test', dir: d }] : [];
+          const cmd = drive(game.me, game.race);
+          const dir = typeof cmd === 'object' ? cmd.dir : cmd;
+          const drift = typeof cmd === 'object' ? !!cmd.drift : false;
+          input.fingers = dir ? [{ id: 'test', dir, drift, key: false }] : [];
         }
         tick(1 / 60);
       }

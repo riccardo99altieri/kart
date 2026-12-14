@@ -33,7 +33,6 @@ export const DRIFT = {
   grip: 16,          // aderenza normale: precisa, zero effetto sapone
   gripDrift: 6.5,    // aderenza fisica in derapata: reattiva, lo slittamento spettacolare lo aggiunge la grafica
   minSpeed: 0.35,    // frazione di vmax sotto cui non si derapa
-  doubleTap: 0.32,   // finestra tra due tocchi sullo stesso lato per entrare in derapata
   startSteer: 0.55,  // inclinazione iniziale minima all'ingresso in derapata
   straightZone: 0.18, // fascia centrale delle ruote: rilasciando qui dentro si esce col mini turbo
   zoneRate: 0.5,     // nella fascia centrale sterza più piano per fermarsi dritti con facilità

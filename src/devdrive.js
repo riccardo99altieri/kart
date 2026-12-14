@@ -20,15 +20,13 @@ export function autoDrive(m, race) {
   const wantOmega = (-2 * Math.max(m.v, 12) * Math.sin(al)) / Math.hypot(a.x - m.x, a.z - m.z);
   if (!m.drifting) {
     if (!m.air && m.v > m.p.vmax * 0.6 && Math.abs(near) > 0.32 && wantOmega * near > 0) {
-      const d = Math.sign(near);
-      return m.prevDir === d ? 0 : d;
+      return { dir: Math.sign(near), drift: true };
     }
     const w = steerFor(wantOmega);
     let cmd = 0;
     if (Math.abs(w) < 0.08) cmd = 0;
     else if (Math.abs(w - m.steer) > 0.06) cmd = Math.sign(w - m.steer);
-    else if (m.prevDir !== 0 && w * m.prevDir > 0.15) cmd = m.prevDir;
-    if (cmd !== 0 && cmd !== m.prevDir && m.tapT > 0 && m.tapDir === cmd) cmd = 0;
+    else if (m.dir !== 0 && w * m.dir > 0.15) cmd = m.dir;
     return cmd;
   }
   const s = Math.sign(m.steer || m.driftDir || 1);

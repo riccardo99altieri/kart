@@ -11,18 +11,21 @@ function run(build, { level, angle, plug }) {
     if (plug) k.plug = 5;
     if (exiting) {
       k.dir = Math.abs(k.steer) > DRIFT.straightZone * 0.75 ? -Math.sign(k.steer) : 0;
+      k.driftCmd = false;
       if (!k.drifting) {
         exiting = false;
         side = k.x > 0 ? -1 : 1;
       }
     } else if (!k.drifting) {
       if (k.h * side < -0.25) side = -side;
-      k.dir = k.prevDir === side ? 0 : side;
+      k.dir = side;
+      k.driftCmd = true;
     } else {
       const heading = k.h * side; // negativo = sta curvando verso `side`
       if (k.level >= level) exiting = true;
       else if (heading < -angle) side = -side;
       k.dir = side;
+      k.driftCmd = false;
     }
     stepKart(k, open, TICK, () => {});
     maxLat = Math.max(maxLat, Math.abs(k.x));

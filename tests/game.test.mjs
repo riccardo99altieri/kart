@@ -17,20 +17,23 @@ const plain = { wallDist: () => -99, isRoad: () => true, barriers: [] }; // asfa
 const mud = { ...plain, isRoad: () => false };
 
 /** Guida un kart per `secs` secondi e raccoglie gli eventi. */
-function drive(k, secs, dir = 0, ground = plain) {
+function drive(k, secs, dir = 0, ground = plain, driftCmd = false) {
   const ev = [];
   for (let t = 0; t < secs; t += TICK) {
-    k.dir = typeof dir === 'function' ? dir(k) : dir;
+    const cmd = typeof dir === 'function' ? dir(k) : dir;
+    if (cmd && typeof cmd === 'object') {
+      k.dir = cmd.dir;
+      k.driftCmd = !!cmd.drift;
+    } else {
+      k.dir = cmd;
+      k.driftCmd = driftCmd;
+    }
     stepKart(k, ground, TICK, (e) => ev.push(e));
   }
   return ev;
 }
-function doubleTap(k, dir, ground = plain) {
-  return [
-    ...drive(k, 0.05, dir, ground),
-    ...drive(k, 0.05, 0, ground),
-    ...drive(k, TICK, dir, ground),
-  ];
+function startDrift(k, dir, ground = plain) {
+  return drive(k, TICK, dir, ground, true);
 }
 const moving = (build = EVEN) => { const k = createKart(0, build); k.v = k.p.vmax; return k; };
 
@@ -65,7 +68,7 @@ test('un tocco breve: sterza senza derapare e torna fluido a zero', () => {
   assert.ok(!k.drifting);
 });
 
-test('tenere premuto a lungo NON attiva il drift: serve il doppio tocco', () => {
+test('tenere premuto o fare doppio tocco sulla freccia normale NON attiva il drift', () => {
   const k = moving();
   drive(k, 1.5, 1);
   assert.ok(!k.drifting);
@@ -75,25 +78,33 @@ test('tenere premuto a lungo NON attiva il drift: serve il doppio tocco', () => 
   drive(k, 0.7);
   assert.equal(k.steer, 0);
   assert.ok(!k.drifting);
-});
 
-test('doppio tocco lento fuori finestra non attiva il drift', () => {
-  const k = moving();
   drive(k, 0.05, 1);
-  drive(k, DRIFT.doubleTap + 0.05, 0);
+  drive(k, 0.05, 0);
   drive(k, 0.05, 1);
   assert.ok(!k.drifting);
 });
 
-test('doppio tocco aggancia il drift, le ruote restano dove le lasci e puoi modulare', () => {
+test('freccia drift: lento o in aria non parte, in velocità aggancia subito', () => {
+  const slow = createKart(0, EVEN);
+  slow.v = slow.p.vmax * (DRIFT.minSpeed - 0.05);
+  startDrift(slow, 1);
+  assert.ok(!slow.drifting);
+
+  const airborne = moving();
+  airborne.air = true;
+  airborne.y = 1;
+  startDrift(airborne, 1);
+  assert.ok(!airborne.drifting);
+
   const k = moving();
-  const tapEv = doubleTap(k, 1);
+  const tapEv = startDrift(k, 1);
   assert.ok(k.drifting);
   assert.equal(k.driftDir, 1);
   assert.ok(k.steer >= DRIFT.startSteer);
   assert.equal(tapEv.filter((e) => e.type === 'drift').length, 1);
 
-  // rilasciando subito dopo il doppio tocco resta in drift
+  // rilasciando subito dopo l'avvio resta in drift
   drive(k, 0.25, 0);
   assert.ok(k.drifting);
 
@@ -108,7 +119,7 @@ test('doppio tocco aggancia il drift, le ruote restano dove le lasci e puoi modu
   assert.ok(k.steer > 0.99);
   assert.equal(relEv.filter((e) => e.type === 'miniturbo').length, 0);
 
-  // controsterzo parziale: allarga la traiettoria senza uscire dal drift
+  // controsterzo parziale con freccia normale: allarga la traiettoria senza uscire dal drift
   drive(k, 0.2, -1);
   drive(k, 0.2, 0);
   assert.ok(k.drifting);
@@ -120,17 +131,16 @@ test('doppio tocco aggancia il drift, le ruote restano dove le lasci e puoi modu
 test('continuità senza scatti: slide e omega cambiano in modo fluido in ingresso, zigzag e uscita', () => {
   const k = moving();
   let prevSlide = 0, prevOmega = 0, maxDSlide = 0, maxDOmega = 0;
-  const trackSmooth = (evDir, secs) => {
+  const trackSmooth = (evDir, secs, drift = false) => {
     for (let t = 0; t < secs; t += TICK) {
-      drive(k, TICK, evDir);
+      drive(k, TICK, evDir, plain, drift);
       maxDSlide = Math.max(maxDSlide, Math.abs(k.slide - prevSlide));
       maxDOmega = Math.max(maxDOmega, Math.abs(k.omega - prevOmega));
       prevSlide = k.slide;
       prevOmega = k.omega;
     }
   };
-  trackSmooth(1, 0.05);
-  trackSmooth(0, 0.05);
+  trackSmooth(1, TICK, true);
   trackSmooth(1, 0.5);
   assert.ok(k.drifting);
   while (k.steer > -0.7) trackSmooth(-1, TICK);
@@ -144,7 +154,7 @@ test('continuità senza scatti: slide e omega cambiano in modo fluido in ingress
 test('uscita dal drift solo raddrizzando le ruote al centro: parte il mini turbo, più forte a ogni colore', () => {
   const gain = [1, 2, 3].map((lv) => {
     const k = moving();
-    doubleTap(k, 1);
+    startDrift(k, 1);
     while (k.level < lv) drive(k, TICK, 1);
     drive(k, 0.3, 0); // fuori dalla fascia centrale non esce
     assert.ok(k.drifting);
@@ -161,7 +171,7 @@ test('uscita dal drift solo raddrizzando le ruote al centro: parte il mini turbo
 
 test('zigzag continuo attraverso 0 senza uscire dal drift (Boom Karts)', () => {
   const k = moving();
-  doubleTap(k, 1);
+  startDrift(k, 1);
   while (k.level < 1) drive(k, TICK, 1);
   const chargeBefore = k.charge;
   const ev = [];
@@ -191,7 +201,7 @@ test('strisciando contro il muro la derapata non si carica', () => {
 });
 
 test('candela viola: fiamme viola quasi subito, per 20 secondi', () => {
-  const time = (plug) => { const k = moving(); k.plug = plug; doubleTap(k, 1); let t = 0.12; while (k.level < 3) { drive(k, TICK, 1); t += TICK; } return t; };
+  const time = (plug) => { const k = moving(); k.plug = plug; startDrift(k, 1); let t = TICK; while (k.level < 3) { drive(k, TICK, 1); t += TICK; } return t; };
   assert.ok(time(20) < 1);
   assert.ok(time(0) > 2);
   assert.equal(ITEM.plug.t, 20);

@@ -3,7 +3,7 @@ import { driftSteerFor, steerFor } from './kart.js';
 import { useItem } from './items.js';
 import { clamp, wrapAngle } from './util.js';
 
-// L'IA usa gli stessi comandi del giocatore: premere sinistra, destra o niente.
+// L'IA usa gli stessi comandi del giocatore: sterzo normale, derapata o niente.
 // skill 0..1: precisione, coraggio in derapata, prontezza.
 
 export function createAi(rng, skill = 0.8) {
@@ -30,6 +30,7 @@ export function thinkAi(race, k, dt) {
   const jumpIn = track.cut && track.def.shortcut.jump ? track.wrapS(track.cutFrom - k.s) : Infinity;
   if (k.spin > 0 || k.plane > 0) {
     k.dir = 0;
+    k.driftCmd = false;
     m.drift = 0;
     return;
   }
@@ -99,6 +100,7 @@ export function thinkAi(race, k, dt) {
   const wantOmega = (-2 * Math.max(k.v, 12) * Math.sin(alpha)) / dist;
 
   let cmd = 0;
+  let driftCmd = false;
   let want = 0;
   if (!k.drifting) {
     const ok = !k.air && k.v > k.p.vmax * 0.6;
@@ -106,15 +108,15 @@ export function thinkAi(race, k, dt) {
     else if (!ok || Math.abs(near) < 0.18) m.drift = 0;
 
     if (m.drift) {
-      cmd = k.prevDir === m.drift ? 0 : m.drift;
+      cmd = m.drift;
+      driftCmd = true;
     } else {
       want = steerFor(wantOmega);
       if (Math.abs(want) < 0.08) cmd = 0;
       else if (want > k.steer + 0.06) cmd = 1;
       else if (want < k.steer - 0.06) cmd = -1;
-      else if (k.prevDir !== 0 && want * k.prevDir > 0.15) cmd = k.prevDir;
+      else if (k.dir !== 0 && want * k.dir > 0.15) cmd = k.dir;
       else cmd = 0;
-      if (cmd !== 0 && cmd !== k.prevDir && k.tapT > 0 && k.tapDir === cmd) cmd = 0;
     }
   } else {
     const side = Math.sign(k.steer || k.driftDir || m.drift || 1);
@@ -132,9 +134,10 @@ export function thinkAi(race, k, dt) {
 
   // --- comando con un minimo di ritardo, come un dito vero ---
   m.react -= dt;
-  const urgent = (!k.drifting && m.drift !== 0) || (k.drifting && want === 0 && Math.abs(k.steer) <= DRIFT.straightZone * 0.85);
+  const urgent = (!k.drifting && driftCmd) || (k.drifting && want === 0 && Math.abs(k.steer) <= DRIFT.straightZone * 0.85);
   if (m.react <= 0 || urgent) {
     k.dir = cmd;
+    k.driftCmd = driftCmd;
     m.react = 0.02 + 0.05 * (1 - m.skill);
   }
 

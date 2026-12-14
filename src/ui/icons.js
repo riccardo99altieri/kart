@@ -43,6 +43,8 @@ export const UI = {
 
   left: svg(`<path d="M42 12L16 32l26 20z" fill="currentColor" stroke="currentColor" stroke-width="6" stroke-linejoin="round"/>`),
   right: svg(`<path d="M22 12l26 20-26 20z" fill="currentColor" stroke="currentColor" stroke-width="6" stroke-linejoin="round"/>`),
+  driftLeft: svg(`<path d="M34 14L12 32l22 18zM54 14L32 32l22 18z" fill="currentColor" stroke="currentColor" stroke-width="5" stroke-linejoin="round"/>`),
+  driftRight: svg(`<path d="M30 14l22 18-22 18zM10 14l22 18-22 18z" fill="currentColor" stroke="currentColor" stroke-width="5" stroke-linejoin="round"/>`),
   pause: svg(`<path d="M22 14v36M42 14v36" stroke="currentColor" stroke-width="10" stroke-linecap="round"/>`),
   rotate: svg(`<rect x="20" y="8" width="24" height="42" rx="5" fill="none" ${line('currentColor', 4)}/><path d="M10 40c2 10 10 16 20 17M30 57l-6-5M30 57l-6 4" fill="none" ${line('currentColor', 4)}/>`),
 };

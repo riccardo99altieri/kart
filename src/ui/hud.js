@@ -31,7 +31,8 @@ export class Hud {
     this.el = {
       place: $('#place'), lap: $('#lap'), item: $('#item'), itemIcon: $('#item-icon'), itemCount: $('#item-count'),
       steer: $('#steer'), needle: $('#needle'), charge: $('#charge'), big: $('#big'), hint: $('#hint'),
-      alarm: $('#alarm'), effects: $('#effects'), map: $('#map'), wrong: $('#wrong'), left: $('#arrow-l'), right: $('#arrow-r'), lines: $('#lines'),
+      alarm: $('#alarm'), effects: $('#effects'), map: $('#map'), wrong: $('#wrong'),
+      left: $('#arrow-l'), right: $('#arrow-r'), driftL: $('#drift-l'), driftR: $('#drift-r'), lines: $('#lines'),
     };
     this.t = 0;
     this.hintT = 0;
@@ -41,7 +42,7 @@ export class Hud {
     this.el.big.textContent = '';
     this.el.steer.style.setProperty('--zone', DRIFT.straightZone);
     this.prepareMap();
-    if (tutorial) this.hint('Tocca sinistra o destra per sterzare; doppio tocco per derapare', 60);
+    if (tutorial) this.hint('Usa le frecce in basso per sterzare, quelle sopra per derapare', 60);
   }
 
   prepareMap() {
@@ -105,7 +106,7 @@ export class Hud {
   teach(e) {
     if (this.lesson > 4) return;
     const mine = e.kart === this.me.id;
-    if (e.type === 'go' && this.lesson === 0) { this.lesson = 1; this.hint('Fai doppio tocco a sinistra o destra per entrare in derapata', 12); }
+    if (e.type === 'go' && this.lesson === 0) { this.lesson = 1; this.hint('Tocca la freccia derapata sopra quella normale per entrare in derapata', 12); }
     else if (mine && e.type === 'drift' && this.lesson === 1) { this.lesson = 2; this.hint('Resta in derapata o fai zigzag: azzurro, giallo, viola', 9); }
     else if (mine && e.type === 'level' && this.lesson === 2) { this.lesson = 3; this.hint('Raddrizza le ruote al centro e rilascia: parte il mini turbo', 9); }
     else if (mine && e.type === 'miniturbo' && this.lesson <= 3) { this.lesson = 4; this.hint('Perfetto! Più la fiamma è accesa, più il turbo è forte', 4); }
@@ -124,7 +125,7 @@ export class Hud {
     }
   }
 
-  update(dt, dir) {
+  update(dt, dir, drift = false) {
     const { el, me, race } = this;
     this.t += dt;
     if (this.hintT > 0 && (this.hintT -= dt) <= 0) el.hint.classList.remove('on');
@@ -154,8 +155,12 @@ export class Hud {
     set(el.steer, '--fill', fill.toFixed(3));
     const level = me.drifting ? String(me.level) : 'off';
     if (el.steer.dataset.level !== level) el.steer.dataset.level = level;
-    set(el.left, '.on', dir < 0);
-    set(el.right, '.on', dir > 0);
+    set(el.left, '.on', dir < 0 && !drift);
+    set(el.right, '.on', dir > 0 && !drift);
+    set(el.driftL, '.on', dir < 0 && drift);
+    set(el.driftR, '.on', dir > 0 && drift);
+    set(el.driftL, '.drifting', me.drifting && me.driftDir < 0);
+    set(el.driftR, '.drifting', me.drifting && me.driftDir > 0);
 
     // effetti a tempo
     const list = [

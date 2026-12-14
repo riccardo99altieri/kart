@@ -72,8 +72,14 @@
   <section id="race" class="screen">
     <div id="lines"></div>
     <div id="pad"></div>
-    <div id="arrow-l" class="arrow"></div>
-    <div id="arrow-r" class="arrow"></div>
+    <div class="arrows left" aria-hidden="true">
+      <div id="drift-l" class="arrow drift-arrow"><span class="arrow-icon"></span><b>DRIFT</b></div>
+      <div id="arrow-l" class="arrow turn-arrow"><span class="arrow-icon"></span></div>
+    </div>
+    <div class="arrows right" aria-hidden="true">
+      <div id="drift-r" class="arrow drift-arrow"><span class="arrow-icon"></span><b>DRIFT</b></div>
+      <div id="arrow-r" class="arrow turn-arrow"><span class="arrow-icon"></span></div>
+    </div>
     <div id="steer" data-level="off"><span class="zone"></span><i id="needle"></i></div>
     <div class="corner">
       <button id="pause" aria-label="Pausa"></button>
