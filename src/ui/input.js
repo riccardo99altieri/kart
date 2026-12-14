@@ -12,10 +12,11 @@ const KEYS = {
 };
 
 export class Input {
-  constructor(pad, { onItem, onPause, zones } = {}) {
+  constructor(pad, { onItem, onTrick, onPause, zones } = {}) {
     this.fingers = []; // [{ id, dir, drift, key }], l'ultimo comanda
     this.driftMods = new Set();
     this.onItem = onItem;
+    this.onTrick = onTrick;
     this.onPause = onPause;
     this.zones = zones;
     this.enabled = false;
@@ -43,6 +44,7 @@ export class Input {
       if (KEYS[e.code]) this.press(e.code, KEYS[e.code].dir, KEYS[e.code].drift, true);
       else if (DRIFT_MODS.has(e.code)) this.driftMods.add(e.code);
       else if (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'KeyW') this.onItem();
+      else if (e.code === 'KeyF' || e.code === 'KeyR' || e.code === 'KeyX') this.onTrick?.();
       else if (e.code === 'Escape' || e.code === 'KeyP') this.onPause();
       else return;
       e.preventDefault();

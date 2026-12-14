@@ -214,6 +214,22 @@ export function buildTrackView(track) {
     if (cs && cs.apronFront) drawCutSeg(cs.apronFront, c[0], 0);
     for (let i = 0; i + 1 < c.length; i++) drawCutSeg(c[i], c[i + 1], i);
   }
+  // --- chevron acrobazia sulle salite ---
+  for (const z of track.tricks ?? []) {
+    const w = road * 0.68;
+    const atV = (o) => [o.x, (o.y ?? 0) + 0.02, o.z];
+    [z.from - 0.5, z.from + 2.0, z.from + 4.5].forEach((s, idx) => {
+      const col = idx % 2 === 0 ? '#ffd21f' : '#ff7a1f';
+      const tipF = atV(track.at(s + 1.35, 0));
+      const tipB = atV(track.at(s + 0.5, 0));
+      const winFL = atV(track.at(s, -w));
+      const winBL = atV(track.at(s - 0.85, -w));
+      const winFR = atV(track.at(s, w));
+      const winBR = atV(track.at(s - 0.85, w));
+      mark.quad(winFL, tipF, tipB, winBL, col);
+      mark.quad(tipF, winFR, winBR, tipB, col);
+    });
+  }
   // traguardo a scacchi
   for (let r = 0; r < 3; r++) {
     for (let c = 0; c < 16; c++) {
@@ -263,6 +279,16 @@ export function buildTrackView(track) {
     wedge.setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
     wedge.computeVertexNormals();
     solid.push(part(wedge, '#ffd21f', { p: [mx, y, mz], r: [0, a, 0] }));
+    const accent = new THREE.BufferGeometry();
+    const av = [];
+    const sw = hw * 0.32;
+    const al = len * 0.42;
+    const ah0 = h * ((0.5 - 0.42)), ah1 = h * ((0.5 + 0.42));
+    const S0 = [-sw, ah0 + 0.03, -al], S1 = [sw, ah0 + 0.03, -al], S2 = [-sw, ah1 + 0.03, al], S3 = [sw, ah1 + 0.03, al];
+    av.push(...S0, ...S2, ...S1, ...S1, ...S2, ...S3);
+    accent.setAttribute('position', new THREE.Float32BufferAttribute(av, 3));
+    accent.computeVertexNormals();
+    solid.push(part(accent, '#ff7a1f', { p: [mx, y, mz], r: [0, a, 0] }));
     for (const sx of [-1, 1]) {
       solid.push(part(new THREE.ConeGeometry(0.55, 1.1, 4), C.wallTop, { p: [mx + Math.cos(a) * sx * (hw + 0.9), y + 0.55, mz - Math.sin(a) * sx * (hw + 0.9)] }));
     }

@@ -155,7 +155,7 @@ h1, h2 { font: 400 28px/1 var(--title); }
   --arrow-gap: clamp(8px, 2.2vh, 14px);
 }
 #pad { position: absolute; inset: 0; touch-action: none; }
-#race > :not(#pad, #item, .sheet, .corner) { pointer-events: none; }
+#race > :not(#pad, #item, #trick, .sheet, .corner) { pointer-events: none; }
 .corner { pointer-events: none; position: absolute; top: var(--st); left: var(--sl); display: flex; gap: 4px; align-items: flex-start; }
 #pause { pointer-events: auto; width: 46px; height: 46px; padding: 9px; border-radius: 14px; background: rgb(36 27 61 / .72); }
 #map { width: clamp(96px, 27vh, 150px); aspect-ratio: 1; margin-top: -8px; }
@@ -187,6 +187,24 @@ h1, h2 { font: 400 28px/1 var(--title); }
 .arrow.on { opacity: 1; transform: scale(1.08); background: rgb(255 210 31 / .28); border-color: var(--sun); color: var(--sun); }
 .drift-arrow.drifting { opacity: .95; border-color: var(--drift); box-shadow: 0 4px 0 rgb(27 18 56 / .75), 0 0 14px rgb(184 115 255 / .55); }
 .drift-arrow.on { opacity: 1; transform: scale(1.08); background: rgb(184 115 255 / .45); border-color: #f3e6ff; color: #fff; box-shadow: 0 4px 0 rgb(27 18 56 / .75), 0 0 18px var(--drift); }
+
+#trick {
+  position: absolute; left: calc(var(--sl) + var(--arrow-w) + 22px); bottom: calc(var(--sb) + 24px);
+  width: clamp(68px, 21vh, 104px); aspect-ratio: 1; border-radius: 50%;
+  background: rgb(36 27 61 / .5); border: 5px solid var(--cream); color: var(--cream); touch-action: none; opacity: .7;
+  transition: transform .08s, background-color .12s, border-color .12s, color .12s, opacity .12s, box-shadow .12s;
+}
+#trick-icon svg { width: 66%; margin: 17%; display: block; }
+#trick.ready {
+  background: var(--sun); border-color: var(--cream); color: var(--ink); opacity: 1;
+  box-shadow: 0 0 0 4px var(--ink), 0 0 22px rgb(255 210 31 / .65); animation: trick-pulse .55s ease-in-out infinite alternate;
+}
+#trick.active {
+  background: #27c6f5; border-color: var(--sun); color: var(--ink); opacity: 1;
+  box-shadow: 0 0 0 4px var(--ink), 0 0 24px rgb(39 198 245 / .8); transform: scale(1.1);
+}
+#trick:active { scale: .9; }
+@keyframes trick-pulse { from { scale: 1; } to { scale: 1.09; } }
 
 #item {
   position: absolute; right: calc(var(--sr) + var(--arrow-w) + 22px); bottom: calc(var(--sb) + 24px);
@@ -284,4 +302,4 @@ dialog input { height: 48px; border-radius: 12px; border: 2px solid var(--plum);
   #level button { padding: 0 5px; font-size: 12px; } #save { padding: 0 8px; font-size: 13.5px; } .panel { width: 52%; } #builds { right: 55%; }
 }
  @media (max-height: 420px) { .track svg { height: 44px; } }
-@media (prefers-reduced-motion: reduce) { #lines { display: none; } .logo h1, .mode { animation: none; } }
+@media (prefers-reduced-motion: reduce) { #lines { display: none; } .logo h1, .mode, #trick.ready { animation: none; } }

@@ -270,6 +270,7 @@ export function buildTrack(def) {
     def, pts, n, ds, length, road, wall, cut, cutHalf,
     barriers: def.barriers ?? [],
     ramps: def.ramps ?? [],
+    tricks: def.tricks ?? [],
     gaps,
     seaY: def.seaY ?? -9,
     flat: main.flat && (!cut || cut.flat),

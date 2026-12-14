@@ -1,4 +1,4 @@
-import { BUMP, DRIFT, GRAVITY, HIT, ITEM, SPEED, STEER } from './config.js';
+import { BUMP, DRIFT, GRAVITY, HIT, ITEM, SPEED, STEER, TRICK } from './config.js';
 import { buildParams } from './stats.js';
 import { segDist } from './track.js';
 import { clamp, wrapAngle } from './util.js';
@@ -23,11 +23,12 @@ export function createKart(id, build, extra = {}) {
     boostT: 0, boostMul: 1, boostSafe: false, // boostSafe: ignora il fuoristrada
     spin: 0, immune: 0, shrink: 0, shrinkMax: 1,
     energy: 0, plane: 0, plug: 0, tyres: 0, hops: 0,
+    trickBuf: 0, trickAir: false, tricking: false, trickT: 0, trickStyle: 0, trickDir: 1, trickCool: 0,
     item: null, roulette: 0,
     offroad: false, air: false,
     idx: -1, s: 0, lat: 0, cut: -1, prog: 0, rank: 1, lap: 1, finish: 0,
     stuck: 0, wrong: 0, scrape: 0,
-    stats: { hits: 0, boosts: [0, 0, 0], off: 0, walls: 0 },
+    stats: { hits: 0, boosts: [0, 0, 0], off: 0, walls: 0, tricks: 0 },
   };
 }
 
@@ -61,6 +62,7 @@ export function hitKart(k, emit, by = null, kind = '') {
   k.omega = 0;
   k.driftCmd = false;
   k.hops = 0;
+  clearTrick(k);
   k.stats.hits++;
   emit({ type: 'hit', kart: k.id, by: by?.id ?? -1, kind, x: k.x, y: k.y, z: k.z });
   return true;
@@ -249,11 +251,12 @@ export function stepKart(k, track, dt, emit) {
     }
   }
   useRamps(k, track, emit);
+  updateTrick(k, track, dt, emit);
   if (!overSea) collideWalls(k, track, dt, emit);
 }
 
 function tickTimers(k, dt) {
-  for (const t of ['scrape', 'boostT', 'immune', 'shrink', 'energy', 'plug', 'tyres']) if (k[t] > 0) k[t] = Math.max(0, k[t] - dt);
+  for (const t of ['scrape', 'boostT', 'immune', 'shrink', 'energy', 'plug', 'tyres', 'trickBuf', 'trickCool']) if (k[t] > 0) k[t] = Math.max(0, k[t] - dt);
   if (k.boostT === 0) k.boostSafe = false;
 }
 
@@ -273,6 +276,15 @@ function land(k, emit) {
   k.y = 0;
   k.vy = 0;
   k.air = false;
+  k.trickAir = false;
+  if (k.tricking) {
+    k.tricking = false;
+    k.trickT = 0;
+    k.trickCool = TRICK.cool;
+    boost(k, TRICK.boost.t, TRICK.boost.mul, TRICK.boost.safe);
+    k.stats.tricks++;
+    emit({ type: 'trickBoost', kart: k.id });
+  }
   if (k.hops > 0) {
     k.hops--;
     emit({ type: 'shockwave', kart: k.id, x: k.x, z: k.z });
@@ -289,9 +301,106 @@ function useRamps(k, track, emit) {
     const a = Math.atan2(r.b.x - r.a.x, r.b.z - r.a.z);
     if (Math.cos(wrapAngle(k.mh - a)) < 0.45) continue; // la si prende solo nel verso del salto
     k.air = true;
+    k.trickAir = true;
     k.vy = (r.vy ?? 7) * Math.min(1.35, k.v / 26);
     emit({ type: 'jump', kart: k.id });
     return;
+  }
+}
+
+function clearTrick(k) {
+  k.tricking = false;
+  k.trickT = 0;
+  k.trickAir = false;
+  k.trickBuf = 0;
+  k.trickCool = 0;
+}
+
+function inRangeS(s, from, to, len) {
+  const d = (((s - from) % len) + len) % len;
+  const span = (((to - from) % len) + len) % len;
+  return d <= span;
+}
+
+function findTrickZone(k, track, useCue = false) {
+  if (!track?.tricks?.length || !track.length || k.cut >= 0) return null;
+  const pt = track.at(k.s);
+  if (Math.cos(wrapAngle(k.mh - pt.a)) < 0.45) return null;
+  for (const z of track.tricks) {
+    if (!inRangeS(k.s, useCue ? (z.cueFrom ?? z.from) : z.from, z.to, track.length)) continue;
+    if (z.lat0 !== undefined && z.lat1 !== undefined) {
+      if (k.lat < Math.min(z.lat0, z.lat1) || k.lat > Math.max(z.lat0, z.lat1)) continue;
+    }
+    return z;
+  }
+  return null;
+}
+
+function approachingRamp(k, track) {
+  if (!track?.ramps?.length) return false;
+  for (const r of track.ramps) {
+    const dx = r.b.x - r.a.x, dz = r.b.z - r.a.z;
+    const len = Math.hypot(dx, dz) || 1;
+    const ux = dx / len, uz = dz / len;
+    const a = Math.atan2(dx, dz);
+    if (Math.cos(wrapAngle(k.mh - a)) < 0.35) continue;
+    const vx = k.x - r.a.x, vz = k.z - r.a.z;
+    const along = vx * ux + vz * uz;
+    const perp = Math.abs(-vx * uz + vz * ux);
+    if (along >= -16 && along <= len && perp <= r.half + 3) return true;
+  }
+  return false;
+}
+
+export function requestTrick(k) {
+  if (k.finish || k.spin > 0 || k.plane > 0) return false;
+  k.trickBuf = TRICK.buffer;
+  return true;
+}
+
+export function canCueTrick(k, track) {
+  if (k.finish || k.spin > 0 || k.plane > 0 || k.tricking || k.trickCool > 0) return false;
+  if (k.air) return !!k.trickAir;
+  if (k.v < TRICK.minSpeed) return false;
+  return !!findTrickZone(k, track, true) || approachingRamp(k, track);
+}
+
+export function canTrickNow(k, track) {
+  if (k.finish || k.spin > 0 || k.plane > 0 || k.tricking || k.trickCool > 0) return false;
+  if (k.air) return !!k.trickAir;
+  return k.v >= TRICK.minSpeed && !!findTrickZone(k, track, false);
+}
+
+function beginTrick(k, emit) {
+  stopDrift(k);
+  k.tricking = true;
+  k.trickT = 0;
+  k.trickBuf = 0;
+  k.trickStyle = (k.stats.tricks + k.id) % 3;
+  k.trickDir = k.steer ? Math.sign(k.steer) : ((k.stats.tricks + k.id) % 2 ? 1 : -1);
+  emit({ type: 'trick', kart: k.id, style: k.trickStyle });
+}
+
+function updateTrick(k, track, dt, emit) {
+  if (k.tricking) {
+    k.trickT += dt;
+    return;
+  }
+  if (k.trickBuf <= 0 || k.spin > 0 || k.plane > 0 || k.finish || k.trickCool > 0) return;
+  if (k.air && k.trickAir) {
+    k.vy = Math.min(TRICK.maxVy, Math.max(k.vy + TRICK.airPop, TRICK.airMinVy));
+    beginTrick(k, emit);
+    return;
+  }
+  if (!k.air && k.v >= TRICK.minSpeed) {
+    const z = findTrickZone(k, track, false);
+    if (!z) return;
+    const roadVy = Math.max(0, k.v * Math.tan(k.slope));
+    k.air = true;
+    k.trickAir = true;
+    k.vy = Math.min(TRICK.maxVy, Math.max(z.vy ?? TRICK.hopVy, roadVy + TRICK.slopeAdd));
+    emit({ type: 'jump', kart: k.id });
+    beginTrick(k, emit);
   }
 }
 
@@ -412,5 +521,6 @@ export function respawn(k, track, emit) {
     steer: 0, omega: 0, driftCmd: false, slope: 0, slide: 0, spin: 0, stuck: 0, wrong: 0, hops: 0, immune: 1.5,
   });
   stopDrift(k);
+  clearTrick(k);
   emit({ type: 'respawn', kart: k.id });
 }

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
-import { HIT } from '../sim/config.js';
+import { HIT, TRICK } from '../sim/config.js';
 import { buildLook } from '../sim/stats.js';
+import { wrapAngle } from '../sim/util.js';
 import { loft, merge, part, toon } from './geo.js';
 import { kartPart, paintMat, trimMat } from './kartModel.js';
 
@@ -49,7 +50,11 @@ export class KartView {
     this.rearMat = trimMat();
     this.planeMat = toon();
     this.kart = new THREE.Group();
-    this.tilt.add(this.kart);
+    this.stunt = new THREE.Group();
+    this.stunt.position.y = 0.55;
+    this.stunt.rotation.order = 'YXZ';
+    this.tilt.add(this.stunt);
+    this.stunt.add(this.kart);
     this.chassis = new THREE.Group();
     this.kart.add(this.chassis);
     this.driver = kartPart('Pilota', this.paint, this.trim);
@@ -97,6 +102,8 @@ export class KartView {
     this.pitch = 0;
     this.hopT = 0;
     this.wasDrifting = false;
+    this.wasTricking = false;
+    this.landT = 0;
     this.spinWheel = 0;
     this.scale = 1;
     this.t = Math.random() * 9;
@@ -158,7 +165,31 @@ export class KartView {
     const hopU = this.hopT > 0 ? 1 - this.hopT / 0.16 : 0;
     const hopY = this.hopT > 0 ? Math.sin(hopU * Math.PI) * 0.28 : 0;
     const hopStretch = this.hopT > 0 ? 1 + Math.sin(hopU * Math.PI) * 0.08 : 1;
-    this.kart.position.y = hopY;
+    this.kart.position.y = -0.55 + hopY;
+
+    if (k.tricking && !flying) {
+      const u = Math.min(1, (k.trickT || 0) / TRICK.animDur);
+      const e = u < 0.5 ? 2 * u * u : 1 - (-2 * u + 2) ** 2 / 2;
+      const d = k.trickDir || 1;
+      if (k.trickStyle === 0) {
+        this.stunt.rotation.set(-Math.sin(u * Math.PI) * 0.22, 0, e * Math.PI * 2 * d);
+      } else if (k.trickStyle === 1) {
+        this.stunt.rotation.set(-Math.sin(u * Math.PI) * 0.42, e * Math.PI * 2 * d, Math.sin(u * Math.PI) * 0.22 * d);
+      } else {
+        this.stunt.rotation.set(-e * Math.PI * 2, 0, 0);
+      }
+    } else {
+      if (this.wasTricking) this.landT = 0.14;
+      const kDecay = Math.exp(-18 * dt);
+      for (const axis of ['x', 'y', 'z']) {
+        const a = wrapAngle(this.stunt.rotation[axis]) * kDecay;
+        this.stunt.rotation[axis] = Math.abs(a) < 0.01 ? 0 : a;
+      }
+    }
+    this.wasTricking = !!k.tricking;
+    if (this.landT > 0) this.landT = Math.max(0, this.landT - dt);
+    const landU = this.landT > 0 ? 1 - this.landT / 0.14 : 0;
+    const landSquash = this.landT > 0 ? Math.sin(landU * Math.PI) * 0.12 : 0;
 
     // in derapata il muso entra nella curva seguendo lo sterzo, così lo zigzag attraverso 0 è fluido
     const slide = k.slide || 0;
@@ -181,7 +212,10 @@ export class KartView {
     const small = k.shrink > 0 ? 0.52 : 1;
     this.scale += (small - this.scale) * Math.min(1, 10 * dt);
     const bob = 1 + Math.sin(this.t * 34) * 0.006;
-    this.tilt.scale.set(this.base * this.scale, this.base * this.scale * bob * hopStretch, this.base * this.scale);
+    const sx = this.base * this.scale * (1 + landSquash * 0.6);
+    const sy = this.base * this.scale * bob * hopStretch * (1 - landSquash);
+    const sz = this.base * this.scale * (1 + landSquash * 0.6);
+    this.tilt.scale.set(sx, sy, sz);
 
     // ruote
     this.spinWheel += k.v * dt;

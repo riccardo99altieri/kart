@@ -1,5 +1,5 @@
 import { DRIFT } from './config.js';
-import { driftSteerFor, steerFor } from './kart.js';
+import { canTrickNow, driftSteerFor, requestTrick, steerFor } from './kart.js';
 import { useItem } from './items.js';
 import { clamp, wrapAngle } from './util.js';
 
@@ -17,6 +17,7 @@ export function createAi(rng, skill = 0.8) {
     drift: 0, // verso della derapata voluta
     useCut: false,
     decided: false,
+    trickTried: false,
     itemT: 0,
   };
 }
@@ -142,6 +143,14 @@ export function thinkAi(race, k, dt) {
   }
 
   thinkItem(race, k, dt, near, jumpIn);
+  if (canTrickNow(k, track)) {
+    if (!m.trickTried) {
+      m.trickTried = true;
+      if (rng() < 0.25 + 0.65 * m.skill) requestTrick(k);
+    }
+  } else if (!k.air) {
+    m.trickTried = false;
+  }
 }
 
 /** Sposta la traiettoria per prendere un blocco o schivare l'olio. */

@@ -79,7 +79,11 @@ const USE = {
     k.shrink = 0;
   },
   plane(race, k) {
-    Object.assign(k, { plane: ITEM.plane.t, shrink: 0, drifting: false, driftDir: 0, slide: 0, omega: 0, driftCmd: false, charge: 0, level: 0, hops: 0, air: false, vy: 0 });
+    Object.assign(k, {
+      plane: ITEM.plane.t, shrink: 0, drifting: false, driftDir: 0, slide: 0, omega: 0,
+      driftCmd: false, charge: 0, level: 0, hops: 0, air: false, vy: 0,
+      trickBuf: 0, trickAir: false, tricking: false, trickT: 0, trickCool: 0,
+    });
   },
   spring(race, k) {
     k.hops = 2;

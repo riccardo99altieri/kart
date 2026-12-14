@@ -1,15 +1,15 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { DRIFT, ITEM, STAT_POINTS, STEER, TICK } from '../src/sim/config.js';
+import { DRIFT, ITEM, STAT_POINTS, STEER, TICK, TRICK } from '../src/sim/config.js';
 import { ITEMS, rollItem, useItem } from '../src/sim/items.js';
-import { collideKarts, createKart, hitKart, stepKart } from '../src/sim/kart.js';
+import { canCueTrick, collideKarts, createKart, hitKart, requestTrick, stepKart } from '../src/sim/kart.js';
 import { createRace, stepRace } from '../src/sim/race.js';
 import { buildLook, buildParams, pointsUsed, sanitizeBuild } from '../src/sim/stats.js';
 import { makeRng } from '../src/sim/util.js';
 import { checkKart } from '../tools/check-kart.mjs';
 import { runRace, track } from '../tools/sim.mjs';
 import { buildTrack } from '../src/sim/track.js';
-import { TRACKS } from '../src/sim/tracks.js';
+import { EIGHT, TRACKS } from '../src/sim/tracks.js';
 import { createAi } from '../src/sim/ai.js';
 
 const EVEN = { weight: 5, speed: 5, accel: 5, drift: 5 };
@@ -401,4 +401,101 @@ test('ogni circuito si costruisce e si corre: nessuno resta fuori dal mondo', ()
       assert.equal(race.finished, karts.length, `${def.id}: non arrivano tutti, seme ${seed}`);
     }
   }
+});
+
+test("acrobazia sulla salitina iniziale di Grand'8: anticipo o cresta danno il mini turbo all'atterraggio", () => {
+  const eight = buildTrack(EIGHT);
+  for (const startS of [26, 35]) {
+    const k = moving();
+    const race = createRace({ track: eight, karts: [k], seed: 1, countdown: 0 });
+    race.boxes.length = 0;
+    const p = eight.at(startS, 0);
+    Object.assign(k, { x: p.x, z: p.z, gy: p.y, h: p.a, mh: p.a, s: startS, prog: startS, v: 30, idx: -1 });
+    assert.ok(canCueTrick(k, eight), `s=${startS} deve mostrare il cue`);
+    assert.ok(requestTrick(k));
+    let sawAirTrick = false;
+    let boostAtLand = null;
+    const ev = run(race, 1.8, () => {
+      if (k.tricking) sawAirTrick = true;
+      if (!boostAtLand && k.stats.tricks === 1) boostAtLand = { t: k.boostT, mul: k.boostMul, safe: k.boostSafe };
+    });
+    assert.ok(sawAirTrick, `s=${startS}: deve entrare in acrobazia`);
+    assert.ok(ev.some((e) => e.type === 'trick' && e.kart === k.id));
+    assert.ok(ev.some((e) => e.type === 'trickBoost' && e.kart === k.id));
+    assert.equal(k.stats.tricks, 1);
+    assert.ok(!k.tricking && !k.air);
+    assert.ok(boostAtLand && boostAtLand.t >= TRICK.boost.t - TICK && boostAtLand.mul === TRICK.boost.mul);
+  }
+});
+
+test("acrobazia sulla rampa della scorciatoia di Grand'8: anticipata o in volo dà turbo safe", () => {
+  const eight = buildTrack(EIGHT);
+  const ramp = eight.ramps[0];
+  const a = Math.atan2(ramp.b.x - ramp.a.x, ramp.b.z - ramp.a.z);
+  for (const mode of ['buffer', 'air']) {
+    const k = moving();
+    const race = createRace({ track: eight, karts: [k], seed: 2, countdown: 0 });
+    race.boxes.length = 0;
+    const x = ramp.a.x - Math.sin(a) * 5;
+    const z = ramp.a.z - Math.cos(a) * 5;
+    const loc = eight.locate(x, z);
+    Object.assign(k, { x, z, gy: eight.heightAt(loc.s), h: a, mh: a, s: loc.s, prog: loc.s, v: 30, idx: loc.i });
+    assert.ok(canCueTrick(k, eight), 'avvicinandosi alla rampa il pulsante si illumina');
+    if (mode === 'buffer') assert.ok(requestTrick(k));
+    let triggeredAir = false;
+    let boostAtLand = null;
+    const ev = run(race, 1.5, () => {
+      if (mode === 'air' && !triggeredAir && k.air) {
+        assert.ok(canCueTrick(k, eight));
+        assert.ok(requestTrick(k));
+        triggeredAir = true;
+      }
+      if (!boostAtLand && k.stats.tricks === 1) boostAtLand = { t: k.boostT, mul: k.boostMul, safe: k.boostSafe };
+    });
+    assert.ok(ev.some((e) => e.type === 'trick'));
+    assert.ok(ev.some((e) => e.type === 'trickBoost'));
+    assert.equal(k.stats.tricks, 1);
+    assert.ok(boostAtLand && boostAtLand.t >= TRICK.boost.t - TICK && boostAtLand.safe, 'il turbo della rampa deve valere anche sullo sterrato');
+  }
+});
+
+test('acrobazia: nulla su rettilineo piatto, contromano o se colpito in volo', () => {
+  const eight = buildTrack(EIGHT);
+  const flatK = moving();
+  const flatRace = createRace({ track: eight, karts: [flatK], seed: 3, countdown: 0 });
+  const fp = eight.at(120, 0);
+  Object.assign(flatK, { x: fp.x, z: fp.z, gy: fp.y, h: fp.a, mh: fp.a, s: 120, prog: 120, v: 30, idx: -1 });
+  assert.ok(!canCueTrick(flatK, eight));
+  requestTrick(flatK);
+  const flatEv = run(flatRace, 0.7);
+  assert.equal(flatEv.filter((e) => e.type === 'trick').length, 0);
+  assert.equal(flatK.boostT, 0);
+  assert.ok(!flatK.air);
+
+  // contromano sulla salita
+  const revK = moving();
+  const revRace = createRace({ track: eight, karts: [revK], seed: 4, countdown: 0 });
+  const cp = eight.at(35, 0);
+  Object.assign(revK, { x: cp.x, z: cp.z, gy: cp.y, h: cp.a + Math.PI, mh: cp.a + Math.PI, s: 35, prog: 35, v: 24, idx: -1 });
+  assert.ok(!canCueTrick(revK, eight));
+  requestTrick(revK);
+  const revEv = run(revRace, 0.7);
+  assert.equal(revEv.filter((e) => e.type === 'trick').length, 0);
+
+  // colpito a mezz'aria: annulla l'acrobazia e non dà turbo all'atterraggio
+  const hitK = moving();
+  const hitRace = createRace({ track: eight, karts: [hitK], seed: 5, countdown: 0 });
+  Object.assign(hitK, { x: cp.x, z: cp.z, gy: cp.y, h: cp.a, mh: cp.a, s: 35, prog: 35, v: 30, idx: -1 });
+  requestTrick(hitK);
+  let struck = false;
+  const hitEv = run(hitRace, 1.6, () => {
+    if (!struck && hitK.tricking) {
+      hitKart(hitK, hitRace.emit);
+      struck = true;
+    }
+  });
+  assert.ok(struck);
+  assert.equal(hitEv.filter((e) => e.type === 'trickBoost').length, 0);
+  assert.equal(hitK.stats.tricks, 0);
+  assert.equal(hitK.boostT, 0);
 });

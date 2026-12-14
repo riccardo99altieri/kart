@@ -100,6 +100,10 @@ export const EIGHT = {
   ramps: [
     { a: { x: -65.8, z: 101.3 }, b: { x: -62.3, z: 110.7 }, half: 3.5, vy: 7.5, height: 1.6 },
   ],
+  tricks: [
+    // salitina iniziale che porta sul ponte
+    { cueFrom: 21, from: 32, to: 41, vy: 8.5 },
+  ],
   shortcut: {
     half: 5.5,
     path: [

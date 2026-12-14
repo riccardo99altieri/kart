@@ -62,7 +62,7 @@ export class GarageView {
     this.scene.add(new THREE.Mesh(stand, toon()));
     this.view = new KartView(build, color);
     this.view.addTo(this.scene);
-    this.idle = { steer: 0, v: 0, plane: 0, drifting: false, driftDir: 0, slide: 0, air: false, vy: 0, slope: 0, spin: 0, shrink: 0, energy: 0, plug: 0, tyres: 0, immune: 0, boostT: 0, boostMul: 1, finish: 0, level: 0 };
+    this.idle = { steer: 0, v: 0, plane: 0, drifting: false, driftDir: 0, slide: 0, air: false, vy: 0, slope: 0, spin: 0, shrink: 0, energy: 0, plug: 0, tyres: 0, immune: 0, boostT: 0, boostMul: 1, finish: 0, level: 0, tricking: false, trickT: 0, trickStyle: 0, trickDir: 1 };
     this.angle = 0.7;
     this.drag = 0;
   }
@@ -189,6 +189,14 @@ export class RaceView {
       case 'jump':
         fx.puff(k.x, k.gy + 0.2, k.z, 6, '#ffffff', 4);
         break;
+      case 'trick':
+        fx.explode(k.x, k.y + k.gy + 0.4, k.z, '#ffd21f', 14, 7, k);
+        fx.ring(k.x, k.z, 3.2, '#ffd21f', k.y + k.gy + 0.2);
+        break;
+      case 'trickBoost':
+        fx.explode(k.x, k.gy + 0.25, k.z, '#ffaa1f', 16, 7, k);
+        fx.ring(k.x, k.z, 3.8, '#27c6f5', k.gy + 0.15);
+        break;
       case 'box':
         fx.explode(e.x, (e.y ?? 0) + 0.9, e.z, '#ffb400', 14, 7, k);
         break;
@@ -247,6 +255,17 @@ export class RaceView {
           fx.puff(p.x, p.y + 0.15, p.z, 1, k.cut >= 0 ? '#d9a066' : '#a5e07a', 1.6);
         }
       }
+    }
+    if (k.tricking && Math.random() < dt * 45) {
+      fx.sparks.add(k.x + (Math.random() - 0.5) * 0.9, k.y + k.gy + 0.4 + Math.random() * 0.4, k.z + (Math.random() - 0.5) * 0.9, {
+        floor: k.gy + 0.05,
+        vx: Math.sin(k.mh) * k.v * 0.75 + (Math.random() - 0.5) * 3,
+        vz: Math.cos(k.mh) * k.v * 0.75 + (Math.random() - 0.5) * 3,
+        vy: 1.5 + Math.random() * 2.5,
+        size: 0.09,
+        life: 0.35,
+        color: Math.random() < 0.5 ? '#ffd21f' : '#27c6f5',
+      });
     }
     if (k.energy > 0 && Math.random() < dt * 40) {
       fx.sparks.add(k.x + (Math.random() - 0.5) * 1.6, k.gy + 0.4 + Math.random(), k.z + (Math.random() - 0.5) * 1.6, {

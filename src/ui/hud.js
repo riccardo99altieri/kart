@@ -1,5 +1,6 @@
 import { DRIFT, ITEM } from '../sim/config.js';
 import { ITEMS } from '../sim/items.js';
+import { canCueTrick } from '../sim/kart.js';
 import { wrapAngle } from '../sim/util.js';
 import { ICONS } from './icons.js';
 
@@ -29,7 +30,7 @@ export class Hud {
     this.race = race;
     this.me = player;
     this.el = {
-      place: $('#place'), lap: $('#lap'), item: $('#item'), itemIcon: $('#item-icon'), itemCount: $('#item-count'),
+      place: $('#place'), lap: $('#lap'), trick: $('#trick'), item: $('#item'), itemIcon: $('#item-icon'), itemCount: $('#item-count'),
       steer: $('#steer'), needle: $('#needle'), charge: $('#charge'), big: $('#big'), hint: $('#hint'),
       alarm: $('#alarm'), effects: $('#effects'), map: $('#map'), wrong: $('#wrong'),
       left: $('#arrow-l'), right: $('#arrow-r'), driftL: $('#drift-l'), driftR: $('#drift-r'), lines: $('#lines'),
@@ -122,6 +123,9 @@ export class Hud {
     else if (mine && e.type === 'got' && !this.toldItem && this.lesson < 90) {
       this.toldItem = true;
       this.hint('Tocca il pulsante a destra per usare lo strumento', 4);
+    } else if (mine && e.type === 'trick' && !this.toldTrick && this.lesson < 90 && this.hintT <= 0) {
+      this.toldTrick = true;
+      this.hint("Bella acrobazia! Mini turbo all'atterraggio", 3);
     }
   }
 
@@ -145,6 +149,8 @@ export class Hud {
     }
     set(el.item, '.ready', !!me.item && me.roulette <= 0);
     set(el.item, '.rolling', me.roulette > 0);
+    set(el.trick, '.ready', !me.ai && canCueTrick(me, race.track));
+    set(el.trick, '.active', !!me.tricking);
 
     // indicatore delle ruote e carica della derapata
     set(el.needle, '--x', me.steer.toFixed(3));

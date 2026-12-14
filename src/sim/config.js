@@ -84,3 +84,16 @@ export const ITEM = {
 };
 
 export const GRAVITY = 32;
+
+export const TRICK = {
+  minSpeed: 12,
+  buffer: 0.5,        // anticipo del tocco prima della cresta/rampa (s)
+  cool: 0.45,         // attesa dopo l'atterraggio prima di un'altra acrobazia (s)
+  hopVy: 8.5,         // spinta verticale minima sulla cresta di una salita
+  slopeAdd: 4.5,      // spinta extra aggiunta alla componente verticale della salita
+  maxVy: 13.0,        // tetto alla spinta verticale (controllabile anche col nitro)
+  airPop: 1.0,        // guizzo extra quando si fa l'acrobazia già in volo da rampa
+  airMinVy: 5.5,      // velocità verticale minima garantita in aria per chiudere la capriola
+  animDur: 0.46,      // durata visiva della rotazione acrobatica (s)
+  boost: { t: 0.6, mul: 1.22, safe: true }, // piccolo mini turbo all'atterraggio (funziona anche sullo sterrato della scorciatoia)
+};

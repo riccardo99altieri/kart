@@ -3,7 +3,7 @@ import '@fontsource/nunito/latin-800.css';
 import './style.css';
 import { RACERS, STAT_POINTS, STEER, TICK } from './sim/config.js';
 import { createAi } from './sim/ai.js';
-import { createKart } from './sim/kart.js';
+import { createKart, requestTrick } from './sim/kart.js';
 import { createRace, stepRace, useItem } from './sim/race.js';
 import { buildTrack } from './sim/track.js';
 import { trackById } from './sim/tracks.js';
@@ -35,6 +35,7 @@ const trackFor = (id) => {
 };
 const input = new Input($('#pad'), {
   onItem: fire,
+  onTrick: doTrick,
   onPause: () => pause(!game?.paused),
   zones: { turnL: $('#arrow-l'), driftL: $('#drift-l'), turnR: $('#arrow-r'), driftR: $('#drift-r') },
 });
@@ -47,6 +48,7 @@ for (const [id, icon] of [
   ['#arrow-r .arrow-icon', UI.right],
   ['#drift-l .arrow-icon', UI.driftLeft],
   ['#drift-r .arrow-icon', UI.driftRight],
+  ['#trick-icon', UI.trick],
   ['#pause', UI.pause],
   ['#turn-icon', UI.rotate],
 ]) $(id).innerHTML = icon;
@@ -130,6 +132,10 @@ function pause(on) {
 
 function fire() {
   if (game && !game.paused && game.race.time > 0) useItem(game.race, game.me);
+}
+
+function doTrick() {
+  if (game && !game.paused && game.race.time > 0 && !game.me.ai) requestTrick(game.me);
 }
 
 function finishRace() {
@@ -217,6 +223,7 @@ async function goFullscreen() {
   }
 }
 
+$('#trick').addEventListener('pointerdown', (e) => { e.preventDefault(); doTrick(); });
 $('#item').addEventListener('pointerdown', (e) => { e.preventDefault(); fire(); });
 $('#pause').addEventListener('click', () => pause(true));
 $('#resume').addEventListener('click', () => pause(false));
@@ -252,7 +259,7 @@ loadKartModel().then(() => {
 
 if (import.meta.env.DEV) {
   window.kart = {
-    get game() { return game; }, input, stage, garage, fire,
+    get game() { return game; }, input, stage, garage, fire, trick: doTrick,
     /** Fa scorrere il gioco di `secs` secondi; `drive(me, race)` restituisce -1, 0 o 1. */
     async advance(secs, drive = 'auto') {
       manual = true;
