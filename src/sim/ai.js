@@ -239,6 +239,7 @@ function avoid(race, k, lat, look, wide = false, maxLat = 6.4) {
     }
     for (const e of race.enemies ?? []) {
       if (e.stun > 0) continue;
+      if (e.kind === 'thwomp' && e.phase === 'hover' && e.dropY > 4.5 && e.timer < e.interval - 0.5) continue;
       const dx = e.x - k.x, dz = e.z - k.z;
       const f = dx * fx + dz * fz;
       if (f < 2 || f > 38) continue;

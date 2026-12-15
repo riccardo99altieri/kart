@@ -47,8 +47,12 @@ function plot(def) {
   }
   for (const o of t.obstacles ?? []) r += `<circle cx="${o.x}" cy="${o.z}" r="${o.r}" fill="#80f"/>`;
   for (const e of t.enemies ?? []) {
-    const p = e.kind === 'piranha' ? e.anchor : e.waypoints[0];
-    r += `<circle cx="${p.x}" cy="${p.z}" r="${e.r}" fill="#e00"/>`;
+    if (e.kind === 'thwomp') {
+      r += `<rect x="${e.x - e.r}" y="${e.z - e.r}" width="${e.r * 2}" height="${e.r * 2}" fill="#241b3d" stroke="#f00" stroke-width="0.6"/>`;
+    } else {
+      const p = e.waypoints[0];
+      r += `<circle cx="${p.x}" cy="${p.z}" r="${e.r}" fill="#e00"/>`;
+    }
   }
   for (const b of t.barriers) r += `<line x1="${b.a.x}" y1="${b.a.z}" x2="${b.b.x}" y2="${b.b.z}" stroke="${b.y0 ? '#09f' : 'red'}" stroke-width="1.6"/>`;
   for (const b of t.ramps) r += `<line x1="${b.a.x}" y1="${b.a.z}" x2="${b.b.x}" y2="${b.b.z}" stroke="#f80" stroke-width="3"/>`;

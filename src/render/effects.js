@@ -92,6 +92,9 @@ export class Effects {
     this.ringGeo = new THREE.RingGeometry(0.82, 1, 40).rotateX(-Math.PI / 2);
     this.obstacleGeo = this.makeObstacle();
     this.obstacleGemGeo = new THREE.OctahedronGeometry(0.85, 0);
+    this.thwompBodyGeo = this.makeThwompBody();
+    this.thwompEyeGeo = this.makeThwompEyes();
+    this.thwompMarkGeo = this.makeThwompMark();
     this.t = 0;
   }
 
@@ -105,44 +108,80 @@ export class Effects {
     ]);
   }
 
-  makePiranha(e) {
+  makeThwompBody() {
+    const parts = [
+      // blocco principale in pietra cosmica e piastre facciali su entrambi i lati
+      part(new THREE.BoxGeometry(4.8, 5.2, 3.4), '#3d3a5c', { p: [0, 2.65, 0] }),
+      part(new THREE.BoxGeometry(4.1, 4.4, 3.72), '#57537d', { p: [0, 2.65, 0] }),
+      part(new THREE.BoxGeometry(5.1, 0.45, 3.7), '#ffd21f', { p: [0, 0.24, 0] }),
+      part(new THREE.BoxGeometry(5.1, 0.35, 3.7), '#ffd21f', { p: [0, 5.15, 0] }),
+    ];
+    // spuntoni laterali (3 per lato) e superiori (3 in alto) + angoli
+    for (const sx of [-1, 1]) {
+      for (const py of [1.2, 2.65, 4.1]) {
+        parts.push(part(new THREE.ConeGeometry(0.58, 1.35, 4), '#9ea7cc', {
+          p: [sx * 3.05, py, 0],
+          r: [0, 0, sx > 0 ? -Math.PI / 2 : Math.PI / 2],
+        }));
+      }
+      parts.push(part(new THREE.ConeGeometry(0.55, 1.25, 4), '#ffd21f', {
+        p: [sx * 2.75, 5.65, 0],
+        r: [0, 0, sx * -0.45],
+      }));
+    }
+    for (const px of [-1.4, 0, 1.4]) {
+      parts.push(part(new THREE.ConeGeometry(0.62, 1.4, 4), '#9ea7cc', { p: [px, 5.95, 0] }));
+    }
+    // espressione corrucciata su entrambi i fronti (+z e -z)
+    for (const sz of [-1, 1]) {
+      parts.push(
+        part(new THREE.BoxGeometry(1.45, 0.38, 0.22), '#1d1830', { p: [-0.95, 3.72, sz * 1.92], r: [0, 0, -0.26] }),
+        part(new THREE.BoxGeometry(1.45, 0.38, 0.22), '#1d1830', { p: [0.95, 3.72, sz * 1.92], r: [0, 0, 0.26] }),
+        part(new THREE.BoxGeometry(2.3, 0.88, 0.2), '#161126', { p: [0, 1.42, sz * 1.9] }),
+      );
+      for (const tx of [-0.72, 0, 0.72]) {
+        parts.push(
+          part(new THREE.BoxGeometry(0.42, 0.32, 0.24), '#f5f7ff', { p: [tx, 1.72, sz * 1.93] }),
+          part(new THREE.BoxGeometry(0.42, 0.32, 0.24), '#f5f7ff', { p: [tx, 1.12, sz * 1.93] }),
+        );
+      }
+    }
+    return merge(parts);
+  }
+
+  makeThwompEyes() {
+    return merge([
+      part(new THREE.BoxGeometry(0.75, 0.55, 0.16), '#ffffff', { p: [-0.92, 3.15, 1.92] }),
+      part(new THREE.BoxGeometry(0.75, 0.55, 0.16), '#ffffff', { p: [0.92, 3.15, 1.92] }),
+      part(new THREE.BoxGeometry(0.75, 0.55, 0.16), '#ffffff', { p: [-0.92, 3.15, -1.92] }),
+      part(new THREE.BoxGeometry(0.75, 0.55, 0.16), '#ffffff', { p: [0.92, 3.15, -1.92] }),
+    ]);
+  }
+
+  makeThwompMark() {
+    return merge([
+      part(new THREE.RingGeometry(2.55, 3.35, 8), '#ff5a2b', { r: [-Math.PI / 2, Math.PI / 8, 0], p: [0, 0.06, 0] }),
+      part(new THREE.CircleGeometry(2.55, 8), '#1f1538', { r: [-Math.PI / 2, Math.PI / 8, 0], p: [0, 0.05, 0] }),
+    ]);
+  }
+
+  makeThwomp(e) {
     const grp = new THREE.Group();
-    const mat = toon();
-    const pot = new THREE.Mesh(merge([
-      part(new THREE.CylinderGeometry(1.5, 1.15, 1.9, 10), '#ffd21f', { p: [0, 0.95, 0] }),
-      part(new THREE.CylinderGeometry(1.75, 1.75, 0.45, 10), '#ff8a1f', { p: [0, 1.95, 0] }),
-      part(new THREE.CylinderGeometry(1.35, 1.35, 0.15, 10), '#241b3d', { p: [0, 2.15, 0] }),
-    ]), mat);
-    pot.position.set(e.anchor.x, e.anchor.y, e.anchor.z);
-    grp.add(pot);
-
-    const stem = new THREE.Mesh(
-      part(new THREE.CylinderGeometry(0.32, 0.36, 1, 8), '#2cd16b', { p: [0, 0.5, 0] }),
-      mat,
+    const baseScale = (e.r ?? 3.4) / 3.4;
+    const shadow = new THREE.Mesh(
+      this.thwompMarkGeo,
+      new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.72, depthWrite: false, side: THREE.DoubleSide }),
     );
-    grp.add(stem);
+    shadow.scale.setScalar(baseScale);
+    grp.add(shadow);
 
-    const head = new THREE.Group();
-    const upperGeo = merge([
-      part(new THREE.SphereGeometry(1.45, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.54), '#ff2d6a'),
-      part(new THREE.SphereGeometry(0.35, 6, 6), '#ffd21f', { p: [0.85, 0.9, 0.4] }),
-      part(new THREE.SphereGeometry(0.35, 6, 6), '#ffd21f', { p: [-0.85, 0.9, 0.4] }),
-      part(new THREE.SphereGeometry(0.38, 6, 6), '#ffd21f', { p: [0, 1.25, -0.45] }),
-      part(new THREE.ConeGeometry(0.22, 0.5, 5), '#ffffff', { p: [0.65, -0.15, 1.15], r: [Math.PI, 0, 0] }),
-      part(new THREE.ConeGeometry(0.22, 0.5, 5), '#ffffff', { p: [-0.65, -0.15, 1.15], r: [Math.PI, 0, 0] }),
-      part(new THREE.ConeGeometry(0.22, 0.5, 5), '#ffffff', { p: [0, -0.15, 1.32], r: [Math.PI, 0, 0] }),
-    ]);
-    const lowerGeo = merge([
-      part(new THREE.SphereGeometry(1.38, 12, 8, 0, Math.PI * 2, Math.PI * 0.48, Math.PI * 0.52), '#ff2d6a'),
-      part(new THREE.TorusGeometry(1.38, 0.18, 6, 16), '#fff3d6', { p: [0, 0.04, 0], r: [Math.PI / 2, 0, 0] }),
-      part(new THREE.ConeGeometry(0.2, 0.45, 5), '#ffffff', { p: [0.42, 0.18, 1.12] }),
-      part(new THREE.ConeGeometry(0.2, 0.45, 5), '#ffffff', { p: [-0.42, 0.18, 1.12] }),
-    ]);
-    const upper = new THREE.Mesh(upperGeo, mat);
-    const lower = new THREE.Mesh(lowerGeo, mat);
-    head.add(upper, lower);
-    grp.add(head);
-    grp.userData = { kind: 'piranha', pot, stem, head, upper, lower };
+    const block = new THREE.Group();
+    const body = new THREE.Mesh(this.thwompBodyGeo, toon());
+    const eyes = new THREE.Mesh(this.thwompEyeGeo, new THREE.MeshBasicMaterial({ color: '#fff3a8' }));
+    block.add(body, eyes);
+    block.scale.setScalar(baseScale);
+    grp.add(block);
+    grp.userData = { kind: 'thwomp', block, eyes, shadow, baseScale };
     return grp;
   }
 
@@ -299,23 +338,27 @@ export class Effects {
     });
 
     this.sync(this.enemies, race.enemies ?? [], (e) => (
-      e.kind === 'piranha' ? this.makePiranha(e) : this.makePatrol(e)
+      e.kind === 'thwomp' ? this.makeThwomp(e) : this.makePatrol(e)
     ), (m, e) => {
-      if (e.kind === 'piranha') {
-        const { stem, head, upper, lower } = m.userData;
-        const bx = e.anchor.x, by = e.anchor.y + 1.8, bz = e.anchor.z;
-        const hx = e.x, hy = e.y + 2.2, hz = e.z;
-        const dx = hx - bx, dy = hy - by, dz = hz - bz;
-        const len = Math.max(0.4, Math.hypot(dx, dy, dz));
-        stem.position.set(bx, by, bz);
-        stem.scale.set(1, len, 1);
-        stem.quaternion.setFromUnitVectors(UP, V.set(dx, dy, dz).normalize());
-        head.position.set(hx, hy, hz);
-        head.rotation.y = e.a;
-        head.scale.setScalar(e.stun > 0 ? 0.45 : 1);
-        const jaw = e.chomp * 0.68;
-        upper.rotation.x = -jaw;
-        lower.rotation.x = jaw;
+      if (e.kind === 'thwomp') {
+        const { block, eyes, shadow, baseScale } = m.userData;
+        m.position.set(e.x, e.baseY, e.z);
+        m.rotation.y = e.a;
+        const jx = e.shake ? Math.sin(t * 58 + e.id) * 0.25 : 0;
+        const jz = e.shake ? Math.cos(t * 64 + e.id) * 0.16 : 0;
+        block.position.set(jx, e.dropY, jz);
+        if (e.stun > 0) {
+          block.rotation.y = t * 9;
+          block.scale.setScalar(baseScale * 0.65);
+        } else {
+          block.rotation.y = 0;
+          block.scale.setScalar(baseScale);
+        }
+        const angry = e.phase === 'warn' || e.phase === 'slam';
+        eyes.material.color.set(angry ? '#ff3020' : '#fff3a8');
+        const hFrac = Math.max(0, Math.min(1, e.dropY / (e.hoverH || 7.5)));
+        shadow.scale.setScalar(baseScale * (0.72 + 0.34 * (1 - hFrac)));
+        shadow.material.opacity = angry || e.phase === 'rest' ? 0.92 : 0.55;
       } else {
         m.position.set(e.x, e.y, e.z);
         m.rotation.y = e.stun > 0 ? t * 10 : e.a;

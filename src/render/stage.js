@@ -263,6 +263,14 @@ export class RaceView {
         fx.puff(e.x, e.y + 0.4, e.z, 10, '#fff3d6', 7);
         if (mine) this.shake = Math.max(this.shake, 0.5);
         break;
+      case 'thwompSlam': {
+        fx.ring(e.x, e.z, (e.r ?? 3.4) * 2.1, '#ffd21f', e.y + 0.12);
+        fx.puff(e.x, e.y + 0.35, e.z, 10, '#fff3d6', 6);
+        fx.explode(e.x, e.y + 0.3, e.z, '#ffd21f', 12, 6);
+        const d = Math.hypot(player.x - e.x, player.z - e.z);
+        if (d < 55) this.shake = Math.max(this.shake, 0.38 * (1 - d / 55));
+        break;
+      }
       case 'fall':
         fx.puff(e.x, e.y, e.z, 8, '#f4f8ff', 6);
         break;

@@ -14,19 +14,20 @@ export function initHazards(track) {
 
   const enemies = (track.enemies ?? []).map((e, i) => {
     const id = i + 1;
-    if (e.kind === 'piranha') {
-      const a = Math.atan2(e.strike.x - e.anchor.x, e.strike.z - e.anchor.z);
+    if (e.kind === 'thwomp') {
       return {
         ...e,
         id,
-        x: e.anchor.x,
-        y: e.anchor.y,
-        z: e.anchor.z,
-        a,
-        phase: 'idle',
-        timer: 0.8,
-        ext: 0,
-        chomp: 0,
+        x: e.x,
+        baseY: e.baseY,
+        dropY: e.hoverH,
+        y: e.baseY + e.hoverH,
+        z: e.z,
+        a: e.a,
+        phase: 'hover',
+        timer: e.phaseOffset ?? 0,
+        bobT: i * 1.1,
+        shake: 0,
         stun: 0,
       };
     }
@@ -50,7 +51,7 @@ export function initHazards(track) {
 }
 
 /**
- * Aggiorna nemici (Pianta Piranha e pattuglie su waypoint), rigenerazione ostacoli
+ * Aggiorna nemici (Thwomp e pattuglie su waypoint), rigenerazione ostacoli
  * e collisioni con i kart.
  */
 export function stepHazards(race, dt) {
@@ -63,7 +64,7 @@ export function stepHazards(race, dt) {
 
   for (const e of enemies) {
     if (e.stun > 0) e.stun = Math.max(0, e.stun - dt);
-    if (e.kind === 'piranha') stepPiranha(e, karts, dt);
+    if (e.kind === 'thwomp') stepThwomp(e, race, dt);
     else if (e.kind === 'patrol') stepPatrol(e, track, dt);
   }
 
@@ -101,7 +102,9 @@ export function stepHazards(race, dt) {
       const d2 = dx * dx + dz * dz;
       if (d2 >= minD * minD) continue;
       const ky = k.y + k.gy;
-      if (ky < e.y - 1.2 || ky > e.y + 3.8) continue;
+      const botPad = e.kind === 'thwomp' ? 1.8 : 1.2;
+      const topH = e.kind === 'thwomp' ? (e.h ?? 5.4) : 3.8;
+      if (ky < e.y - botPad || ky > e.y + topH) continue;
       if (isDangerous(k)) {
         e.stun = 5;
         race.emit({ type: 'hitEnemy', id: e.id, kart: k.id, x: e.x, y: e.y + 1.2, z: e.z });
@@ -116,82 +119,80 @@ export function stepHazards(race, dt) {
   }
 }
 
-function stepPiranha(e, karts, dt) {
+function stepThwomp(e, race, dt) {
+  const { karts } = race;
+  e.bobT += dt;
   if (e.stun > 0) {
-    e.ext = Math.max(0, e.ext - dt * 2.5);
-    e.chomp = 0;
-    e.phase = 'retract';
+    e.dropY = Math.min(e.hoverH + 2.0, e.dropY + dt * 14);
+    e.shake = 0;
+    e.phase = 'hover';
     e.timer = 0;
   } else {
     switch (e.phase) {
-      case 'idle': {
+      case 'hover': {
         e.timer += dt;
-        e.ext = 0;
-        e.chomp = 0;
-        const triggered = karts.some((k) => {
+        e.shake = 0;
+        e.dropY = e.hoverH + Math.sin(e.bobT * 2.6) * 0.25;
+        const triggered = e.timer >= 0.45 && karts.some((k) => {
           if (k.finish || k.flight) return false;
-          const ds = (k.x - e.strike.x) ** 2 + (k.z - e.strike.z) ** 2;
-          const da = (k.x - e.anchor.x) ** 2 + (k.z - e.anchor.z) ** 2;
-          return Math.min(ds, da) <= e.triggerR * e.triggerR;
+          const d2 = (k.x - e.x) ** 2 + (k.z - e.z) ** 2;
+          return d2 <= e.triggerR * e.triggerR;
         });
         if (triggered || e.timer >= e.interval) {
-          e.phase = 'windup';
+          e.phase = 'warn';
           e.timer = 0;
         }
         break;
       }
-      case 'windup': {
+      case 'warn': {
         e.timer += dt;
-        const u = clamp(e.timer / 0.30, 0, 1);
-        e.ext = -0.06 * Math.sin(u * Math.PI);
-        e.chomp = u;
-        if (e.timer >= 0.30) {
-          e.phase = 'lunge';
+        const u = clamp(e.timer / 0.36, 0, 1);
+        e.dropY = e.hoverH + Math.sin(u * Math.PI) * 0.55;
+        e.shake = 1;
+        if (e.timer >= 0.36) {
+          e.phase = 'slam';
           e.timer = 0;
         }
         break;
       }
-      case 'lunge': {
+      case 'slam': {
         e.timer += dt;
-        const u = clamp(e.timer / 0.28, 0, 1);
-        e.ext = u * u * (3 - 2 * u);
-        e.chomp = 1 - u;
-        if (e.timer >= 0.28) {
-          e.phase = 'hold';
+        const u = clamp(e.timer / 0.24, 0, 1);
+        e.dropY = e.hoverH * (1 - u * u);
+        e.shake = 0;
+        if (e.timer >= 0.24) {
+          e.dropY = 0;
+          e.phase = 'rest';
           e.timer = 0;
-          e.ext = 1;
+          race.emit({ type: 'thwompSlam', id: e.id, x: e.x, y: e.baseY, z: e.z, r: e.r });
         }
         break;
       }
-      case 'hold': {
+      case 'rest': {
         e.timer += dt;
-        e.ext = 1;
-        e.chomp = Math.max(0, Math.sin(e.timer * 14) * 0.35);
-        if (e.timer >= 0.45) {
-          e.phase = 'retract';
+        e.dropY = 0;
+        e.shake = 0;
+        if (e.timer >= 0.85) {
+          e.phase = 'rise';
           e.timer = 0;
         }
         break;
       }
-      case 'retract': {
+      case 'rise': {
         e.timer += dt;
-        const u = clamp(e.timer / 0.65, 0, 1);
-        e.ext = 1 - u * u * (3 - 2 * u);
-        e.chomp = 0;
-        if (e.timer >= 0.65) {
-          e.phase = 'idle';
+        const u = clamp(e.timer / 1.25, 0, 1);
+        e.dropY = e.hoverH * (u * u * (3 - 2 * u));
+        e.shake = 0;
+        if (e.timer >= 1.25) {
+          e.dropY = e.hoverH;
+          e.phase = 'hover';
           e.timer = 0;
-          e.ext = 0;
         }
         break;
       }
     }
   }
-  const t = clamp(e.ext, -0.1, 1);
-  e.x = e.anchor.x + (e.strike.x - e.anchor.x) * t;
-  e.z = e.anchor.z + (e.strike.z - e.anchor.z) * t;
-  const arc = t > 0 ? Math.sin(t * Math.PI) * 0.9 : 0;
-  e.y = e.anchor.y + (e.strike.y - e.anchor.y) * t + arc;
+  e.y = e.baseY + e.dropY;
 }
 
 function stepPatrol(e, track, dt) {
@@ -250,7 +251,8 @@ export function hitHazardsByLaser(race, l) {
     if (e.stun > 0) continue;
     const d2 = (e.x - l.x) ** 2 + (e.z - l.z) ** 2;
     if (d2 > (e.r + 0.5) ** 2) continue;
-    if (l.y < e.y - 0.8 || l.y > e.y + 3.6) continue;
+    const topH = e.kind === 'thwomp' ? (e.h ?? 5.4) : 3.6;
+    if (l.y < e.y - 0.8 || l.y > e.y + topH) continue;
     e.stun = 5;
     race.emit({ type: 'hitEnemy', id: e.id, kart: l.owner, x: e.x, y: e.y + 1.2, z: e.z });
     l.dead = true;
@@ -272,6 +274,7 @@ export function hitHazardsByShockwave(race, e) {
   }
   for (const en of race.enemies) {
     if (en.stun > 0) continue;
+    if (en.kind === 'thwomp' && en.dropY > 4.5) continue;
     if (Math.hypot(en.x - e.x, en.z - e.z) < rad + en.r) {
       en.stun = 5;
       race.emit({ type: 'hitEnemy', id: en.id, kart: e.kart, x: en.x, y: en.y + 1.2, z: en.z });

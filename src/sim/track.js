@@ -887,10 +887,21 @@ export function buildTrack(def) {
     return { ...o, x: p.x, y: p.y, z: p.z, r: o.r ?? 2.5, h: o.h ?? 3.6, destructible: o.destructible ?? true };
   });
   track.enemies = (def.enemies ?? []).map((e) => {
-    if (e.kind === 'piranha') {
-      const anchor = track.at(e.s, e.anchorLat);
-      const strike = track.at(e.s, e.strikeLat ?? 0);
-      return { ...e, anchor, strike, r: e.r ?? 3.0, triggerR: e.triggerR ?? 18, interval: e.interval ?? 2.5 };
+    if (e.kind === 'thwomp') {
+      const p = track.at(e.s, e.lat ?? 0);
+      return {
+        ...e,
+        x: p.x,
+        baseY: p.y,
+        z: p.z,
+        a: p.a + Math.PI, // rivolto verso i kart in arrivo
+        r: e.r ?? 3.4,
+        h: e.h ?? 5.4,
+        hoverH: e.hoverH ?? 7.5,
+        triggerR: e.triggerR ?? 28,
+        interval: e.interval ?? 2.4,
+        phaseOffset: e.phaseOffset ?? 0,
+      };
     }
     const waypoints = e.waypoints.map((w) => {
       const p = track.at(w.s, w.lat ?? 0);

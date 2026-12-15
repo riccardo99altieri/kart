@@ -328,38 +328,117 @@ export const LUNGOLARGO = {
     boxes: [0.5], // IB7
   },
   jumps: [
+    { s: 290, lat: 0, len: 7, half: 4.8, vy: 9.5, height: 1.7, box: true },
+    { s: 605, lat: -9, len: 7, half: 4.5, vy: 10.0, height: 1.8, box: true },
+    { s: 605, lat: 9, len: 7, half: 4.5, vy: 10.0, height: 1.8, box: true },
+    { s: 940, lat: -8, len: 7, half: 4.5, vy: 9.8, height: 1.8, box: true },
     { s: 1291, lat: 0, len: 7, half: 5.5, vy: 10.5, height: 1.9, box: true },                 // J1
+    { s: 1580, lat: 0, len: 7, half: 5.0, vy: 10.0, height: 1.8, box: true },
+    { s: 1825, lat: -9, len: 7, half: 4.5, vy: 9.5, height: 1.7, box: true },
+    { s: 1825, lat: 9, len: 7, half: 4.5, vy: 9.5, height: 1.7, box: true },
     { s: 2300, lat: -15.5, len: 8, half: 5.0, vy: 13.5, minV: 28, height: 2.1, box: true, aimCut: true }, // J2 -> SC1
+    { s: 2795, lat: 0, len: 7, half: 5.2, vy: 10.0, height: 1.8, box: true },
     { s: 2965, lat: 0, len: 9, half: 20, vy: 17.5, minV: 32, height: 2.6, box: true, launch: true },      // J3 (tutta larghezza)
+    { s: 3305, lat: -9, len: 7, half: 4.5, vy: 10.2, height: 1.8, box: true },
+    { s: 3305, lat: 9, len: 7, half: 4.5, vy: 10.2, height: 1.8, box: true },
+    { s: 3695, lat: 0, len: 8, half: 6.0, vy: 11.0, height: 2.0, box: true },
   ],
   pads: [
-    { s: 229, lat: -10, len: 9, half: 3.0, t: 1.2, mul: 1.36 },   // B1
-    { s: 385, lat: 12, len: 9, half: 3.0, t: 1.2, mul: 1.36 },    // B2
-    { s: 1093, lat: 7, len: 9, half: 3.0, t: 1.2, mul: 1.36 },    // B3
-    { s: 1197, lat: -10, len: 9, half: 3.0, t: 1.2, mul: 1.36 },  // B4
-    { s: 1405, lat: 0, len: 9, half: 3.0, t: 1.2, mul: 1.36 },    // B5
-    { s: 1530, lat: 12.5, len: 9, half: 3.0, t: 1.2, mul: 1.36 }, // B6
-    { s: 1530, lat: -10.5, len: 9, half: 3.0, t: 1.2, mul: 1.36 },// B7
-    { s: 2331, lat: 0, len: 9, half: 3.0, t: 1.2, mul: 1.36 },    // B8
-    { s: 3102, lat: 13, len: 9, half: 3.0, t: 1.2, mul: 1.36 },   // B9
-    { s: 3226, lat: -11, len: 9, half: 3.0, t: 1.2, mul: 1.36 },  // B10
-    { s: 3351, lat: 12.5, len: 9, half: 3.0, t: 1.2, mul: 1.36 }, // B11
-    { s: 3507, lat: -11, len: 9, half: 3.0, t: 1.2, mul: 1.36 },  // B12
+    // Sezione 1
+    { s: 135, lat: -9, len: 9, half: 3.0, t: 1.1, mul: 1.33 },
+    { s: 135, lat: 9, len: 9, half: 3.0, t: 1.1, mul: 1.33 },
+    { s: 229, lat: -10, len: 9, half: 3.0, t: 1.1, mul: 1.33 },   // B1
+    { s: 229, lat: 10, len: 9, half: 3.0, t: 1.1, mul: 1.33 },
+    { s: 385, lat: 12, len: 9, half: 3.0, t: 1.1, mul: 1.33 },    // B2
+    { s: 385, lat: -12, len: 9, half: 3.0, t: 1.1, mul: 1.33 },
+    { s: 530, lat: -13, len: 9, half: 3.0, t: 1.1, mul: 1.33 },
+    { s: 685, lat: 0, len: 9, half: 3.0, t: 1.1, mul: 1.33 },
+    { s: 835, lat: 0, len: 11, half: 3.5, t: 2.0, mul: 1.46, strong: true },
+    { s: 1035, lat: -13, len: 9, half: 3.0, t: 1.1, mul: 1.33 },
+    { s: 1093, lat: 7, len: 9, half: 3.0, t: 1.1, mul: 1.33 },    // B3
+    { s: 1197, lat: -10, len: 9, half: 3.0, t: 1.1, mul: 1.33 },  // B4
+    { s: 1197, lat: 10, len: 9, half: 3.0, t: 1.1, mul: 1.33 },
+    // Sezione 2
+    { s: 1365, lat: -11, len: 9, half: 3.0, t: 1.1, mul: 1.33 },
+    { s: 1365, lat: 11, len: 9, half: 3.0, t: 1.1, mul: 1.33 },
+    { s: 1405, lat: 0, len: 9, half: 3.0, t: 1.1, mul: 1.33 },    // B5
+    { s: 1530, lat: 12.5, len: 9, half: 3.0, t: 1.1, mul: 1.33 }, // B6
+    { s: 1530, lat: -10.5, len: 9, half: 3.0, t: 1.1, mul: 1.33 },// B7
+    { s: 1645, lat: -13, len: 9, half: 3.0, t: 1.1, mul: 1.33 },
+    { s: 1645, lat: 13, len: 9, half: 3.0, t: 1.1, mul: 1.33 },
+    { s: 1920, lat: 0, len: 9, half: 3.0, t: 1.1, mul: 1.33 },
+    { s: 2010, lat: -12, len: 9, half: 3.0, t: 1.1, mul: 1.33 },
+    { s: 2010, lat: 12, len: 9, half: 3.0, t: 1.1, mul: 1.33 },
+    { s: 2100, lat: 0, len: 9, half: 3.0, t: 1.1, mul: 1.33 },
+    { s: 2235, lat: -14, len: 9, half: 3.0, t: 1.1, mul: 1.33 },
+    { s: 2235, lat: 9, len: 9, half: 3.0, t: 1.1, mul: 1.33 },
+    { s: 2331, lat: 0, len: 9, half: 3.0, t: 1.1, mul: 1.33 },    // B8
+    { s: 2331, lat: 12, len: 9, half: 3.0, t: 1.1, mul: 1.33 },
+    { s: 2475, lat: -6, len: 9, half: 3.0, t: 1.1, mul: 1.33 },
+    { s: 2475, lat: 10, len: 9, half: 3.0, t: 1.1, mul: 1.33 },
+    { s: 2605, lat: -12.5, len: 9, half: 3.0, t: 1.1, mul: 1.33 },
+    { s: 2605, lat: 12.5, len: 9, half: 3.0, t: 1.1, mul: 1.33 },
+    // Sezione 3
+    { s: 2730, lat: -10, len: 9, half: 3.0, t: 1.1, mul: 1.33 },
+    { s: 2730, lat: 10, len: 9, half: 3.0, t: 1.1, mul: 1.33 },
+    { s: 2855, lat: -8, len: 9, half: 3.0, t: 1.1, mul: 1.33 },
+    { s: 2855, lat: 8, len: 9, half: 3.0, t: 1.1, mul: 1.33 },
+    { s: 3060, lat: -11, len: 9, half: 3.0, t: 1.1, mul: 1.33 },
+    { s: 3060, lat: 0, len: 9, half: 3.0, t: 1.1, mul: 1.33 },
+    { s: 3060, lat: 11, len: 9, half: 3.0, t: 1.1, mul: 1.33 },
+    { s: 3102, lat: 13, len: 9, half: 3.0, t: 1.1, mul: 1.33 },   // B9
+    { s: 3102, lat: -13, len: 9, half: 3.0, t: 1.1, mul: 1.33 },
+    { s: 3226, lat: -11, len: 9, half: 3.0, t: 1.1, mul: 1.33 },  // B10
+    { s: 3351, lat: 12.5, len: 9, half: 3.0, t: 1.1, mul: 1.33 }, // B11
+    { s: 3351, lat: -12.5, len: 9, half: 3.0, t: 1.1, mul: 1.33 },
+    { s: 3507, lat: -11, len: 9, half: 3.0, t: 1.1, mul: 1.33 },  // B12
+    { s: 3507, lat: 11, len: 9, half: 3.0, t: 1.1, mul: 1.33 },
     { s: 3643, lat: 11.5, len: 11, half: 3.5, t: 2.0, mul: 1.48, strong: true }, // B13 potente
-    { s: 3830, lat: 0, len: 9, half: 3.0, t: 1.2, mul: 1.36 },    // B14
+    { s: 3643, lat: -11.5, len: 11, half: 3.5, t: 2.0, mul: 1.48, strong: true },
+    { s: 3755, lat: -13, len: 9, half: 3.0, t: 1.1, mul: 1.33 },
+    { s: 3755, lat: 13, len: 9, half: 3.0, t: 1.1, mul: 1.33 },
+    { s: 3830, lat: 0, len: 9, half: 3.0, t: 1.1, mul: 1.33 },    // B14
+    { s: 3885, lat: -9, len: 9, half: 3.0, t: 1.1, mul: 1.33 },
+    { s: 3885, lat: 9, len: 9, half: 3.0, t: 1.1, mul: 1.33 },
   ],
   obstacles: [
     { s: 645, lat: -5.5, r: 2.5, h: 3.6, destructible: true },   // O1
+    { s: 645, lat: 5.5, r: 2.5, h: 3.6, destructible: true },
+    { s: 440, lat: -6, r: 2.5, h: 3.6, destructible: true },
+    { s: 440, lat: 6, r: 2.5, h: 3.6, destructible: true },
     { s: 978, lat: 6, r: 2.5, h: 3.6, destructible: true },      // O2
+    { s: 978, lat: -12, r: 2.5, h: 3.6, destructible: true },
+    { s: 1145, lat: -3, r: 2.5, h: 3.6, destructible: true },
+    { s: 1145, lat: 11, r: 2.5, h: 3.6, destructible: true },
+    { s: 1245, lat: -11, r: 2.5, h: 3.6, destructible: true },
+    { s: 1245, lat: 11, r: 2.5, h: 3.6, destructible: true },
+    { s: 1455, lat: -7, r: 2.5, h: 3.6, destructible: true },
+    { s: 1455, lat: 7, r: 2.5, h: 3.6, destructible: true },
     { s: 1728, lat: -13, r: 2.5, h: 3.6, destructible: true },   // O4
     { s: 1728, lat: 11.5, r: 2.5, h: 3.6, destructible: true },  // O3
+    { s: 1728, lat: -0.5, r: 2.5, h: 3.6, destructible: true },
+    { s: 2150, lat: -8, r: 2.5, h: 3.6, destructible: true },
+    { s: 2150, lat: 8, r: 2.5, h: 3.6, destructible: true },
+    { s: 2425, lat: -9, r: 2.5, h: 3.6, destructible: true },
+    { s: 2425, lat: 5, r: 2.5, h: 3.6, destructible: true },
+    { s: 2545, lat: -10, r: 2.5, h: 3.6, destructible: true },
+    { s: 2545, lat: 9, r: 2.5, h: 3.6, destructible: true },
+    { s: 2795, lat: -12, r: 2.5, h: 3.6, destructible: true },
+    { s: 2795, lat: 12, r: 2.5, h: 3.6, destructible: true },
+    { s: 3130, lat: -6, r: 2.5, h: 3.6, destructible: true },
+    { s: 3130, lat: 6, r: 2.5, h: 3.6, destructible: true },
+    { s: 3395, lat: -12, r: 2.5, h: 3.6, destructible: true },
+    { s: 3395, lat: 12, r: 2.5, h: 3.6, destructible: true },
     { s: 3497, lat: 0, r: 2.5, h: 3.6, destructible: true },     // O5
     { s: 3830, lat: -12, r: 2.5, h: 3.6, destructible: true },   // O6
     { s: 3830, lat: 12.5, r: 2.5, h: 3.6, destructible: true },  // O7
     { s: 3924, lat: 0, r: 2.5, h: 3.6, destructible: true },     // O8
+    { s: 3924, lat: -13, r: 2.5, h: 3.6, destructible: true },
+    { s: 3924, lat: 13, r: 2.5, h: 3.6, destructible: true },
   ],
   enemies: [
-    { kind: 'piranha', s: 1645, anchorLat: 15.5, strikeLat: 0.5, r: 3.0, triggerR: 18, interval: 2.5 }, // E1
+    // E1 a metà pista: Thwomp
+    { kind: 'thwomp', s: 1645, lat: 0.5, r: 3.5, hoverH: 7.5, triggerR: 28, interval: 2.3, phaseOffset: 0 }, // E1
     {
       kind: 'patrol', speed: 9.5, r: 2.8, style: 'crab',
       waypoints: [
@@ -381,11 +460,45 @@ export const LUNGOLARGO = {
         { s: 1915, lat: 12 }, { s: 2113, lat: -15 }, { s: 2102, lat: 12 },
       ],
     }, // E4
+    // Altri Thwomp lungo le 3 sezioni
+    { kind: 'thwomp', s: 720, lat: -7.5, r: 3.4, hoverH: 7.5, triggerR: 28, interval: 2.5, phaseOffset: 0 },
+    { kind: 'thwomp', s: 748, lat: 7.5, r: 3.4, hoverH: 7.5, triggerR: 28, interval: 2.5, phaseOffset: 1.5 },
+    { kind: 'thwomp', s: 2605, lat: 0, r: 3.4, hoverH: 7.5, triggerR: 28, interval: 2.4, phaseOffset: 0.8 },
+    { kind: 'thwomp', s: 3425, lat: -7.5, r: 3.4, hoverH: 7.5, triggerR: 28, interval: 2.3, phaseOffset: 0.3 },
+    { kind: 'thwomp', s: 3455, lat: 7.5, r: 3.4, hoverH: 7.5, triggerR: 28, interval: 2.3, phaseOffset: 1.6 },
+    { kind: 'thwomp', s: 3755, lat: 0, r: 3.5, hoverH: 7.5, triggerR: 28, interval: 2.2, phaseOffset: 0.6 },
+    // Altre pattuglie in Sezione 1 e Sezione 3
+    {
+      kind: 'patrol', speed: 8.8, r: 2.8, style: 'crab',
+      waypoints: [
+        { s: 475, lat: -12 }, { s: 500, lat: 12 }, { s: 535, lat: -8 }, { s: 515, lat: 13 },
+      ],
+    },
+    {
+      kind: 'patrol', speed: 5.2, r: 2.8, style: 'slow',
+      waypoints: [
+        { s: 1020, lat: 11 }, { s: 1060, lat: -9 }, { s: 1105, lat: 8 }, { s: 1055, lat: 12 },
+      ],
+    },
+    {
+      kind: 'patrol', speed: 9.2, r: 2.8, style: 'crab',
+      waypoints: [
+        { s: 3170, lat: -13 }, { s: 3200, lat: 12 }, { s: 3240, lat: -10 }, { s: 3210, lat: 13 },
+      ],
+    },
+    {
+      kind: 'patrol', speed: 5.4, r: 2.8, style: 'slow',
+      waypoints: [
+        { s: 3550, lat: 12 }, { s: 3585, lat: -11 }, { s: 3620, lat: 10 }, { s: 3575, lat: 0 },
+      ],
+    },
   ],
   boxRows: [
     { s: 354, lats: [-13, -6.5, 0, 6.5, 13] },  // IB1
+    { s: 575, lats: [-13, -6.5, 0, 6.5, 13] },
     { s: 780, lats: [-13, -6.5, 0, 6.5, 13] },  // IB2
     { s: 895, lats: [-13, -6.5, 0, 6.5, 13] },  // IB3
+    { s: 1490, lats: [-13, -6.5, 0, 6.5, 13] },
     { s: 1780, lats: [-13, -6.5, 0, 6.5, 13] }, // IB4
     { s: 2196, lats: [-13, -6.5, 0, 6.5, 13] }, // IB5
     { s: 2363, lats: [-13, -6.5, 0, 6.5, 13] }, // IB6

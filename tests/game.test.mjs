@@ -788,11 +788,17 @@ test('Circuito Lungolargo: rampa J2 lancia sulla scorciatoia SC1', () => {
   assert.ok(t.cutTo - t.cutFrom > t.cut.length + 25, 'SC1 deve far risparmiare strada');
 });
 
-test('Circuito Lungolargo: pannelli boost (incluso B13 potente), ostacoli O1-O8 e nemici E1-E4', () => {
+test('Circuito Lungolargo: pista densa con pannelli boost (incluso B13 potente), rampe, ostacoli e Thwomp E1', () => {
   const t = buildTrack(LUNGOLARGO);
-  assert.equal(t.pads.length, 14);
-  assert.equal(t.obstacles.length, 8);
-  assert.equal(t.enemies.length, 4);
+  assert.ok(t.pads.length >= 40, `pads=${t.pads.length}`);
+  assert.ok(t.ramps.length >= 12, `ramps=${t.ramps.length}`);
+  assert.ok(t.obstacles.length >= 25, `obstacles=${t.obstacles.length}`);
+  assert.ok(t.enemies.length >= 12, `enemies=${t.enemies.length}`);
+  const thwomps = t.enemies.filter((e) => e.kind === 'thwomp');
+  const patrols = t.enemies.filter((e) => e.kind === 'patrol');
+  assert.ok(thwomps.length >= 6, `thwomps=${thwomps.length}`);
+  assert.ok(patrols.length >= 6, `patrols=${patrols.length}`);
+  assert.equal(t.enemies.filter((e) => e.kind === 'piranha').length, 0);
 
   // pannello B13 potente da 2s
   const strongPad = t.pads.find((p) => p.strong);
@@ -831,20 +837,65 @@ test('Circuito Lungolargo: pannelli boost (incluso B13 potente), ostacoli O1-O8 
   const laserEv = run(rl, 0.8);
   assert.ok(laserEv.some((e) => e.type === 'smashObstacle'), 'laser verde distrugge ostacolo');
 
-  // nemico E1 (Pianta Piranha) si attiva ed esce verso il centro; E2-E4 pattugliano
-  const rn = createRace({ track: t, karts: [moving()], seed: 1, countdown: 0 });
+  // nemico E1 (Thwomp a metà pista): sospeso si passa sotto, poi si schianta e risale; E2-E3 pattugliano
+  const kUnder = moving();
+  const rn = createRace({ track: t, karts: [kUnder], seed: 1, countdown: 0 });
   const e1 = rn.enemies[0];
+  assert.equal(e1.kind, 'thwomp');
+  assert.ok(e1.dropY > 5, `Thwomp parte sospeso (dropY=${e1.dropY.toFixed(2)})`);
   const e2Start = { x: rn.enemies[1].x, z: rn.enemies[1].z };
   const e3Start = { x: rn.enemies[2].x, z: rn.enemies[2].z };
-  const pe = t.at(e1.s - 10, e1.strikeLat);
-  Object.assign(rn.karts[0], { x: pe.x, z: pe.z, gy: pe.y, h: pe.a, mh: pe.a, s: e1.s - 10, prog: e1.s - 10, v: 0, idx: -1 });
-  let maxExt = 0;
-  for (let i = 0; i < 60; i++) {
-    stepRace(rn);
-    maxExt = Math.max(maxExt, e1.ext);
-    rn.events.length = 0;
+  const pu = t.at(e1.s - 15, e1.lat);
+  Object.assign(kUnder, { x: pu.x, z: pu.z, gy: pu.y, h: pu.a, mh: pu.a, s: e1.s - 15, prog: e1.s - 15, v: 34, idx: -1 });
+  run(rn, 0.9);
+  assert.equal(kUnder.stats.hits, 0, 'passando sotto al Thwomp sospeso non si viene colpiti');
+
+  // un kart fermo vicino fa scattare warn -> slam (thwompSlam) e colpisce chi lo tocca a terra
+  const kTrig = moving();
+  const rt = createRace({ track: t, karts: [kTrig], seed: 1, countdown: 0 });
+  const te1 = rt.enemies[0];
+  const pt = t.at(te1.s - 14, te1.lat);
+  Object.assign(kTrig, { x: pt.x, z: pt.z, gy: pt.y, h: pt.a, mh: pt.a, s: te1.s - 14, prog: te1.s - 14, v: 0, idx: -1 });
+  let sawSlam = false;
+  let minDrop = Infinity;
+  let sawRise = false;
+  for (let i = 0; i < 240; i++) {
+    stepRace(rt);
+    minDrop = Math.min(minDrop, te1.dropY);
+    for (const e of rt.events) if (e.type === 'thwompSlam' && e.id === te1.id) sawSlam = true;
+    rt.events.length = 0;
+    if (sawSlam && te1.phase === 'hover' && te1.dropY > 5) { sawRise = true; break; }
   }
-  assert.ok(maxExt > 0.8, `Pianta Piranha deve scattare verso il centro (ext=${maxExt.toFixed(2)})`);
+  assert.ok(sawSlam && minDrop === 0, 'Thwomp deve abbattersi fino a terra emettendo thwompSlam');
+  assert.ok(sawRise, 'Thwomp dopo la pausa deve risalire in sospensione');
+
+  // collisione a terra provoca testacoda; con energy drink lo stordisce e lo fa risalire
+  const kHit = moving();
+  const rh = createRace({ track: t, karts: [kHit], seed: 1, countdown: 0 });
+  rh.boxes.length = 0;
+  const he1 = rh.enemies[0];
+  const ph = t.at(he1.s - 12, he1.lat);
+  Object.assign(kHit, { x: ph.x, z: ph.z, gy: ph.y, h: ph.a, mh: ph.a, s: he1.s - 12, prog: he1.s - 12, v: 0, idx: -1 });
+  while (he1.phase !== 'rest') { kHit.v = 0; stepRace(rh); rh.events.length = 0; }
+  const phCrash = t.at(he1.s - 8, he1.lat);
+  Object.assign(kHit, { x: phCrash.x, z: phCrash.z, gy: phCrash.y, h: phCrash.a, mh: phCrash.a, s: he1.s - 8, prog: he1.s - 8, v: 26, idx: -1 });
+  run(rh, 0.6);
+  assert.equal(kHit.stats.hits, 1, 'urto contro Thwomp a terra causa testacoda');
+
+  const kPow = moving();
+  const rpow = createRace({ track: t, karts: [kPow], seed: 1, countdown: 0 });
+  rpow.boxes.length = 0;
+  const pe1 = rpow.enemies[0];
+  const ppow = t.at(pe1.s - 12, pe1.lat);
+  Object.assign(kPow, { x: ppow.x, z: ppow.z, gy: ppow.y, h: ppow.a, mh: ppow.a, s: pe1.s - 12, prog: pe1.s - 12, v: 0, idx: -1 });
+  while (pe1.phase !== 'rest') { kPow.v = 0; stepRace(rpow); rpow.events.length = 0; }
+  Object.assign(kPow, { x: phCrash.x, z: phCrash.z, gy: phCrash.y, h: phCrash.a, mh: phCrash.a, s: pe1.s - 8, prog: pe1.s - 8, v: 28, idx: -1 });
+  give(rpow, kPow, 'energy');
+  const powEv = run(rpow, 0.6);
+  assert.equal(kPow.stats.hits, 0, 'con energy drink non subisce testacoda dal Thwomp');
+  assert.ok(powEv.some((e) => e.type === 'hitEnemy' && e.id === pe1.id));
+  assert.ok(pe1.stun > 0 && pe1.dropY > 5, 'Thwomp stordito si solleva in sicurezza');
+
   const dE2 = Math.hypot(rn.enemies[1].x - e2Start.x, rn.enemies[1].z - e2Start.z);
   const dE3 = Math.hypot(rn.enemies[2].x - e3Start.x, rn.enemies[2].z - e3Start.z);
   assert.ok(dE2 > dE3 && dE3 > 2, `E2 deve pattugliare più veloce di E3 (${dE2.toFixed(1)} vs ${dE3.toFixed(1)})`);
