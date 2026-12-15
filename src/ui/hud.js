@@ -3,6 +3,7 @@ import { ITEMS } from '../sim/items.js';
 import { canCueTrick } from '../sim/kart.js';
 import { wrapAngle } from '../sim/util.js';
 import { ICONS } from './icons.js';
+import { Storm } from './storm.js';
 
 const $ = (s) => document.querySelector(s);
 const TYPES = Object.keys(ITEMS);
@@ -35,6 +36,7 @@ export class Hud {
       alarm: $('#alarm'), effects: $('#effects'), map: $('#map'), wrong: $('#wrong'),
       left: $('#arrow-l'), right: $('#arrow-r'), driftL: $('#drift-l'), driftR: $('#drift-r'), lines: $('#lines'),
     };
+    this.storm = new Storm($('#storm'));
     this.t = 0;
     this.hintT = 0;
     this.lesson = tutorial ? 0 : 99;
@@ -140,6 +142,7 @@ export class Hud {
   onEvent(e) {
     this.teach(e);
     const mine = e.kart === this.me.id;
+    this.storm.onEvent(e, mine);
     if (e.type === 'count') this.big(e.n, 'count', 950);
     else if (e.type === 'go') this.big('Via!', 'go', 900);
     else if (mine && e.type === 'section') this.big(e.section === e.total ? 'Ultimo tratto!' : `Sezione ${e.section}/${e.total}`, 'lap', 1500);
@@ -157,6 +160,7 @@ export class Hud {
   update(dt, dir, drift = false) {
     const { el, me, race } = this;
     this.t += dt;
+    this.storm.update(dt);
     if (this.hintT > 0 && (this.hintT -= dt) <= 0) el.hint.classList.remove('on');
 
     set(el.place, 'html', `${me.rank}<sup>º</sup>`);

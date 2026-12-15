@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { merge, part, toon } from './geo.js';
+import { Bolts, makeDim } from './lightning.js';
 
 const hidden = new THREE.Matrix4().makeScale(0, 0, 0);
 const M = new THREE.Matrix4();
@@ -53,6 +54,45 @@ class Particles {
 
 export const LASER_COLOR = { green: '#2dff6a', red: '#ff2d4a', blue: '#2f8bff' };
 
+// fulmine dal cielo sul kart colpito, e archi che girano attorno a chi è rimpicciolito
+const BOLT_H = 46; // altezza da cui cala
+const BOLT_N = 13; // punti del tronco
+const FORK_N = 5; // punti di ogni ramificazione
+const FORKS = 3;
+const STRIKE_LIFE = 0.55;
+const ARC_N = 11;
+const ARC_MAX = 5;
+const ELEC = ['#bfe6ff', '#ffe94a'];
+const P = new Float32Array(64 * 3);
+
+/** Ridisegna lo zig-zag del fulmine; gli scostamenti sono relativi al punto colpito. */
+function genBolt(s) {
+  const m = s.main;
+  let jx = 0, jz = 0;
+  for (let i = 0; i < BOLT_N; i++) {
+    const u = i / (BOLT_N - 1); // 0 = cielo, 1 = kart
+    jx = jx * 0.4 + (Math.random() - 0.5) * 5.2;
+    jz = jz * 0.4 + (Math.random() - 0.5) * 5.2;
+    const env = (1 - u) ** 0.6; // vicino al kart il tracciato si chiude sul bersaglio
+    m[i * 3] = jx * env;
+    m[i * 3 + 1] = BOLT_H * (1 - u);
+    m[i * 3 + 2] = jz * env;
+  }
+  for (const f of s.forks) {
+    const i = 1 + Math.floor(Math.random() * 8);
+    let a = Math.random() * 6.28, x = m[i * 3], y = m[i * 3 + 1], z = m[i * 3 + 2];
+    f.set([x, y, z]);
+    for (let j = 1; j < FORK_N; j++) {
+      a += (Math.random() - 0.5) * 1.2;
+      const step = 1.6 + Math.random() * 1.8;
+      x += Math.cos(a) * step;
+      z += Math.sin(a) * step;
+      y = Math.max(0.4, y - 1.8 - Math.random() * 2.6);
+      f.set([x, y, z], j * 3);
+    }
+  }
+}
+
 export class Effects {
   constructor(scene, track) {
     this.group = new THREE.Group();
@@ -87,6 +127,11 @@ export class Effects {
     this.obstacles = new Map();
     this.enemies = new Map();
     this.rings = [];
+    this.sparks.mesh.renderOrder = 6; // le scintille restano accese anche quando il cielo si scurisce
+    this.dim = makeDim(g);
+    this.bolts = new Bolts(g);
+    this.strikes = [];
+    this.arcs = new Map();
     this.oilGeo = this.makeOil();
     this.beamGeo = new THREE.CapsuleGeometry(0.2, 2.2, 4, 8).rotateX(Math.PI / 2);
     this.ringGeo = new THREE.RingGeometry(0.82, 1, 40).rotateX(-Math.PI / 2);
@@ -280,6 +325,114 @@ export class Effects {
         floor: Math.min(y, 0.05),
         vx: (Math.random() - 0.5) * spread, vz: (Math.random() - 0.5) * spread, vy: 0.6 + Math.random() * 1.4,
         size: 0.12 + Math.random() * 0.1, grow: 0.34, life: 0.25 + Math.random() * 0.25, color,
+      });
+    }
+  }
+
+  /** Il cielo si scurisce: 0 = luce normale. */
+  darken(amount) {
+    this.dim.material.uniforms.amount.value = amount;
+    this.dim.visible = amount > 0.001;
+  }
+
+  /** Un fulmine cala dal cielo sul kart `id`, dopo `delay` secondi; `onHit` parte all'impatto. */
+  strike(id, delay = 0, onHit = null) {
+    this.strikes.push({
+      id, t: -delay, jt: 0, hit: false, onHit,
+      main: new Float32Array(BOLT_N * 3),
+      forks: Array.from({ length: FORKS }, () => new Float32Array(FORK_N * 3)),
+    });
+  }
+
+  impact(x, y, z, k) {
+    this.explode(x, y + 0.5, z, ELEC[0], 12, 8, k);
+    this.explode(x, y + 0.5, z, ELEC[1], 8, 6, k);
+    this.ring(x, z, 4.4, ELEC[0], y + 0.15);
+    this.ring(x, z, 2.5, ELEC[1], y + 0.2);
+    this.puff(x, y + 0.3, z, 5, '#dfe9ff', 4);
+  }
+
+  /**
+   * Fulmini dal cielo e archi elettrici sui kart rimpiccioliti.
+   * Da chiamare dopo aver mosso la telecamera: i nastri si orientano verso di lei.
+   */
+  electric(race, views, dt, cam) {
+    const b = this.bolts;
+    b.begin(cam);
+    for (const s of this.strikes) this.drawStrike(s, race.karts[s.id], views[s.id], dt);
+    this.strikes = this.strikes.filter((s) => s.t < STRIKE_LIFE);
+    race.karts.forEach((k, i) => {
+      if (k.shrink > 0 && views[i].zapClock >= 0) this.arcsAround(k, views[i], dt);
+      else this.arcs.delete(k.id);
+    });
+    b.end();
+  }
+
+  drawStrike(s, kart, view, dt) {
+    s.t += dt;
+    if (s.t < 0 || s.t >= STRIKE_LIFE) return;
+    const { x, y, z } = view.root.position;
+    if (!s.hit) {
+      s.hit = true;
+      this.impact(x, y, z, kart);
+      s.onHit?.();
+    }
+    if ((s.jt -= dt) <= 0) {
+      genBolt(s);
+      s.jt = 0.045;
+    }
+    // intensa e nervosa all'inizio, poi si spegne a scatti
+    const u = s.t / STRIKE_LIFE;
+    const k = u < 0.5 ? (Math.random() < 0.85 ? 1 : 0.4) : (1 - (u - 0.5) * 2) * (Math.random() < 0.65 ? 1 : 0.25);
+    const w = 0.09 * (1 - u * 0.5);
+    const path = (src, n) => {
+      for (let j = 0; j < n; j++) {
+        P[j * 3] = x + src[j * 3];
+        P[j * 3 + 1] = y + 0.8 + src[j * 3 + 1];
+        P[j * 3 + 2] = z + src[j * 3 + 2];
+      }
+    };
+    path(s.main, BOLT_N);
+    this.bolts.glow(P, BOLT_N, w, k);
+    for (const f of s.forks) {
+      path(f, FORK_N);
+      this.bolts.glow(P, FORK_N, w * 0.5, k * 0.7, true);
+    }
+  }
+
+  /** Archi elettrici che girano attorno al kart, e qualche scintilla che schizza via. */
+  arcsAround(k, view, dt) {
+    let a = this.arcs.get(k.id);
+    if (!a) this.arcs.set(k.id, (a = { t: Math.random() * 9, jt: 0, jit: new Float32Array(ARC_MAX * ARC_N * 2) }));
+    a.t += dt;
+    if ((a.jt -= dt) <= 0) {
+      a.jt = 0.035 + Math.random() * 0.03;
+      for (let i = 0; i < a.jit.length; i++) a.jit[i] = Math.random() * 2 - 1;
+    }
+    const { position, quaternion } = view.root;
+    const sc = view.base * view.scale; // seguono le dimensioni del kart, anche mentre si rimpicciolisce
+    const burst = view.zapClock < 0.9; // appena colpito: più archi e più luminosi
+    const fade = Math.min(1, k.shrink / 0.8); // si spengono quando l'effetto sta per finire
+    for (let i = 0, n = burst ? ARC_MAX : 3; i < n; i++) {
+      const dir = i % 2 ? -1 : 1;
+      const th = a.t * (5.5 + i * 1.3) * dir + i * 2.1;
+      const span = 1.1 + (i % 3) * 0.25;
+      for (let j = 0; j < ARC_N; j++) {
+        const f = j / (ARC_N - 1), mid = Math.sin(f * Math.PI), ang = th + span * f * dir;
+        const jr = a.jit[(i * ARC_N + j) * 2] * mid, jy = a.jit[(i * ARC_N + j) * 2 + 1] * mid;
+        const y = Math.max(0.1 * sc, (0.55 + 0.5 * Math.sin(ang * 1.7 + i * 1.9) + 0.3 * jy) * sc);
+        V.set(Math.cos(ang) * (0.95 + 0.4 * jr) * sc, y, Math.sin(ang) * (1.45 + 0.5 * jr) * sc).applyQuaternion(quaternion).add(position);
+        P[j * 3] = V.x;
+        P[j * 3 + 1] = V.y;
+        P[j * 3 + 2] = V.z;
+      }
+      this.bolts.glow(P, ARC_N, 0.03,fade * (Math.random() < 0.85 ? 1 : 0.3) * (burst ? 1 : 0.85), true);
+    }
+    if (Math.random() < dt * 16) {
+      const j = Math.floor(Math.random() * ARC_N);
+      this.sparks.add(P[j * 3], P[j * 3 + 1], P[j * 3 + 2], {
+        vx: (Math.random() - 0.5) * 3, vy: 1 + Math.random() * 2, vz: (Math.random() - 0.5) * 3,
+        size: 0.06 + Math.random() * 0.05, life: 0.18 + Math.random() * 0.15, g: 9, floor: k.gy + 0.05, color: ELEC[Math.random() < 0.6 ? 0 : 1],
       });
     }
   }

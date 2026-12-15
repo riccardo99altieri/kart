@@ -4,6 +4,7 @@ import { Effects, LASER_COLOR } from './effects.js';
 import { part, merge, toon } from './geo.js';
 import { ITEM_COLOR } from './itemModels.js';
 import { FLAME, KartView } from './kartView.js';
+import { STORM_LENGTH, STRIKE_DELAY, stormDark } from './lightning.js';
 import { buildTrackView, themeOf } from './trackView.js';
 
 /** Renderer condiviso: regola da solo la risoluzione se il telefono fatica. */
@@ -131,6 +132,7 @@ export class RaceView {
     this.camDrift = 0;
     this.fov = 60;
     this.shake = 0;
+    this.stormT = -1; // secondi dall'ultimo fulmine usato da chiunque; -1 = nessun lampo in corso
     this.alpha = 1;
     this.savePrev();
     stage.camera.clearViewOffset();
@@ -222,8 +224,9 @@ export class RaceView {
         if (e.a === player.id || e.b === player.id) this.shake = Math.max(this.shake, 0.3);
         break;
       case 'struck':
-        fx.explode(k.x, k.gy + 1.2, k.z, '#ffe94a', 16, 7, k);
-        if (mine) this.shake = 0.8;
+        // il cielo si scurisce, poi il fulmine cala sul kart: scintille e scossone all'impatto
+        this.karts[e.kart].zap(STRIKE_DELAY);
+        fx.strike(e.kart, STRIKE_DELAY, () => { if (mine) this.shake = 0.8; });
         break;
       case 'splash': {
         // tonfo in acqua: schizzo e cerchio sul pelo dell'acqua
@@ -286,6 +289,7 @@ export class RaceView {
         break;
       case 'use': {
         const v = this.karts[e.kart];
+        if (e.item === 'lightning') this.stormT = 0; // il cielo si scurisce per tutti, chiunque lo usi
         v.playUse(e.item);
         if (k.plane <= 0) {
           const p = v.handPos(new THREE.Vector3());
@@ -354,6 +358,9 @@ export class RaceView {
     if (this.fragile) this.fragile.visible = !this.race.track.barriers.some((b) => b.fragile && b.broken > 0);
     if (this.prev.size > 200) for (const key of this.prev.keys()) if (key[0] === 'l' && !this.race.lasers.some((l) => `l${l.id}` === key)) this.prev.delete(key);
     this.moveCamera(dt);
+    if (this.stormT >= 0 && (this.stormT += step) >= STORM_LENGTH) this.stormT = -1;
+    this.fx.darken(stormDark(this.stormT));
+    this.fx.electric(this.race, this.karts, step, this.stage.camera.position);
     this.stage.render(this.scene);
   }
 

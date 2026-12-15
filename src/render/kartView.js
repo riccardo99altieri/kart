@@ -147,6 +147,7 @@ export class KartView {
     this.wasDrifting = false;
     this.wasTricking = false;
     this.landT = 0;
+    this.zapClock = 99; // secondi dalla scarica del fulmine; negativo = sta per arrivare
     this.spinWheel = 0;
     this.scale = 1;
     this.t = Math.random() * 9;
@@ -216,6 +217,11 @@ export class KartView {
     this.armBlend = 1;
   }
 
+  /** Il fulmine sta per colpire: tra `delay` secondi il kart si scuote, lampeggia e si rimpicciolisce. */
+  zap(delay = 0) {
+    this.zapClock = -delay;
+  }
+
   showItem(type, scale) {
     if (this.shownItem && this.shownItem !== type) {
       const prev = this.itemMeshes.get(this.shownItem);
@@ -240,6 +246,7 @@ export class KartView {
 
   update(k, pose, dt) {
     this.t += dt;
+    this.zapClock += dt;
     const flying = k.plane > 0;
     this.kart.visible = !flying;
     this.plane.visible = flying;
@@ -316,12 +323,15 @@ export class KartView {
     const spin = k.spin > 0 ? (1 - k.spin / HIT.spin) ** 0.6 * Math.PI * 4 : 0;
     this.tilt.rotation.set(this.pitch, this.yaw + spin, this.roll);
 
-    const small = k.shrink > 0 ? 0.52 : 1;
-    this.scale += (small - this.scale) * Math.min(1, 10 * dt);
+    // colpito dal fulmine: resta della sua taglia finché la scarica non arriva, poi si schiaccia di botto e rimbalza
+    const zapping = this.zapClock >= 0 && this.zapClock < 0.8;
+    const small = k.shrink > 0 && (this.zapClock >= 0 || this.scale < 0.8) ? 0.52 : 1;
+    this.scale += (small - this.scale) * Math.min(1, (zapping ? 24 : 10) * dt);
+    const wob = this.zapClock >= 0 && this.zapClock < 0.55 ? Math.sin(this.zapClock * 36) * Math.exp(-this.zapClock * 7) * 0.22 : 0;
     const bob = 1 + Math.sin(this.t * 34) * 0.006;
-    const sx = this.base * this.scale * (1 + landSquash * 0.6);
-    const sy = this.base * this.scale * bob * hopStretch * (1 - landSquash);
-    const sz = this.base * this.scale * (1 + landSquash * 0.6);
+    const sx = this.base * this.scale * (1 + landSquash * 0.6 + wob);
+    const sy = this.base * this.scale * bob * hopStretch * (1 - landSquash - wob);
+    const sz = this.base * this.scale * (1 + landSquash * 0.6 + wob);
     this.tilt.scale.set(sx, sy, sz);
 
     // ruote
@@ -416,6 +426,15 @@ export class KartView {
     if (glow) this.rearMat.emissive.copy(this.paint.emissive);
     else if (k.plug > 0) this.rearMat.emissive.setRGB(0.45 + 0.25 * Math.sin(this.t * 22), 0.02, 0.8);
     else this.rearMat.emissive.setHex(0);
+
+    // scossa del fulmine: il kart lampeggia bianco e giallo e trema; poi, finché è piccolo, ogni tanto scintilla
+    const zapU = this.zapClock / 0.8;
+    const jolt = zapU >= 0 && zapU < 1 ? (1 - zapU) * (Math.sin(this.zapClock * 80) > 0 ? 0.95 : 0.3) : 0;
+    const blip = k.shrink > 0 && this.zapClock >= 0.8 && Math.sin(this.t * 37) * Math.sin(this.t * 23 + 1) > 0.8 ? 0.3 : 0;
+    const flash = Math.max(jolt, blip);
+    if (flash > 0) for (const m of [this.paint, this.trim, this.frontMat, this.rearMat, this.planeMat]) m.emissive.setRGB(flash, flash * 0.94, flash * (jolt ? 0.55 : 0.9));
+    const shake = jolt > 0 ? 0.13 * (1 - zapU) : 0;
+    this.tilt.position.set((Math.random() - 0.5) * shake, 0, (Math.random() - 0.5) * shake);
 
     // invulnerabilità dopo un colpo: lampeggia
     this.tilt.visible = !(k.immune > 0 && !k.finish && Math.sin(this.t * 38) > 0.35);
