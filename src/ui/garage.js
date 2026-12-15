@@ -62,6 +62,9 @@ export class Garage {
   /** Scelta del circuito: una mappina per ciascuno. */
   paintTracks() {
     const box = $('#tracks');
+    const prevScroll = box.scrollLeft;
+    const hadChildren = box.childElementCount > 0;
+    let selected = null;
     box.replaceChildren(...TRACKS.map((t) => {
       const b = document.createElement('button');
       b.className = 'track';
@@ -71,9 +74,13 @@ export class Garage {
       b.lastChild.textContent = t.name;
       b.title = t.blurb ?? t.name;
       b.addEventListener('click', () => { store.track = t.id; this.paintTracks(); });
-      b.setAttribute('aria-checked', t.id === store.track);
+      const active = t.id === store.track;
+      b.setAttribute('aria-checked', active);
+      if (active) selected = b;
       return b;
     }));
+    if (hadChildren) box.scrollLeft = prevScroll;
+    else selected?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
 
   set(key, value) {

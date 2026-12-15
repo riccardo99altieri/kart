@@ -51,10 +51,18 @@ export class Hud {
     const size = (this.mapSize = 220);
     const c = this.el.map;
     c.width = c.height = size;
-    const { x0, z0, w, h } = track.grid;
-    const pad = 20; // la griglia ha già un margine abbondante
-    const k = size / (Math.max(w, h) - pad * 2);
-    this.toMap = (x, z) => [(x - x0 - w / 2) * k + size / 2, (z - z0 - h / 2) * k + size / 2];
+    const drawPts = track.open ? track.pts.slice(track.startIdx ?? 0, (track.finishIdx ?? track.pts.length - 1) + 1) : track.pts;
+    const all = track.cut ? [...drawPts, ...track.cut.pts] : drawPts;
+    let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
+    for (const p of all) {
+      x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x);
+      z0 = Math.min(z0, p.z); z1 = Math.max(z1, p.z);
+    }
+    const pad = 16;
+    const span = Math.max(x1 - x0, z1 - z0, 1);
+    const k = (size - pad * 2) / span;
+    const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
+    this.toMap = (x, z) => [(x - cx) * k + size / 2, (z - cz) * k + size / 2];
     const base = (this.mapBase = document.createElement('canvas'));
     base.width = base.height = size;
     const g = base.getContext('2d');
@@ -65,12 +73,28 @@ export class Hud {
     };
     g.lineJoin = g.lineCap = 'round';
     if (track.cut) { path(track.cut.pts); g.strokeStyle = '#e09a4a'; g.lineWidth = 6; g.stroke(); }
-    path(track.pts, true);
+    path(drawPts, !track.open);
     g.strokeStyle = '#241b3d'; g.lineWidth = 17; g.stroke();
     g.strokeStyle = '#fff3d6'; g.lineWidth = 10; g.stroke();
-    const a = track.at(0, -track.road), b = track.at(0, track.road);
-    g.beginPath(); g.moveTo(...this.toMap(a.x, a.z)); g.lineTo(...this.toMap(b.x, b.z));
-    g.strokeStyle = '#ff3d55'; g.lineWidth = 6; g.lineCap = 'butt'; g.stroke();
+    if (track.open) {
+      const s0 = track.at(0);
+      const [sx, sy] = this.toMap(s0.x, s0.z);
+      g.beginPath(); g.arc(sx, sy, 6, 0, 7); g.fillStyle = '#ffd21f'; g.fill();
+      const sEnd = track.at(track.length);
+      const [fx, fy] = this.toMap(sEnd.x, sEnd.z);
+      g.beginPath(); g.arc(fx, fy, 6.5, 0, 7); g.fillStyle = '#ff3d55'; g.fill();
+      if (this.race.sections > 1) {
+        for (let i = 1; i < this.race.sections; i++) {
+          const sp = track.at((track.length * i) / this.race.sections);
+          const [mx, my] = this.toMap(sp.x, sp.z);
+          g.beginPath(); g.arc(mx, my, 4.5, 0, 7); g.fillStyle = '#27c6f5'; g.fill();
+        }
+      }
+    } else {
+      const a = track.at(0, -track.road), b = track.at(0, track.road);
+      g.beginPath(); g.moveTo(...this.toMap(a.x, a.z)); g.lineTo(...this.toMap(b.x, b.z));
+      g.strokeStyle = '#ff3d55'; g.lineWidth = 6; g.lineCap = 'butt'; g.stroke();
+    }
   }
 
   drawMap() {
@@ -118,6 +142,7 @@ export class Hud {
     const mine = e.kart === this.me.id;
     if (e.type === 'count') this.big(e.n, 'count', 950);
     else if (e.type === 'go') this.big('Via!', 'go', 900);
+    else if (mine && e.type === 'section') this.big(e.section === e.total ? 'Ultimo tratto!' : `Sezione ${e.section}/${e.total}`, 'lap', 1500);
     else if (mine && e.type === 'lap') this.big(e.lap === this.race.laps ? 'Ultimo giro!' : `Giro ${e.lap}`, 'lap', 1500);
     else if (mine && e.type === 'finish') this.big('Traguardo!', 'go', 2200);
     else if (mine && e.type === 'got' && !this.toldItem && this.lesson < 90) {
@@ -136,7 +161,10 @@ export class Hud {
 
     set(el.place, 'html', `${me.rank}<sup>º</sup>`);
     set(el.place, '.first', me.rank === 1);
-    set(el.lap, 'text', `Giro ${Math.min(me.lap, race.laps)}/${race.laps}`);
+    const lapText = race.sections > 1
+      ? `Sez. ${Math.min(me.section, race.sections)}/${race.sections}`
+      : `Giro ${Math.min(me.lap, race.laps)}/${race.laps}`;
+    set(el.lap, 'text', lapText);
 
     // strumento in mano
     if (me.roulette > 0) {

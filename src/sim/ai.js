@@ -29,8 +29,9 @@ const canIgnoreDirt = (k) => k.energy > 0 || k.tyres > 2.5 || (k.item && ['nitro
 export function thinkAi(race, k, dt) {
   const { track, rng } = race;
   const m = k.ai;
+  const distTo = (targetS) => (track.distAhead ? track.distAhead(k.s, targetS) : track.wrapS(targetS - k.s));
   // quanto manca alla scorciatoia che si prende in volo: il nitro lì serve tutto
-  const jumpIn = track.cut && track.def.shortcut.jump ? track.wrapS(track.cutFrom - k.s) : Infinity;
+  const jumpIn = track.cut && track.def.shortcut.jump ? distTo(track.cutFrom) : Infinity;
   if (k.spin > 0 || k.plane > 0 || k.flight) {
     k.dir = 0;
     k.driftCmd = false;
@@ -53,14 +54,14 @@ export function thinkAi(race, k, dt) {
   // scorciatoia: conviene con uno strumento giusto o con un kart pesante.
   // Se ci si entra in volo (`jump`), senza turbo si finisce dritti in acqua: niente azzardi.
   if (track.cut) {
-    const toCut = track.wrapS(track.cutFrom - k.s);
+    const toCut = distTo(track.cutFrom);
     const jump = track.def.shortcut.jump;
     // sulla rampa sospesa ormai ci si è: tornare verso la pista vorrebbe dire cadere
     if (k.cut >= (track.def.shortcut.bandFrom ?? 0) - 0.14 && track.def.shortcut.boost) m.useCut = m.decided = true;
     if (toCut > 60 && k.cut < 0 && !(toCut > track.length - 40)) {
       m.decided = false;
       m.useCut = false;
-    } else if (jump && toCut < 55) {
+    } else if (jump && toCut < (track.shortcutRamp ? 85 : 55)) {
       // col salto serve lo slancio: la voglia si tira a sorte una volta, ma lo slancio
       // si ricontrolla fino allo stacco, perché il mini turbo arriva all'ultimo
       if (!m.decided) {
@@ -110,10 +111,16 @@ export function thinkAi(race, k, dt) {
   let aim;
   let curve = near;
   const inCut = k.cut >= 0;
-  const toCut = track.cut ? track.wrapS(track.cutFrom - k.s) : Infinity;
+  const toCut = track.cut ? distTo(track.cutFrom) : Infinity;
+  const toRamp = track.shortcutRamp ? distTo(track.shortcutRamp.s) : Infinity;
   if (dropAim) {
     aim = dropAim;
     curve = near = far = 0;
+  } else if (m.useCut && track.shortcutRamp && !inCut && toRamp < 85 && toRamp > 0) {
+    // rampa di lancio verso la scorciatoia: punta dritto alla rampa finché non stacca
+    aim = toRamp < 12 ? track.shortcutRamp.b : track.shortcutRamp.a;
+    curve = near = far = 0;
+    if (toRamp < 30 && k.item && !k.tyres && !k.energy && k.boostT < 0.1 && ['nitro', 'tyres', 'energy'].includes(k.item.type)) useItem(race, k);
   } else if (m.useCut && (inCut || toCut < (track.def.shortcut.jump || track.def.shortcut.boost ? 26 : 14))) {
     const len = track.cut.length;
     const t = inCut ? k.cut : -toCut / len;
@@ -127,15 +134,21 @@ export function thinkAi(race, k, dt) {
     const soon = track.def.shortcut.jump ? !inCut && toCut < 26 : inCut;
     if (soon && k.item && !k.tyres && !k.energy && k.boostT < 0.1 && ['nitro', 'tyres', 'energy'].includes(k.item.type)) useItem(race, k);
   } else {
-    // traiettoria: largo prima, all'interno nella curva
-    let lat = m.lane * 0.6 + clamp(curve * 4.5, -5, 5);
+    // traiettoria: largo prima, all'interno nella curva (su piste larghe usa tutta la carreggiata)
+    const wide = track.road > 12;
+    const maxLat = wide ? track.road - 3.5 : 6.4;
+    const laneScale = wide ? 1.65 : 0.6;
+    let lat = m.lane * laneScale + clamp(curve * 4.5, -5, 5);
     if (m.useCut && toCut < 45) lat = track.def.shortcut.boost ? 4 * track.cutSide : -5.5;
     // la rampa sospesa si apre di fianco alla pista: chi non la vuole resta dall'altra parte
     if (track.def.shortcut?.boost && !m.useCut && track.wrapS(k.s - track.cutFrom + 25) < 60) {
       lat = track.cutSide > 0 ? Math.min(lat, 0.5) : Math.max(lat, -0.5);
     }
-    lat = avoid(race, k, lat, look);
-    aim = track.at(k.s + look, clamp(lat, -6.4, 6.4));
+    if (track.shortcutRamp && !m.useCut && toRamp < 45) {
+      lat = track.shortcutRamp.lat < 0 ? Math.max(lat, -8) : Math.min(lat, 8);
+    }
+    lat = avoid(race, k, lat, look, wide, maxLat);
+    aim = track.at(k.s + look, clamp(lat, -maxLat, maxLat));
   }
 
   m.wobble += dt;
@@ -199,8 +212,8 @@ export function thinkAi(race, k, dt) {
   }
 }
 
-/** Sposta la traiettoria per prendere un blocco o schivare l'olio. */
-function avoid(race, k, lat, look) {
+/** Sposta la traiettoria per prendere un blocco, schivare olio/ostacoli/nemici o prendere un boost. */
+function avoid(race, k, lat, look, wide = false, maxLat = 6.4) {
   const { track } = race;
   const fx = Math.sin(k.mh), fz = Math.cos(k.mh);
   for (const o of race.oils) {
@@ -210,6 +223,34 @@ function avoid(race, k, lat, look) {
     const side = -dx * fz + dz * fx; // positivo = olio a destra
     if (Math.abs(side) < 2.6 && k.ai.skill > 0.45) return k.lat + (side > 0 ? -4 : 4);
   }
+  if (wide && k.ai.skill > 0.35) {
+    for (const o of race.obstacles ?? []) {
+      if (o.broken > 0) continue;
+      const dx = o.x - k.x, dz = o.z - k.z;
+      const f = dx * fx + dz * fz;
+      if (f < 2 || f > 36) continue;
+      const side = -dx * fz + dz * fx;
+      if (Math.abs(side) < o.r + 2.4) {
+        const dodge = o.r + 4.5;
+        const leftLat = k.lat - dodge, rightLat = k.lat + dodge;
+        if (side > 0) return leftLat >= -maxLat ? leftLat : rightLat;
+        return rightLat <= maxLat ? rightLat : leftLat;
+      }
+    }
+    for (const e of race.enemies ?? []) {
+      if (e.stun > 0) continue;
+      const dx = e.x - k.x, dz = e.z - k.z;
+      const f = dx * fx + dz * fz;
+      if (f < 2 || f > 38) continue;
+      const side = -dx * fz + dz * fx;
+      if (Math.abs(side) < e.r + 2.8) {
+        const dodge = e.r + 5.2;
+        const leftLat = k.lat - dodge, rightLat = k.lat + dodge;
+        if (side > 0) return leftLat >= -maxLat ? leftLat : rightLat;
+        return rightLat <= maxLat ? rightLat : leftLat;
+      }
+    }
+  }
   if (!k.item && k.roulette <= 0) {
     let best = null, bd = 42;
     for (const b of race.boxes) {
@@ -218,9 +259,19 @@ function avoid(race, k, lat, look) {
       const f = dx * fx + dz * fz;
       if (f < 4 || f > 40) continue;
       const side = Math.abs(-dx * fz + dz * fx);
-      if (side < 7 && f + side * 2 < bd) { bd = f + side * 2; best = b; }
+      if (side < (wide ? 11 : 7) && f + side * 2 < bd) { bd = f + side * 2; best = b; }
     }
     if (best) return track.locate(best.x, best.z, -1).lat;
+  }
+  if (wide && k.ai.skill > 0.5 && track.pads?.length) {
+    let bestPad = null, bd = 44;
+    for (const p of track.pads) {
+      const f = p.s - k.s;
+      if (f < 8 || f > 42) continue;
+      const dLat = Math.abs(p.lat - k.lat);
+      if (dLat < 9 && f + dLat * 2 < bd) { bd = f + dLat * 2; bestPad = p; }
+    }
+    if (bestPad) return bestPad.lat;
   }
   return lat;
 }

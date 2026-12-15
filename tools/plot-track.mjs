@@ -32,15 +32,27 @@ function checkFillets(verts, closed, name) {
 function plot(def) {
   const t = buildTrack(def);
   const g = t.grid;
+  const cell = g.cell ?? 1;
+  const gw = g.w * cell;
+  const gh = g.h * cell;
+  const step = Math.max(2, cell);
   let r = '';
-  for (let j = 0; j < g.h; j += 2) for (let i = 0; i < g.w; i += 2) {
-    const x = g.x0 + i, z = g.z0 + j;
-    if (t.wallDist(x, z) < 0) r += `<rect x="${x}" y="${z}" width="2.1" height="2.1" fill="${t.isRoad(x, z) ? '#777' : '#7c4'}"/>`;
+  for (let z = g.z0; z < g.z0 + gh; z += step) for (let x = g.x0; x < g.x0 + gw; x += step) {
+    if (t.wallDist(x, z) < 0) r += `<rect x="${x}" y="${z}" width="${step + 0.1}" height="${step + 0.1}" fill="${t.isRoad(x, z) ? '#777' : '#7c4'}"/>`;
   }
   for (const b of t.boxes) r += `<rect x="${b.x - 1}" y="${b.z - 1}" width="2" height="2" fill="#f0f"/>`;
+  for (const p of t.pads) {
+    const q = t.at(p.s, p.lat);
+    r += `<circle cx="${q.x}" cy="${q.z}" r="2.2" fill="#ff0" stroke="#000" stroke-width="0.4"/>`;
+  }
+  for (const o of t.obstacles ?? []) r += `<circle cx="${o.x}" cy="${o.z}" r="${o.r}" fill="#80f"/>`;
+  for (const e of t.enemies ?? []) {
+    const p = e.kind === 'piranha' ? e.anchor : e.waypoints[0];
+    r += `<circle cx="${p.x}" cy="${p.z}" r="${e.r}" fill="#e00"/>`;
+  }
   for (const b of t.barriers) r += `<line x1="${b.a.x}" y1="${b.a.z}" x2="${b.b.x}" y2="${b.b.z}" stroke="${b.y0 ? '#09f' : 'red'}" stroke-width="1.6"/>`;
   for (const b of t.ramps) r += `<line x1="${b.a.x}" y1="${b.a.z}" x2="${b.b.x}" y2="${b.b.z}" stroke="#f80" stroke-width="3"/>`;
-  for (let s = 0; s < t.length; s += 50) {
+  for (let s = 0; s < t.length; s += t.open ? 200 : 50) {
     const p = t.at(s);
     r += `<circle cx="${p.x}" cy="${p.z}" r="1.6" fill="#003"/><text x="${p.x + 2}" y="${p.z}" font-size="8">${s}${p.y ? ` (${p.y.toFixed(1)}m)` : ''}</text>`;
   }
@@ -53,7 +65,7 @@ function plot(def) {
   console.log(info);
   for (const e of errs) console.log('  ⚠', e);
   const file = process.argv[3] ?? `track-${def.id}.svg`;
-  writeFileSync(file, `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${g.x0} ${g.z0} ${g.w} ${g.h}" width="1000"><rect x="${g.x0}" y="${g.z0}" width="${g.w}" height="${g.h}" fill="#fff"/>${r}</svg>`);
+  writeFileSync(file, `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${g.x0} ${g.z0} ${gw} ${gh}" width="1000"><rect x="${g.x0}" y="${g.z0}" width="${gw}" height="${gh}" fill="#fff"/>${r}</svg>`);
   return errs.length;
 }
 

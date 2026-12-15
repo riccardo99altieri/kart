@@ -1,0 +1,280 @@
+import { ITEM } from './config.js';
+import { hitKart, isDangerous } from './kart.js';
+import { clamp } from './util.js';
+
+/**
+ * Inizializza gli ostacoli distruttibili e i nemici dinamici del circuito.
+ */
+export function initHazards(track) {
+  const obstacles = (track.obstacles ?? []).map((o, i) => ({
+    ...o,
+    id: i + 1,
+    broken: 0,
+  }));
+
+  const enemies = (track.enemies ?? []).map((e, i) => {
+    const id = i + 1;
+    if (e.kind === 'piranha') {
+      const a = Math.atan2(e.strike.x - e.anchor.x, e.strike.z - e.anchor.z);
+      return {
+        ...e,
+        id,
+        x: e.anchor.x,
+        y: e.anchor.y,
+        z: e.anchor.z,
+        a,
+        phase: 'idle',
+        timer: 0.8,
+        ext: 0,
+        chomp: 0,
+        stun: 0,
+      };
+    }
+    const wp0 = e.waypoints[0];
+    const wp1 = e.waypoints[1] ?? wp0;
+    return {
+      ...e,
+      id,
+      wpIdx: 0,
+      dir: 1,
+      x: wp0.x,
+      y: wp0.y,
+      z: wp0.z,
+      a: Math.atan2(wp1.x - wp0.x, wp1.z - wp0.z),
+      walkT: i * 1.3,
+      stun: 0,
+    };
+  });
+
+  return { obstacles, enemies };
+}
+
+/**
+ * Aggiorna nemici (Pianta Piranha e pattuglie su waypoint), rigenerazione ostacoli
+ * e collisioni con i kart.
+ */
+export function stepHazards(race, dt) {
+  const { track, karts, obstacles, enemies } = race;
+  if (!obstacles.length && !enemies.length) return;
+
+  for (const o of obstacles) {
+    if (o.broken > 0) o.broken = Math.max(0, o.broken - dt);
+  }
+
+  for (const e of enemies) {
+    if (e.stun > 0) e.stun = Math.max(0, e.stun - dt);
+    if (e.kind === 'piranha') stepPiranha(e, karts, dt);
+    else if (e.kind === 'patrol') stepPatrol(e, track, dt);
+  }
+
+  // collisioni kart vs ostacoli
+  for (const o of obstacles) {
+    if (o.broken > 0) continue;
+    for (const k of karts) {
+      if (k.flight || k.finish) continue;
+      const dx = k.x - o.x, dz = k.z - o.z;
+      const minD = o.r + k.p.radius;
+      const d2 = dx * dx + dz * dz;
+      if (d2 >= minD * minD) continue;
+      const ky = k.y + k.gy;
+      if (ky < o.y - 1.2 || ky > o.y + o.h) continue;
+      if (o.destructible && isDangerous(k)) {
+        o.broken = 8;
+        race.emit({ type: 'smashObstacle', id: o.id, kart: k.id, x: o.x, y: o.y + 1.2, z: o.z });
+        break;
+      }
+      const d = Math.sqrt(d2) || 1;
+      const nx = dx / d, nz = dz / d;
+      k.x = o.x + nx * minD;
+      k.z = o.z + nz * minD;
+      hitKart(k, race.emit, null, 'obstacle');
+    }
+  }
+
+  // collisioni kart vs nemici
+  for (const e of enemies) {
+    if (e.stun > 0) continue;
+    for (const k of karts) {
+      if (k.flight || k.finish) continue;
+      const dx = k.x - e.x, dz = k.z - e.z;
+      const minD = e.r + k.p.radius;
+      const d2 = dx * dx + dz * dz;
+      if (d2 >= minD * minD) continue;
+      const ky = k.y + k.gy;
+      if (ky < e.y - 1.2 || ky > e.y + 3.8) continue;
+      if (isDangerous(k)) {
+        e.stun = 5;
+        race.emit({ type: 'hitEnemy', id: e.id, kart: k.id, x: e.x, y: e.y + 1.2, z: e.z });
+        break;
+      }
+      const d = Math.sqrt(d2) || 1;
+      const nx = dx / d, nz = dz / d;
+      k.x = e.x + nx * minD;
+      k.z = e.z + nz * minD;
+      hitKart(k, race.emit, null, 'enemy');
+    }
+  }
+}
+
+function stepPiranha(e, karts, dt) {
+  if (e.stun > 0) {
+    e.ext = Math.max(0, e.ext - dt * 2.5);
+    e.chomp = 0;
+    e.phase = 'retract';
+    e.timer = 0;
+  } else {
+    switch (e.phase) {
+      case 'idle': {
+        e.timer += dt;
+        e.ext = 0;
+        e.chomp = 0;
+        const triggered = karts.some((k) => {
+          if (k.finish || k.flight) return false;
+          const ds = (k.x - e.strike.x) ** 2 + (k.z - e.strike.z) ** 2;
+          const da = (k.x - e.anchor.x) ** 2 + (k.z - e.anchor.z) ** 2;
+          return Math.min(ds, da) <= e.triggerR * e.triggerR;
+        });
+        if (triggered || e.timer >= e.interval) {
+          e.phase = 'windup';
+          e.timer = 0;
+        }
+        break;
+      }
+      case 'windup': {
+        e.timer += dt;
+        const u = clamp(e.timer / 0.30, 0, 1);
+        e.ext = -0.06 * Math.sin(u * Math.PI);
+        e.chomp = u;
+        if (e.timer >= 0.30) {
+          e.phase = 'lunge';
+          e.timer = 0;
+        }
+        break;
+      }
+      case 'lunge': {
+        e.timer += dt;
+        const u = clamp(e.timer / 0.28, 0, 1);
+        e.ext = u * u * (3 - 2 * u);
+        e.chomp = 1 - u;
+        if (e.timer >= 0.28) {
+          e.phase = 'hold';
+          e.timer = 0;
+          e.ext = 1;
+        }
+        break;
+      }
+      case 'hold': {
+        e.timer += dt;
+        e.ext = 1;
+        e.chomp = Math.max(0, Math.sin(e.timer * 14) * 0.35);
+        if (e.timer >= 0.45) {
+          e.phase = 'retract';
+          e.timer = 0;
+        }
+        break;
+      }
+      case 'retract': {
+        e.timer += dt;
+        const u = clamp(e.timer / 0.65, 0, 1);
+        e.ext = 1 - u * u * (3 - 2 * u);
+        e.chomp = 0;
+        if (e.timer >= 0.65) {
+          e.phase = 'idle';
+          e.timer = 0;
+          e.ext = 0;
+        }
+        break;
+      }
+    }
+  }
+  const t = clamp(e.ext, -0.1, 1);
+  e.x = e.anchor.x + (e.strike.x - e.anchor.x) * t;
+  e.z = e.anchor.z + (e.strike.z - e.anchor.z) * t;
+  const arc = t > 0 ? Math.sin(t * Math.PI) * 0.9 : 0;
+  e.y = e.anchor.y + (e.strike.y - e.anchor.y) * t + arc;
+}
+
+function stepPatrol(e, track, dt) {
+  if (e.stun > 0 || e.waypoints.length < 2) return;
+  const n = e.waypoints.length;
+  let nextIdx = e.wpIdx + e.dir;
+  if (nextIdx >= n || nextIdx < 0) {
+    e.dir *= -1;
+    nextIdx = e.wpIdx + e.dir;
+  }
+  const target = e.waypoints[nextIdx];
+  const dx = target.x - e.x, dz = target.z - e.z;
+  const dist = Math.hypot(dx, dz);
+  const step = e.speed * dt;
+  e.walkT += step;
+
+  if (dist <= step + 0.05) {
+    e.x = target.x;
+    e.z = target.z;
+    e.y = target.y;
+    e.wpIdx = nextIdx;
+    let lookIdx = e.wpIdx + e.dir;
+    if (lookIdx >= n || lookIdx < 0) lookIdx = e.wpIdx - e.dir;
+    const nxt = e.waypoints[lookIdx];
+    if (nxt) e.a = Math.atan2(nxt.x - e.x, nxt.z - e.z);
+  } else {
+    const ux = dx / dist, uz = dz / dist;
+    e.x += ux * step;
+    e.z += uz * step;
+    e.a = Math.atan2(ux, uz);
+    const prev = e.waypoints[e.wpIdx];
+    const segLen = Math.hypot(target.x - prev.x, target.z - prev.z) || 1;
+    const frac = clamp(1 - dist / segLen, 0, 1);
+    const roadY = track.heightAt ? track.heightAt(prev.s + (target.s - prev.s) * frac) : prev.y + (target.y - prev.y) * frac;
+    e.y = roadY;
+  }
+}
+
+/**
+ * Un laser verde o rosso colpisce un ostacolo distruttibile o un nemico.
+ * Restituisce true se il laser è esploso sull'impatto.
+ */
+export function hitHazardsByLaser(race, l) {
+  for (const o of race.obstacles) {
+    if (o.broken > 0 || !o.destructible) continue;
+    const d2 = (o.x - l.x) ** 2 + (o.z - l.z) ** 2;
+    if (d2 > (o.r + 0.5) ** 2) continue;
+    if (l.y < o.y - 0.8 || l.y > o.y + o.h + 0.8) continue;
+    o.broken = 8;
+    race.emit({ type: 'smashObstacle', id: o.id, kart: l.owner, x: o.x, y: o.y + 1.2, z: o.z });
+    l.dead = true;
+    race.emit({ type: 'burst', color: l.type, x: l.x, y: l.y, z: l.z });
+    return true;
+  }
+  for (const e of race.enemies) {
+    if (e.stun > 0) continue;
+    const d2 = (e.x - l.x) ** 2 + (e.z - l.z) ** 2;
+    if (d2 > (e.r + 0.5) ** 2) continue;
+    if (l.y < e.y - 0.8 || l.y > e.y + 3.6) continue;
+    e.stun = 5;
+    race.emit({ type: 'hitEnemy', id: e.id, kart: l.owner, x: e.x, y: e.y + 1.2, z: e.z });
+    l.dead = true;
+    race.emit({ type: 'burst', color: l.type, x: l.x, y: l.y, z: l.z });
+    return true;
+  }
+  return false;
+}
+
+/** L'onda d'urto delle molle abbatte ostacoli e stordisce nemici vicini. */
+export function hitHazardsByShockwave(race, e) {
+  const rad = ITEM.spring.radius;
+  for (const o of race.obstacles) {
+    if (o.broken > 0 || !o.destructible) continue;
+    if (Math.hypot(o.x - e.x, o.z - e.z) < rad + o.r) {
+      o.broken = 8;
+      race.emit({ type: 'smashObstacle', id: o.id, kart: e.kart, x: o.x, y: o.y + 1.2, z: o.z });
+    }
+  }
+  for (const en of race.enemies) {
+    if (en.stun > 0) continue;
+    if (Math.hypot(en.x - e.x, en.z - e.z) < rad + en.r) {
+      en.stun = 5;
+      race.emit({ type: 'hitEnemy', id: en.id, kart: e.kart, x: en.x, y: en.y + 1.2, z: en.z });
+    }
+  }
+}

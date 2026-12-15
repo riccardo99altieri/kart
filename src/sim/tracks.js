@@ -280,5 +280,121 @@ export const PEAK = {
   ],
 };
 
-export const TRACKS = [EIGHT, ISLAND, PEAK, TEST_TRACK];
+// --- Coppa 1, pista 4: Circuito Lungolargo ----------------------------------
+// Lunga e larga pista d'oro nello spazio, point-to-point (A -> B) a giro unico
+// diviso in tre sezioni. Nessun guardrail ai lati: chi esce cade nello spazio.
+//   SC1: rampa J2 lancia su una scorciatoia in polvere stellare che taglia la curva.
+//   J3: rampa larga tutta la carreggiata per saltare il vuoto cosmico tra #6 e #7.
+
+export const LUNGOLARGO = {
+  id: 'lungolargo',
+  name: 'Circuito Lungolargo',
+  blurb: "Lunga e larga pista d'oro nello spazio: un solo giro in tre sezioni, senza barriere ai lati.",
+  theme: 'spazio',
+  open: true,
+  spline: true,
+  noWalls: true,
+  hasVoid: true,
+  laps: 1,
+  sections: 3,
+  roadHalf: 20,
+  shoulder: 0,
+  step: 4,
+  cell: 4,
+  startPad: 56,
+  endPad: 140,
+  pitch: 0.45,
+  path: [
+    { x: -1802, z: 78, y: 0 },     // #1 SF1 partenza
+    { x: -1648, z: 12, y: 1.1 },   // #2
+    { x: -593, z: -377, y: 26.3 }, // #3 vetta panoramica (J1)
+    { x: 330, z: 364, y: 0 },      // #4 ingresso valle
+    { x: 368, z: 372, y: -7.0 },   // #5 fondo valle
+    { x: 783, z: 299, y: -6.6 },   // #6 inizio salto nel vuoto (J3)
+    { x: 840, z: 288, y: -7.0 },   // #7 atterraggio dopo salto
+    { x: 1799, z: 78, y: 24.5 },   // #8 traguardo finale
+  ],
+  jumpGaps: [{ from: 2972, to: 2998 }],
+  shortcut: {
+    half: 7.5,
+    paved: false,
+    jump: true,
+    path: [
+      { x: 212.7, z: 221.4 },
+      { x: 397.3, z: 268.2, r: 200 },
+      { x: 578.5, z: 326.5 },
+    ],
+    profile: [[0, 10.32], [1, -6.79]],
+    boxes: [0.5], // IB7
+  },
+  jumps: [
+    { s: 1291, lat: 0, len: 7, half: 5.5, vy: 10.5, height: 1.9, box: true },                 // J1
+    { s: 2300, lat: -15.5, len: 8, half: 5.0, vy: 13.5, minV: 28, height: 2.1, box: true, aimCut: true }, // J2 -> SC1
+    { s: 2965, lat: 0, len: 9, half: 20, vy: 17.5, minV: 32, height: 2.6, box: true, launch: true },      // J3 (tutta larghezza)
+  ],
+  pads: [
+    { s: 229, lat: -10, len: 9, half: 3.0, t: 1.2, mul: 1.36 },   // B1
+    { s: 385, lat: 12, len: 9, half: 3.0, t: 1.2, mul: 1.36 },    // B2
+    { s: 1093, lat: 7, len: 9, half: 3.0, t: 1.2, mul: 1.36 },    // B3
+    { s: 1197, lat: -10, len: 9, half: 3.0, t: 1.2, mul: 1.36 },  // B4
+    { s: 1405, lat: 0, len: 9, half: 3.0, t: 1.2, mul: 1.36 },    // B5
+    { s: 1530, lat: 12.5, len: 9, half: 3.0, t: 1.2, mul: 1.36 }, // B6
+    { s: 1530, lat: -10.5, len: 9, half: 3.0, t: 1.2, mul: 1.36 },// B7
+    { s: 2331, lat: 0, len: 9, half: 3.0, t: 1.2, mul: 1.36 },    // B8
+    { s: 3102, lat: 13, len: 9, half: 3.0, t: 1.2, mul: 1.36 },   // B9
+    { s: 3226, lat: -11, len: 9, half: 3.0, t: 1.2, mul: 1.36 },  // B10
+    { s: 3351, lat: 12.5, len: 9, half: 3.0, t: 1.2, mul: 1.36 }, // B11
+    { s: 3507, lat: -11, len: 9, half: 3.0, t: 1.2, mul: 1.36 },  // B12
+    { s: 3643, lat: 11.5, len: 11, half: 3.5, t: 2.0, mul: 1.48, strong: true }, // B13 potente
+    { s: 3830, lat: 0, len: 9, half: 3.0, t: 1.2, mul: 1.36 },    // B14
+  ],
+  obstacles: [
+    { s: 645, lat: -5.5, r: 2.5, h: 3.6, destructible: true },   // O1
+    { s: 978, lat: 6, r: 2.5, h: 3.6, destructible: true },      // O2
+    { s: 1728, lat: -13, r: 2.5, h: 3.6, destructible: true },   // O4
+    { s: 1728, lat: 11.5, r: 2.5, h: 3.6, destructible: true },  // O3
+    { s: 3497, lat: 0, r: 2.5, h: 3.6, destructible: true },     // O5
+    { s: 3830, lat: -12, r: 2.5, h: 3.6, destructible: true },   // O6
+    { s: 3830, lat: 12.5, r: 2.5, h: 3.6, destructible: true },  // O7
+    { s: 3924, lat: 0, r: 2.5, h: 3.6, destructible: true },     // O8
+  ],
+  enemies: [
+    { kind: 'piranha', s: 1645, anchorLat: 15.5, strikeLat: 0.5, r: 3.0, triggerR: 18, interval: 2.5 }, // E1
+    {
+      kind: 'patrol', speed: 9.5, r: 2.8, style: 'crab',
+      waypoints: [
+        { s: 1905, lat: -13 }, { s: 1884, lat: 14.5 }, { s: 1967, lat: -9 },
+        { s: 1998, lat: 9 }, { s: 2061, lat: -9 }, { s: 1936, lat: -15 },
+      ],
+    }, // E2
+    {
+      kind: 'patrol', speed: 4.8, r: 2.8, style: 'slow',
+      waypoints: [
+        { s: 2030, lat: -9 }, { s: 2040, lat: 9 }, { s: 1988, lat: 5 },
+        { s: 1967, lat: 5 }, { s: 1936, lat: 12 }, { s: 1957, lat: -15 },
+      ],
+    }, // E3 (lento)
+    {
+      kind: 'patrol', speed: 9.5, r: 2.8, style: 'crab',
+      waypoints: [
+        { s: 2050, lat: 15 }, { s: 1988, lat: -15 }, { s: 1852, lat: -7 },
+        { s: 1915, lat: 12 }, { s: 2113, lat: -15 }, { s: 2102, lat: 12 },
+      ],
+    }, // E4
+  ],
+  boxRows: [
+    { s: 354, lats: [-13, -6.5, 0, 6.5, 13] },  // IB1
+    { s: 780, lats: [-13, -6.5, 0, 6.5, 13] },  // IB2
+    { s: 895, lats: [-13, -6.5, 0, 6.5, 13] },  // IB3
+    { s: 1780, lats: [-13, -6.5, 0, 6.5, 13] }, // IB4
+    { s: 2196, lats: [-13, -6.5, 0, 6.5, 13] }, // IB5
+    { s: 2363, lats: [-13, -6.5, 0, 6.5, 13] }, // IB6
+    { s: 2675, lats: [-13, -6.5, 0, 6.5, 13] }, // IB8
+    { s: 2904, lats: [-10.5, -3.5, 3.5, 10.5] },// IB9
+    { s: 3258, lats: [-13, -6.5, 0, 6.5, 13] }, // IB10
+    { s: 3590, lats: [-10.5, -3.5, 3.5, 10.5] },// IB11
+  ],
+};
+
+export const TRACKS = [EIGHT, ISLAND, PEAK, LUNGOLARGO, TEST_TRACK];
 export const trackById = (id) => TRACKS.find((t) => t.id === id) ?? TRACKS[0];

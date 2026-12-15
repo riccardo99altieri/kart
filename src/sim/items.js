@@ -1,4 +1,5 @@
 import { ITEM } from './config.js';
+import { hitHazardsByLaser } from './hazards.js';
 import { boost, hitKart, isInvulnerable, jump } from './kart.js';
 import { segDist } from './track.js';
 import { clamp, lerp, wrapAngle } from './util.js';
@@ -182,10 +183,12 @@ function stepLaser(race, l, dt) {
 
   // muri e barriere
   let n = null, depth = 0;
-  const d = track.wallDist(l.x, l.z);
-  if (d > -0.35) {
-    n = track.wallNormal(l.x, l.z);
-    depth = d + 0.35;
+  if (!track.noWalls) {
+    const d = track.wallDist(l.x, l.z);
+    if (d > -0.35) {
+      n = track.wallNormal(l.x, l.z);
+      depth = d + 0.35;
+    }
   }
   for (const b of track.barriers) {
     if (b.broken > 0) continue;
@@ -221,6 +224,7 @@ function stepLaser(race, l, dt) {
       return burst(race, l);
     }
   }
+  if (hitHazardsByLaser(race, l)) return;
   for (const k of karts) {
     if (k.id === l.owner && (l.type === 'red' || l.t < 0.35)) continue;
     if (k.y > 1.8 || (k.x - l.x) ** 2 + (k.z - l.z) ** 2 > (k.p.radius + 0.5) ** 2) continue;

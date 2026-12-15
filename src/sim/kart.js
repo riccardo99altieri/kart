@@ -30,7 +30,7 @@ export function createKart(id, build, extra = {}) {
     flight: null, // volo guidato: cannone o caduta dal guardrail fragile
     void: false, // sopra il vuoto (solo per la grafica)
     safe: null, padT: 0, // ultimo punto a terra (per rimettere in pista chi cade) e pannello turbo
-    idx: -1, s: 0, lat: 0, cut: -1, prog: 0, rank: 1, lap: 1, finish: 0,
+    idx: -1, s: 0, lat: 0, cut: -1, prog: 0, rank: 1, lap: 1, section: 1, finish: 0,
     stuck: 0, wrong: 0, scrape: 0,
     stats: { hits: 0, boosts: [0, 0, 0], off: 0, walls: 0, tricks: 0 },
   };
@@ -262,6 +262,10 @@ export function stepKart(k, track, dt, emit) {
     target *= k.p.offroadKeep;
     k.stats.off += dt;
   }
+  if (track.open && k.finish > 0 && k.s > track.length + 55) {
+    target = 0;
+    if (k.s > track.length + 105) k.v = 0;
+  }
   if (!spinning) {
     if (k.v < target) {
       const a = boosting || k.energy > 0 ? SPEED.boostAccel : (target - k.v) / k.p.tau + 1.2;
@@ -324,6 +328,8 @@ export function stepKart(k, track, dt, emit) {
   if (track.hasVoid && !k.air && gr.g) {
     k.safe = { s: gr.s, cut: gr.g.cut };
     usePads(k, track, emit, gr.s, gr.lat, gr.cut);
+  } else if (!k.air && track.pads?.length) {
+    usePads(k, track, emit, gr.s, gr.lat, gr.cut);
   }
   useRamps(k, track, emit);
   updateTrick(k, track, dt, emit);
@@ -350,8 +356,8 @@ function usePads(k, track, emit, s = k.s, lat = k.lat, cut = k.cut) {
     return;
   }
   for (const p of track.pads) {
-    const d = track.wrapS(s - p.s + p.len / 2);
-    if (d > p.len || Math.abs(lat - p.lat) > p.half) continue;
+    const d = track.open ? s - p.s + p.len / 2 : track.wrapS(s - p.s + p.len / 2);
+    if (d < 0 || d > p.len || Math.abs(lat - p.lat) > p.half) continue;
     boost(k, p.t, p.mul, true);
     if (k.padT <= 0) emit({ type: 'pad', kart: k.id });
     k.padT = 0.3;
@@ -492,17 +498,31 @@ function land(k, emit) {
 
 /** Rampa laterale: presa in corsa nel verso giusto, manda il kart in volo. */
 function useRamps(k, track, emit) {
-  if (k.air || k.spin > 0 || k.v < 12 || !track.ramps) return;
+  if (k.air || k.spin > 0 || !track.ramps) return;
   for (const r of track.ramps) {
-    const q = segDist(k.x, k.z, r.a, r.b);
-    if (q.d > r.half) continue;
-    const a = Math.atan2(r.b.x - r.a.x, r.b.z - r.a.z);
+    if (k.v < (r.launch ? 4 : 12)) continue;
+    const dx = r.b.x - r.a.x, dz = r.b.z - r.a.z;
+    const len = Math.hypot(dx, dz) || 1;
+    const a = Math.atan2(dx, dz);
+    if (r.box) {
+      const ux = dx / len, uz = dz / len;
+      const vx = k.x - r.a.x, vz = k.z - r.a.z;
+      const along = vx * ux + vz * uz;
+      const perp = Math.abs(-vx * uz + vz * ux);
+      if (along < len * 0.45 || along > len + 1.5 || perp > r.half) continue;
+    } else {
+      const q = segDist(k.x, k.z, r.a, r.b);
+      if (q.d > r.half) continue;
+    }
     if (Math.cos(wrapAngle(k.mh - a)) < 0.45) continue; // la si prende solo nel verso del salto
+    if (r.minV && k.v < r.minV) k.v = r.minV;
     k.air = true;
     k.airCos = Math.cos(k.roadSlope || 0);
     k.trickAir = true;
     const roadVy = k.v * Math.sin(k.roadSlope || 0);
-    k.vy = (r.vy ?? 7) * Math.min(1.35, k.v / 26) + Math.min(0, roadVy) * 0.55;
+    const scaleVy = (r.vy ?? 7) * Math.min(1.35, k.v / 26);
+    const baseVy = r.launch ? Math.max(r.vy ?? 7, scaleVy) : scaleVy;
+    k.vy = baseVy + Math.min(0, roadVy) * 0.55;
     emit({ type: 'jump', kart: k.id });
     return;
   }
@@ -588,7 +608,8 @@ function updateTrick(k, track, dt, emit) {
   }
   if (k.trickBuf <= 0 || k.spin > 0 || k.plane > 0 || k.finish || k.trickCool > 0) return;
   if (k.air && k.trickAir) {
-    k.vy = Math.min(TRICK.maxVy, Math.max(k.vy + TRICK.airPop, TRICK.airMinVy));
+    const cap = Math.max(TRICK.maxVy, k.vy);
+    k.vy = Math.min(cap, Math.max(k.vy + TRICK.airPop, TRICK.airMinVy));
     beginTrick(k, emit);
     return;
   }
@@ -607,8 +628,10 @@ function updateTrick(k, track, dt, emit) {
 
 function collideWalls(k, track, dt, emit) {
   const r = k.p.radius;
-  const d = track.wallDist(k.x, k.z);
-  if (d > -r) bounce(k, track.wallNormal(k.x, k.z), d + r, emit);
+  if (!track.noWalls) {
+    const d = track.wallDist(k.x, k.z);
+    if (d > -r) bounce(k, track.wallNormal(k.x, k.z), d + r, emit);
+  }
   for (const b of track.barriers) {
     const q = segDist(k.x, k.z, b.a, b.b);
     const pen = b.r + r - q.d;
@@ -762,12 +785,17 @@ export function respawn(k, track, emit) {
       let s = safe.s - 3;
       const c = track.cannon;
       if (c && track.wrapS(s - c.from + 6) < c.len + 6) s = c.from - 14;
+      for (const g of track.jumpGaps ?? []) {
+        if (s > g.from - 16 && s < g.to + 8) s = g.from - 26;
+      }
+      if (track.open) s = clamp(s, 0, track.length - 10);
       rs = track.wrapS(s);
       p = track.at(rs, 0);
     }
     k.gy = p.y;
     k.flight = null;
     k.safe = null;
+    k.void = false;
   } else {
     p = track.at(k.s, 0);
     k.gy = p.y ?? 0;

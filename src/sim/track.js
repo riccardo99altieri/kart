@@ -93,51 +93,69 @@ function centripetal2D(p0, p1, p2, p3, u) {
  * disaccoppiata dalla quota, che segue un'interpolazione cubica monotona (niente rimbalzi
  * né distorsioni dovute a salti come il cannone). `start` sposta il traguardo (s = 0).
  */
-export function splinePath(verts, step = 2, start = null, cannon = null) {
+export function splinePath(verts, step = 2, start = null, cannon = null, open = false, startPad = 0, endPad = 0) {
   const n = verts.length;
-  const P = (i) => { const v = verts[((i % n) + n) % n]; return [v.x, v.z]; };
+  const P = (i) => {
+    if (open) {
+      if (i < 0) return [2 * verts[0].x - verts[1].x, 2 * verts[0].z - verts[1].z];
+      if (i >= n) return [2 * verts[n - 1].x - verts[n - 2].x, 2 * verts[n - 1].z - verts[n - 2].z];
+      return [verts[i].x, verts[i].z];
+    }
+    const v = verts[((i % n) + n) % n];
+    return [v.x, v.z];
+  };
   const SUB = 96;
   const dense = [];
   const vertIdx = [];
-  for (let i = 0; i < n; i++) {
+  const segCount = open ? n - 1 : n;
+  for (let i = 0; i < segCount; i++) {
     vertIdx.push(dense.length);
     const p0 = P(i - 1), p1 = P(i), p2 = P(i + 1), p3 = P(i + 2);
     for (let k = 0; k < SUB; k++) dense.push(centripetal2D(p0, p1, p2, p3, k / SUB));
   }
+  if (open) {
+    vertIdx.push(dense.length);
+    dense.push([verts[n - 1].x, verts[n - 1].z]);
+  }
   const m = dense.length;
-  const acc = new Float64Array(m + 1);
-  for (let i = 0; i < m; i++) {
+  const acc = new Float64Array(open ? m : m + 1);
+  const edgeCount = open ? m - 1 : m;
+  for (let i = 0; i < edgeCount; i++) {
     const a = dense[i], b = dense[(i + 1) % m];
     acc[i + 1] = acc[i] + Math.hypot(b[0] - a[0], b[1] - a[1]);
   }
-  const length = acc[m];
-  const wrapS = (s) => ((s % length) + length) % length;
+  const length = acc[edgeCount];
+  const wrapS = (s) => (open ? clamp(s, 0, length) : ((s % length) + length) % length);
   let j = 0;
   const pointAt = (s) => {
     s = wrapS(s);
     if (acc[j] > s) j = 0;
-    while (acc[j + 1] < s) j++;
+    while (j < edgeCount - 1 && acc[j + 1] < s) j++;
     const a = dense[j], b = dense[(j + 1) % m];
     const t = (s - acc[j]) / (acc[j + 1] - acc[j] || 1);
     return { x: a[0] + (b[0] - a[0]) * t, y: 0, z: a[1] + (b[1] - a[1]) * t };
   };
   let s0 = 0;
-  if (start) {
+  if (!open && start) {
     let bd = Infinity;
     for (let i = 0; i < m; i++) {
       const d = (dense[i][0] - start.x) ** 2 + (dense[i][1] - start.z) ** 2;
       if (d < bd) { bd = d; s0 = acc[i]; }
     }
   }
-  const vertS = vertIdx.map((idx) => wrapS(acc[idx] - s0));
+  const vertS = vertIdx.map((idx) => (open ? acc[idx] : wrapS(acc[idx] - s0)));
   const count = Math.round(length / step);
   const ds = length / count;
   const pts = [];
-  for (let i = 0; i < count; i++) { j = 0; pts.push(pointAt(s0 + i * ds)); }
+  for (let i = 0; i < (open ? count + 1 : count); i++) { j = 0; pts.push(pointAt(s0 + i * ds)); }
 
   const flat = !verts.some((v) => v.y);
   if (!flat) {
-    if (cannon) {
+    if (open) {
+      const knots = verts.map((v, i) => [vertS[i], v.y ?? 0]);
+      const yFn = monotone(knots);
+      for (let i = 0; i < pts.length; i++) pts[i].y = yFn(i * ds);
+    } else if (cannon) {
       const nearV = (q) => {
         let best = 0, bd = Infinity;
         verts.forEach((v, i) => { const d = (v.x - q.x) ** 2 + (v.z - q.z) ** 2; if (d < bd) { bd = d; best = i; } });
@@ -182,22 +200,73 @@ export function splinePath(verts, step = 2, start = null, cannon = null) {
     }
   }
 
-  for (let i = 0; i < count; i++) {
-    const p = pts[(i - 1 + count) % count], q = pts[(i + 1) % count];
+  let startIdx = 0;
+  let finishIdx = pts.length - 1;
+  if (open) {
+    const startCount = startPad > 0 ? Math.ceil(startPad / ds) : 0;
+    const endCount = endPad > 0 ? Math.ceil(endPad / ds) : 0;
+    if (startCount > 0) {
+      const p0 = pts[0], p1 = pts[1];
+      const d = Math.hypot(p1.x - p0.x, p1.z - p0.z) || 1;
+      const ux = (p1.x - p0.x) / d, uz = (p1.z - p0.z) / d;
+      const head = [];
+      for (let i = startCount; i >= 1; i--) {
+        head.push({ x: p0.x - ux * i * ds, y: p0.y, z: p0.z - uz * i * ds });
+      }
+      pts.unshift(...head);
+      startIdx = startCount;
+      finishIdx = startCount + count;
+    }
+    if (endCount > 0) {
+      const pLast = pts[pts.length - 1], pPrev = pts[pts.length - 2];
+      const d = Math.hypot(pLast.x - pPrev.x, pLast.z - pPrev.z) || 1;
+      const ux = (pLast.x - pPrev.x) / d, uz = (pLast.z - pPrev.z) / d;
+      for (let i = 1; i <= endCount; i++) {
+        pts.push({ x: pLast.x + ux * i * ds, y: pLast.y, z: pLast.z + uz * i * ds });
+      }
+    }
+  }
+
+  const totalPts = pts.length;
+  for (let i = 0; i < totalPts; i++) {
+    const p = open ? pts[Math.max(0, i - 1)] : pts[(i - 1 + totalPts) % totalPts];
+    const q = open ? pts[Math.min(totalPts - 1, i + 1)] : pts[(i + 1) % totalPts];
     pts[i].a = Math.atan2(q.x - p.x, q.z - p.z);
   }
   // curvatura (positiva = curva a destra), appena lisciata: serve a IA e cordoli
-  const raw = pts.map((_, i) => -wrapAngle(pts[(i + 1) % count].a - pts[(i - 1 + count) % count].a) / (2 * ds));
-  pts.forEach((p, i) => {
-    let sum = 0;
-    for (let d = -2; d <= 2; d++) sum += raw[(i + d + count) % count];
-    p.k = Math.abs(sum / 5) < 0.004 ? 0 : sum / 5;
+  const raw = pts.map((_, i) => {
+    const p = open ? pts[Math.max(0, i - 1)] : pts[(i - 1 + totalPts) % totalPts];
+    const q = open ? pts[Math.min(totalPts - 1, i + 1)] : pts[(i + 1) % totalPts];
+    const span = open && (i === 0 || i === totalPts - 1) ? ds : 2 * ds;
+    return -wrapAngle(q.a - p.a) / span;
   });
+  pts.forEach((p, i) => {
+    let sum = 0, w = 0;
+    for (let d = -2; d <= 2; d++) {
+      const idx = i + d;
+      if (open && (idx < 0 || idx >= totalPts)) continue;
+      sum += raw[(idx + totalPts) % totalPts];
+      w++;
+    }
+    const avg = sum / (w || 1);
+    p.k = Math.abs(avg) < 0.004 ? 0 : avg;
+  });
+  if (open) {
+    return {
+      pts, length, ds, flat, open: true, startIdx, finishIdx,
+      sMin: -startIdx * ds,
+      sMax: (totalPts - 1 - startIdx) * ds,
+    };
+  }
   return { pts, length, ds, flat };
 }
 
 /** La linea centrale del circuito: vertici con raccordi, oppure spline dell'editor. */
-export const mainLine = (def, step = 2) => (def.spline ? splinePath(def.path, step, def.start, def.cannon) : filletPath(def.path, true, step));
+export const mainLine = (def, step) => {
+  const s = step ?? def.step ?? 2;
+  if (def.spline) return splinePath(def.path, s, def.start, def.cannon, !!def.open, def.startPad ?? 56, def.endPad ?? 140);
+  return filletPath(def.path, true, s);
+};
 
 /** Interpolazione cubica monotona (Fritsch-Carlson) tra nodi [u, y]: niente scalini né rimbalzi. */
 export function monotone(knots) {
@@ -263,8 +332,8 @@ function polyDist(x, z, poly) {
  * saturazione. Due passate di chamfer la fanno proseguire, così chi guarda lontano
  * (la costa dell'isola, le montagne) sa davvero quanto è distante.
  */
-function spread(grid, w, h, cap) {
-  const BIG = 1e9, D = CELL, E = CELL * 1.4142;
+function spread(grid, w, h, cap, cell = CELL) {
+  const BIG = 1e9, D = cell, E = cell * 1.4142;
   for (let c = 0; c < grid.length; c++) if (grid[c] >= cap - 1e-6) grid[c] = BIG;
   for (let j = 0; j < h; j++) {
     for (let i = 0; i < w; i++) {
@@ -335,8 +404,15 @@ export function buildTrack(def) {
   const main = mainLine(def);
   const { pts, length, ds } = main;
   const n = pts.length;
+  const open = !!main.open;
+  const startIdx = main.startIdx ?? 0;
+  const finishIdx = main.finishIdx ?? n;
+  const sMin = main.sMin ?? 0;
+  const sMax = main.sMax ?? length;
   const road = def.roadHalf;
   const wall = def.roadHalf + def.shoulder;
+  const cell = def.cell ?? CELL;
+  const far = Math.max(FAR, wall + 14);
   const cannon = def.cannon ? cannonArc(def.cannon, pts, ds, length) : null;
   const cut = def.shortcut ? filletPath(def.shortcut.path, false) : null;
   const cutHalf = def.shortcut?.half ?? 0;
@@ -347,27 +423,33 @@ export function buildTrack(def) {
     cut.flat = false;
   }
 
+  const segCount = open ? n - 1 : n;
+  const wrapIndexS = (s) => (open ? clamp(s, sMin, sMax) : ((s % length) + length) % length);
+  const resolveS = (q) => (typeof q === 'number' ? q : (project(pts, ds, q).i - startIdx) * ds);
+  const jumpGaps = (def.jumpGaps ?? []).map((g) => ({ from: resolveS(g.from), to: resolveS(g.to) }));
+  const inJumpGap = (s) => jumpGaps.some((g) => s > g.from + 0.5 && s < g.to - 0.5);
+
   // ---- griglie di distanza con segno (negativo = dentro) ----
   let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
   for (const p of cut ? [...pts, ...cut.pts] : pts) {
     x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x);
     z0 = Math.min(z0, p.z); z1 = Math.max(z1, p.z);
   }
-  x0 = Math.floor(x0 - FAR); z0 = Math.floor(z0 - FAR);
-  const w = Math.ceil((x1 + FAR - x0) / CELL) + 1;
-  const h = Math.ceil((z1 + FAR - z0) / CELL) + 1;
-  const dMain = new Float32Array(w * h).fill(FAR);
-  const dOther = new Float32Array(w * h).fill(FAR); // erba e sterrato: si passa, ma rallenta
-  const dTar = new Float32Array(w * h).fill(FAR); // asfalto in più: allargamenti e gallerie
+  x0 = Math.floor(x0 - far); z0 = Math.floor(z0 - far);
+  const w = Math.ceil((x1 + far - x0) / cell) + 1;
+  const h = Math.ceil((z1 + far - z0) / cell) + 1;
+  const dMain = new Float32Array(w * h).fill(far);
+  const dOther = new Float32Array(w * h).fill(far); // erba e sterrato: si passa, ma rallenta
+  const dTar = new Float32Array(w * h).fill(far); // asfalto in più: allargamenti e gallerie
 
   const stamp = (grid, a, b, off) => {
-    const i0 = Math.max(0, Math.floor((Math.min(a.x, b.x) - FAR - x0) / CELL));
-    const i1 = Math.min(w - 1, Math.ceil((Math.max(a.x, b.x) + FAR - x0) / CELL));
-    const j0 = Math.max(0, Math.floor((Math.min(a.z, b.z) - FAR - z0) / CELL));
-    const j1 = Math.min(h - 1, Math.ceil((Math.max(a.z, b.z) + FAR - z0) / CELL));
+    const i0 = Math.max(0, Math.floor((Math.min(a.x, b.x) - far - x0) / cell));
+    const i1 = Math.min(w - 1, Math.ceil((Math.max(a.x, b.x) + far - x0) / cell));
+    const j0 = Math.max(0, Math.floor((Math.min(a.z, b.z) - far - z0) / cell));
+    const j1 = Math.min(h - 1, Math.ceil((Math.max(a.z, b.z) + far - z0) / cell));
     for (let j = j0; j <= j1; j++) {
       for (let i = i0; i <= i1; i++) {
-        const d = segDist(x0 + i * CELL, z0 + j * CELL, a, b).d - off;
+        const d = segDist(x0 + i * cell, z0 + j * cell, a, b).d - off;
         const c = j * w + i;
         if (d < grid[c]) grid[c] = d;
       }
@@ -379,19 +461,22 @@ export function buildTrack(def) {
       a0 = Math.min(a0, p.x); a1 = Math.max(a1, p.x);
       b0 = Math.min(b0, p.z); b1 = Math.max(b1, p.z);
     }
-    const i0 = Math.max(0, Math.floor((a0 - off - FAR - x0) / CELL));
-    const i1 = Math.min(w - 1, Math.ceil((a1 + off + FAR - x0) / CELL));
-    const j0 = Math.max(0, Math.floor((b0 - off - FAR - z0) / CELL));
-    const j1 = Math.min(h - 1, Math.ceil((b1 + off + FAR - z0) / CELL));
+    const i0 = Math.max(0, Math.floor((a0 - off - far - x0) / cell));
+    const i1 = Math.min(w - 1, Math.ceil((a1 + off + far - x0) / cell));
+    const j0 = Math.max(0, Math.floor((b0 - off - far - z0) / cell));
+    const j1 = Math.min(h - 1, Math.ceil((b1 + off + far - z0) / cell));
     for (let j = j0; j <= j1; j++) {
       for (let i = i0; i <= i1; i++) {
-        const d = polyDist(x0 + i * CELL, z0 + j * CELL, poly) - off;
+        const d = polyDist(x0 + i * cell, z0 + j * cell, poly) - off;
         const c = j * w + i;
         if (d < grid[c]) grid[c] = d;
       }
     }
   };
-  for (let i = 0; i < n; i++) stamp(dMain, pts[i], pts[(i + 1) % n], 0);
+  for (let i = 0; i < segCount; i++) {
+    if (inJumpGap((i + 0.5 - startIdx) * ds)) continue;
+    stamp(dMain, pts[i], pts[(i + 1) % n], 0);
+  }
   if (cut) {
     // `band`: oltre il bordo della scorciatoia c'è il vuoto prima del muro, si può cadere.
     // Prima di `bandFrom` (frazione della scorciatoia) i bordi restano muri: accanto alla
@@ -406,7 +491,7 @@ export function buildTrack(def) {
   }
   // punto sulla linea centrale prima che la pista esista: serve per le fasce
   const raw = (s, lat) => {
-    const f = (((s % length) + length) % length) / ds;
+    const f = open ? clamp(s / ds + startIdx, 0, n - 1.0001) : (((s % length) + length) % length) / ds;
     const i = Math.floor(f) % n;
     const t = f - Math.floor(f);
     const p = pts[i], q = pts[(i + 1) % n];
@@ -450,21 +535,23 @@ export function buildTrack(def) {
     dAsphalt[c] = Math.min(dMain[c] - road, dTar[c]);
     dWall[c] = Math.min(dMain[c] - wall, dOther[c]);
   }
-  spread(dWall, w, h, FAR - wall);
+  spread(dWall, w, h, far - wall, cell);
 
   // fuori dalla griglia il valore del bordo continua a crescere: ci si allontana comunque
   const sample = (grid, x, z) => {
-    const fx = clamp((x - x0) / CELL, 0, w - 1.001);
-    const fz = clamp((z - z0) / CELL, 0, h - 1.001);
+    const fx = clamp((x - x0) / cell, 0, w - 1.001);
+    const fz = clamp((z - z0) / cell, 0, h - 1.001);
     const i = fx | 0, j = fz | 0;
     const u = fx - i, v = fz - j;
     const c = j * w + i;
     const d = (grid[c] * (1 - u) + grid[c + 1] * u) * (1 - v) + (grid[c + w] * (1 - u) + grid[c + w + 1] * u) * v;
-    return d + Math.hypot(x - (x0 + fx * CELL), z - (z0 + fz * CELL));
+    return d + Math.hypot(x - (x0 + fx * cell), z - (z0 + fz * cell));
   };
 
   const track = {
     def, pts, n, ds, length, road, wall, cut, cutHalf, cannon,
+    open, startIdx, finishIdx, sMin, sMax, jumpGaps, inJumpGap,
+    noWalls: !!def.noWalls,
     barriers: [...(def.barriers ?? [])],
     ramps: [...(def.ramps ?? [])],
     tricks: def.tricks ?? [],
@@ -473,9 +560,9 @@ export function buildTrack(def) {
     seaY: def.seaY ?? -9,
     flat: main.flat && (!cut || cut.flat),
     // fuori dalle strade c'è il vuoto: chi ci finisce cade e viene rimesso in pista
-    hasVoid: !!def.voids,
+    hasVoid: !!(def.voids || def.hasVoid || def.noWalls),
     pitch: def.pitch ?? 0.35,
-    grid: { x0, z0, w, h, cell: CELL, dWall },
+    grid: { x0, z0, w, h, cell, dWall },
 
     /** Vero se s cade nel tratto di volo del cannone (lì sotto non c'è strada). */
     inCannon(s) {
@@ -495,7 +582,12 @@ export function buildTrack(def) {
         const y = track.cutAt(c.t).y;
         if (c.dist < cutHalf + 0.4 && y <= top + 4.5) return { y, cut: c.t };
       }
-      if (Math.abs(lat) <= wall + 0.4 && !track.inCannon(s)) {
+      let endOk = true;
+      if (open && (s <= sMin + 0.5 || s >= sMax - 0.5)) {
+        const endPt = s <= sMin + 0.5 ? pts[0] : pts[n - 1];
+        endOk = Math.hypot(x - endPt.x, z - endPt.z) <= wall + 0.6;
+      }
+      if (endOk && Math.abs(lat) <= wall + 0.4 && !track.inCannon(s) && !inJumpGap(s)) {
         const y = track.heightAt(s);
         if (y <= top + 4.5) return { y, cut: -1, s };
       }
@@ -504,9 +596,10 @@ export function buildTrack(def) {
       let best = null;
       for (let i = 0; i < n; i++) {
         const p = pts[i];
+        const si = (i - startIdx) * ds;
         const d2 = (p.x - x) ** 2 + (p.z - z) ** 2;
-        if (d2 > (wall + 0.4) ** 2 || p.y > top + 4.5 || track.inCannon(i * ds)) continue;
-        if (!best || p.y > best.y) best = { y: p.y, cut: -1, s: i * ds, i };
+        if (d2 > (wall + 0.4) ** 2 || p.y > top + 4.5 || track.inCannon(si) || inJumpGap(si)) continue;
+        if (!best || p.y > best.y) best = { y: p.y, cut: -1, s: si, i };
       }
       return best;
     },
@@ -535,11 +628,12 @@ export function buildTrack(def) {
       return !(cut && track.locateCut(x, z).dist < cutHalf);
     },
 
-    wrapS: (s) => ((s % length) + length) % length,
+    wrapS: wrapIndexS,
+    distAhead: (from, to) => (open ? (to >= from ? to - from : Infinity) : wrapIndexS(to - from)),
 
     /** Punto sulla linea centrale a distanza s, spostato di lat verso destra. */
     at(s, lat = 0) {
-      const f = track.wrapS(s) / ds;
+      const f = open ? clamp(s / ds + startIdx, 0, n - 1.0001) : track.wrapS(s) / ds;
       const i = Math.floor(f) % n;
       const t = f - Math.floor(f);
       const p = pts[i], q = pts[(i + 1) % n];
@@ -556,7 +650,7 @@ export function buildTrack(def) {
     /** Quota della strada a distanza s dal traguardo. */
     heightAt(s) {
       if (main.flat) return 0;
-      const f = track.wrapS(s) / ds;
+      const f = open ? clamp(s / ds + startIdx, 0, n - 1.0001) : track.wrapS(s) / ds;
       const i = Math.floor(f) % n;
       const t = f - Math.floor(f);
       return pts[i].y + (pts[(i + 1) % n].y - pts[i].y) * t;
@@ -565,9 +659,12 @@ export function buildTrack(def) {
     /** Angolo totale di curva nei prossimi `dist` metri (positivo = destra). */
     turnAhead(s, dist) {
       let sum = 0;
-      const i0 = Math.floor(track.wrapS(s) / ds);
+      const i0 = open ? clamp(Math.floor(s / ds + startIdx), 0, n - 1) : Math.floor(track.wrapS(s) / ds);
       const m = Math.round(dist / ds);
-      for (let i = 0; i < m; i++) sum += pts[(i0 + i) % n].k;
+      for (let i = 0; i < m; i++) {
+        if (open && i0 + i >= n) break;
+        sum += pts[(i0 + i) % n].k;
+      }
       return sum * ds;
     },
 
@@ -579,7 +676,8 @@ export function buildTrack(def) {
       let bestSeg = 0, bestT = 0, bestPx = pts[0].x, bestPz = pts[0].z, bd2 = Infinity, bestScore = Infinity;
       const scan = (from, m, checkY) => {
         for (let k = 0; k < m; k++) {
-          const i = (from + k + n) % n;
+          const i = open ? from + k : (from + k + n) % n;
+          if (open && (i < 0 || i >= segCount)) continue;
           const p = pts[i], q = pts[(i + 1) % n];
           const dx = q.x - p.x, dz = q.z - p.z;
           const l2 = dx * dx + dz * dz;
@@ -608,7 +706,7 @@ export function buildTrack(def) {
       if (hint < 0 || bd2 > (wall + 2) ** 2 || (useY && Math.abs(localY - yHint) > 14)) {
         bestScore = Infinity;
         bd2 = Infinity;
-        scan(0, n, useY);
+        scan(0, segCount, useY);
       }
       const p = pts[bestSeg], q = pts[(bestSeg + 1) % n];
       const bestY = p.y + (q.y - p.y) * bestT;
@@ -619,15 +717,25 @@ export function buildTrack(def) {
       // Proiezione continua sul ventaglio delle normali: elimina i salti di `s` (e di quota)
       // quando si guida sul lato interno di una curva in pendenza.
       const dot = (idx) => {
-        const v = pts[(idx + n) % n];
+        const v = open ? pts[clamp(idx, 0, n - 1)] : pts[(idx + n) % n];
         return (x - v.x) * Math.sin(v.a) + (z - v.z) * Math.cos(v.a);
       };
       let seg = bestSeg;
       let d0 = dot(seg), d1 = dot(seg + 1);
-      for (let k = 0; k < 3 && d0 < 0 && d1 < 0; k++) { seg = (seg - 1 + n) % n; d1 = d0; d0 = dot(seg); }
-      for (let k = 0; k < 3 && d0 > 0 && d1 > 0; k++) { seg = (seg + 1) % n; d0 = d1; d1 = dot(seg + 1); }
+      for (let k = 0; k < 3 && d0 < 0 && d1 < 0; k++) {
+        if (open && seg <= 0) break;
+        seg = open ? seg - 1 : (seg - 1 + n) % n;
+        d1 = d0;
+        d0 = dot(seg);
+      }
+      for (let k = 0; k < 3 && d0 > 0 && d1 > 0; k++) {
+        if (open && seg >= segCount - 1) break;
+        seg = open ? seg + 1 : (seg + 1) % n;
+        d0 = d1;
+        d1 = dot(seg + 1);
+      }
       const sOff = (d0 >= 0 && d1 <= 0 && d0 - d1 > 1e-6) ? (seg + d0 / (d0 - d1)) : (bestSeg + bestT);
-      let s = track.wrapS(sOff * ds);
+      let s = open ? clamp((sOff - startIdx) * ds, sMin, sMax) : track.wrapS(sOff * ds);
       // nella scorciatoia il progresso segue la scorciatoia, altrimenti salterebbe.
       // Sopra al tratto del cannone non c'è strada: lì vale sempre la scorciatoia.
       const overCannon = track.inCannon(s);
@@ -674,7 +782,8 @@ export function buildTrack(def) {
       }
       const a = track.at(s).a;
       if (main.flat) return { slope: 0, a };
-      let s0 = s - 2, s1 = s + 2;
+      let s0 = open ? Math.max(sMin, s - 2) : s - 2;
+      let s1 = open ? Math.min(sMax, s + 2) : s + 2;
       if (cannon && !track.inCannon(s)) {
         const pad = ds + 0.5;
         const dTo = track.wrapS(cannon.from - s);
@@ -682,7 +791,8 @@ export function buildTrack(def) {
         if (dTo < 2 + pad) { s1 = cannon.from - pad; s0 = s1 - 4; }
         else if (dFrom < 2 + pad) { s0 = cannon.to + pad; s1 = s0 + 4; }
       }
-      return { slope: Math.atan2(track.heightAt(s1) - track.heightAt(s0), 4), a };
+      const span = Math.max(1e-3, s1 - s0);
+      return { slope: Math.atan2(track.heightAt(s1) - track.heightAt(s0), span), a };
     },
 
     /**
@@ -717,35 +827,77 @@ export function buildTrack(def) {
     const near = (p) => {
       let best = 0, bd = Infinity;
       pts.forEach((q, i) => { const d = Math.hypot(q.x - p.x, q.z - p.z); if (d < bd) { bd = d; best = i; } });
-      return best * ds;
+      return (best - startIdx) * ds;
     };
     track.cutFrom = near(a);
     track.cutTo = near(b);
-    if (track.cutTo < track.cutFrom) track.cutTo += length;
+    if (!open && track.cutTo < track.cutFrom) track.cutTo += length;
     // da che lato della pista si apre la scorciatoia (+1 = destra)
     track.cutSide = Math.sign(project(pts, ds, cut.pts[Math.min(cut.pts.length - 1, 6)]).lat) || 1;
   }
 
-  const sOf = (q) => project(pts, ds, q).s;
+  const sOf = (q) => (project(pts, ds, q).i - startIdx) * ds;
   if (def.overpass) addOverpass(track, def, sOf);
 
   // pannelli turbo sulla strada: in coordinate di pista
   for (const p of def.pads ?? []) {
-    const q = project(pts, ds, p.at);
-    track.pads.push({ s: q.s, lat: p.lat ?? q.lat, len: p.len ?? 6, half: p.half ?? 2.3, t: p.t ?? 1.2, mul: p.mul ?? 1.36 });
+    const q = p.s !== undefined ? { s: p.s, lat: 0 } : project(pts, ds, p.at);
+    const ps = p.s !== undefined ? p.s : (q.i - startIdx) * ds;
+    track.pads.push({
+      s: ps, lat: p.lat ?? q.lat, len: p.len ?? 6, half: p.half ?? 2.3,
+      t: p.t ?? 1.2, mul: p.mul ?? 1.36, strong: !!p.strong,
+    });
   }
-  // rampe messe dove dice l'editor, allineate alla strada
+  // rampe messe dove dice l'editor, allineate alla strada (o orientate verso scorciatoia)
   for (const r of def.jumps ?? []) {
-    const q = project(pts, ds, r.at);
+    const q = r.s !== undefined ? { i: Math.round(r.s / ds + startIdx), lat: 0 } : project(pts, ds, r.at);
+    const rs = r.s !== undefined ? r.s : (q.i - startIdx) * ds;
     const lat = r.lat ?? q.lat, len = r.len ?? 5;
-    track.ramps.push({ a: track.at(q.s - len / 2, lat), b: track.at(q.s + len / 2, lat), half: r.half ?? 3.6, vy: r.vy ?? 8, height: r.height ?? 1.6 });
+    let a, b;
+    if (r.aimCut && cut) {
+      a = track.at(rs - len / 2, lat);
+      const tgt = cut.pts[0];
+      const dirA = Math.atan2(tgt.x - a.x, tgt.z - a.z);
+      const slope = Math.tan(track.roadFrame(rs).slope);
+      b = { x: a.x + Math.sin(dirA) * len, z: a.z + Math.cos(dirA) * len, y: a.y + slope * len, a: dirA };
+      track.shortcutRamp = { s: rs, lat, a, b };
+    } else if (r.aim) {
+      a = track.at(rs - len / 2, lat);
+      const dirA = Math.atan2(r.aim.x - a.x, r.aim.z - a.z);
+      const slope = Math.tan(track.roadFrame(rs).slope);
+      b = { x: a.x + Math.sin(dirA) * len, z: a.z + Math.cos(dirA) * len, y: a.y + slope * len, a: dirA };
+    } else {
+      a = track.at(rs - len / 2, lat);
+      b = track.at(rs + len / 2, lat);
+    }
+    track.ramps.push({
+      a, b, half: r.half ?? 3.6, vy: r.vy ?? 8, height: r.height ?? 1.6,
+      box: !!r.box, minV: r.minV ?? 0, launch: !!r.launch, s: rs, lat,
+    });
   }
   // ostacoli fissi (pile di barili): barriere puntiformi alla quota della strada
   for (const o of def.props ?? []) {
     const q = project(pts, ds, o.at);
-    const p = track.at(q.s + (o.ds ?? 0), o.lat ?? q.lat);
+    const p = track.at((q.i - startIdx) * ds + (o.ds ?? 0), o.lat ?? q.lat);
     track.barriers.push({ a: { x: p.x, z: p.z }, b: { x: p.x, z: p.z }, r: o.r ?? 1.5, h: o.h ?? 2.4, y0: p.y, kind: o.kind ?? 'barrels' });
   }
+  // ostacoli distruttibili e nemici dinamici
+  track.obstacles = (def.obstacles ?? []).map((o) => {
+    const p = o.s !== undefined ? track.at(o.s, o.lat ?? 0) : o;
+    return { ...o, x: p.x, y: p.y, z: p.z, r: o.r ?? 2.5, h: o.h ?? 3.6, destructible: o.destructible ?? true };
+  });
+  track.enemies = (def.enemies ?? []).map((e) => {
+    if (e.kind === 'piranha') {
+      const anchor = track.at(e.s, e.anchorLat);
+      const strike = track.at(e.s, e.strikeLat ?? 0);
+      return { ...e, anchor, strike, r: e.r ?? 3.0, triggerR: e.triggerR ?? 18, interval: e.interval ?? 2.5 };
+    }
+    const waypoints = e.waypoints.map((w) => {
+      const p = track.at(w.s, w.lat ?? 0);
+      return { x: p.x, y: p.y, z: p.z, s: w.s, lat: w.lat ?? 0 };
+    });
+    return { ...e, waypoints, r: e.r ?? 2.8, speed: e.speed ?? 6 };
+  });
 
   // blocchi strumento: file trasversali sulla strada e singoli nella scorciatoia
   track.boxes = [];

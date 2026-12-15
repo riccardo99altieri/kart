@@ -9,7 +9,7 @@ import { makeRng, wrapAngle } from '../src/sim/util.js';
 import { checkKart } from '../tools/check-kart.mjs';
 import { runRace, track } from '../tools/sim.mjs';
 import { buildTrack } from '../src/sim/track.js';
-import { EIGHT, PEAK, TRACKS } from '../src/sim/tracks.js';
+import { EIGHT, LUNGOLARGO, PEAK, TRACKS } from '../src/sim/tracks.js';
 import { createAi } from '../src/sim/ai.js';
 import { autoDrive } from '../src/devdrive.js';
 
@@ -387,7 +387,8 @@ test('il modello del kart rispetta le specifiche', () => {
 test('ogni circuito si costruisce e si corre: nessuno resta fuori dal mondo', () => {
   for (const def of TRACKS) {
     const t = buildTrack(def);
-    assert.ok(t.length > 400 && t.length < 2000, `${def.id}: giro di ${Math.round(t.length)} m`);
+    const totalDist = t.length * (def.laps ?? 3);
+    assert.ok(totalDist > 1200 && totalDist < 5500, `${def.id}: distanza gara ${Math.round(totalDist)} m`);
     for (let seed = 1; seed <= 3; seed++) {
       const rng = makeRng(seed * 31 + 7);
       const karts = Array.from({ length: 8 }, () => createKart(0, EVEN, { ai: createAi(rng, 0.8) }));
@@ -396,7 +397,7 @@ test('ogni circuito si costruisce e si corre: nessuno resta fuori dal mondo', ()
         stepRace(race);
         race.events.length = 0;
         for (const k of karts) {
-          if (k.air || t.inGap(k.x, k.z)) continue;
+          if (k.air || k.void || t.inGap(k.x, k.z)) continue;
           assert.ok(t.wallDist(k.x, k.z) < 1, `${def.id}: kart fuori dal muro, seme ${seed}`);
         }
       }
@@ -681,4 +682,170 @@ test('Picco di La Thuile: curve e dislivelli umani e fluidi', () => {
     race.events.length = 0;
   }
   assert.ok(smashed && landed, 'SC1 deve sfondare il guardrail fragile e atterrare di sotto');
+});
+
+test('Circuito Lungolargo: pista aperta a giro unico in 3 sezioni, lunga e larga', () => {
+  const t = buildTrack(LUNGOLARGO);
+  assert.equal(t.open, true);
+  assert.equal(t.noWalls, true);
+  assert.equal(t.road, 20);
+  assert.ok(t.length > 3800 && t.length < 4300, `lunghezza ${t.length.toFixed(0)} m`);
+
+  const rng = makeRng(11);
+  const karts = Array.from({ length: 8 }, () => createKart(0, EVEN, { ai: createAi(rng, 0.8) }));
+  const race = createRace({ track: t, karts, seed: 11, countdown: 0 });
+  assert.equal(race.laps, 1);
+  assert.equal(race.sections, 3);
+
+  const sections = new Set();
+  while (race.finished < karts.length && race.time < 220) {
+    stepRace(race);
+    for (const e of race.events) if (e.type === 'section') sections.add(e.section);
+    race.events.length = 0;
+  }
+  assert.equal(race.finished, 8);
+  assert.ok(sections.has(2) && sections.has(3), 'deve emettere i cambi di sezione 2 e 3');
+  const winT = race.order[0].finish;
+  assert.ok(winT > 100 && winT < 150, `durata vincitore ${winT.toFixed(1)} s`);
+});
+
+test('Circuito Lungolargo: rampa J3 supera il gap senza trick, con trick e da rimpiccioliti', () => {
+  const t = buildTrack(LUNGOLARGO);
+  const gap = t.jumpGaps[0];
+  for (const mode of ['plain', 'trick', 'shrunk']) {
+    const k = createKart(0, EVEN);
+    const race = createRace({ track: t, karts: [k], seed: 1, countdown: 0 });
+    race.boxes.length = 0;
+    const startS = gap.from - 30;
+    const p = t.at(startS, mode === 'plain' ? -12 : 8);
+    Object.assign(k, { x: p.x, z: p.z, gy: p.y, h: p.a, mh: p.a, s: startS, prog: startS, v: mode === 'shrunk' ? 22 : 31, idx: -1 });
+    if (mode === 'shrunk') { k.shrink = 4; k.shrinkMax = 4; }
+    let didTrick = false;
+    let fell = false;
+    let minAirVyAfterTrick = Infinity;
+    for (let step = 0; step < 180; step++) {
+      if (mode === 'trick' && k.air && !didTrick) {
+        requestTrick(k);
+        didTrick = true;
+      }
+      const vyBefore = k.vy;
+      stepRace(race);
+      if (mode === 'trick' && k.tricking && k.vy < vyBefore - 1) minAirVyAfterTrick = k.vy;
+      for (const e of race.events) if (e.type === 'fall') fell = true;
+      race.events.length = 0;
+    }
+    assert.equal(fell, false, `${mode}: non deve cadere nel vuoto su J3`);
+    assert.ok(k.s > gap.to + 8, `${mode}: deve atterrare oltre il gap (s=${k.s.toFixed(1)}, gap.to=${gap.to.toFixed(1)})`);
+    if (mode === 'trick') {
+      assert.equal(k.stats.tricks, 1, 'trick in volo su J3 completato');
+      assert.equal(minAirVyAfterTrick, Infinity, 'trick su J3 non deve tagliare vy');
+    }
+  }
+});
+
+test('Circuito Lungolargo: senza barriere si cade nello spazio e si fa respawn in pista', () => {
+  const t = buildTrack(LUNGOLARGO);
+  const k = moving();
+  const race = createRace({ track: t, karts: [k], seed: 1, countdown: 0 });
+  const p = t.at(500, 18);
+  Object.assign(k, { x: p.x, z: p.z, gy: p.y, h: p.a - 0.65, mh: p.a - 0.65, s: 500, prog: 500, v: 32, idx: -1 });
+  const ev = run(race, 3.0);
+  const fell = ev.some((e) => e.type === 'fall');
+  const respawned = ev.some((e) => e.type === 'respawn');
+  assert.ok(fell && respawned, 'uscendo dal bordo aperto si cade e si fa respawn');
+  assert.ok(Math.abs(k.lat) < t.road, `dopo respawn torna in pista (lat=${k.lat.toFixed(1)})`);
+});
+
+test('Circuito Lungolargo: rampa J2 lancia sulla scorciatoia SC1', () => {
+  const t = buildTrack(LUNGOLARGO);
+  const r = t.shortcutRamp;
+  assert.ok(r, 'shortcutRamp presente');
+  const k = moving();
+  const race = createRace({ track: t, karts: [k], seed: 2, countdown: 0 });
+  race.boxes.length = 0;
+  const dx = r.b.x - r.a.x, dz = r.b.z - r.a.z;
+  const len = Math.hypot(dx, dz);
+  const a = Math.atan2(dx, dz);
+  const sx = r.a.x - (dx / len) * 14, sz = r.a.z - (dz / len) * 14;
+  Object.assign(k, { x: sx, z: sz, gy: r.a.y, h: a, mh: a, s: r.s - 14, prog: r.s - 14, v: 31, idx: -1 });
+  let enteredCut = false;
+  let exitedCut = false;
+  for (let step = 0; step < 60 * 25; step++) {
+    if (k.cut >= 0) {
+      enteredCut = true;
+      const ahead = t.cutAt(Math.min(1, k.cut + 0.08));
+      const al = wrapAngle(Math.atan2(ahead.x - k.x, ahead.z - k.z) - k.mh);
+      k.dir = Math.abs(al) > 0.06 ? Math.sign(-al) : 0;
+    } else if (enteredCut) {
+      exitedCut = true;
+      break;
+    }
+    stepRace(race);
+    for (const e of race.events) assert.notEqual(e.type, 'fall', 'non deve cadere durante J2 -> SC1');
+    race.events.length = 0;
+  }
+  assert.ok(enteredCut && exitedCut, 'deve atterrare su SC1 da J2 e rientrare sulla pista principale');
+  assert.ok(t.cutTo - t.cutFrom > t.cut.length + 25, 'SC1 deve far risparmiare strada');
+});
+
+test('Circuito Lungolargo: pannelli boost (incluso B13 potente), ostacoli O1-O8 e nemici E1-E4', () => {
+  const t = buildTrack(LUNGOLARGO);
+  assert.equal(t.pads.length, 14);
+  assert.equal(t.obstacles.length, 8);
+  assert.equal(t.enemies.length, 4);
+
+  // pannello B13 potente da 2s
+  const strongPad = t.pads.find((p) => p.strong);
+  assert.ok(strongPad && strongPad.t >= 2 && strongPad.mul >= 1.45);
+  const kp = moving();
+  const rp = createRace({ track: t, karts: [kp], seed: 1, countdown: 0 });
+  const pp = t.at(strongPad.s - 8, strongPad.lat);
+  Object.assign(kp, { x: pp.x, z: pp.z, gy: pp.y, h: pp.a, mh: pp.a, s: strongPad.s - 8, prog: strongPad.s - 8, v: 28, idx: -1 });
+  const padEv = run(rp, 0.6);
+  assert.ok(padEv.some((e) => e.type === 'pad'));
+  assert.ok(kp.boostT > 1.5 && kp.boostMul >= 1.45);
+
+  // ostacolo O1: testacoda normale, distrutto con energy drink o laser verde
+  const o1 = t.obstacles[0];
+  const ko = moving();
+  const ro = createRace({ track: t, karts: [ko], seed: 1, countdown: 0 });
+  const po = t.at(o1.s - 10, o1.lat);
+  Object.assign(ko, { x: po.x, z: po.z, gy: po.y, h: po.a, mh: po.a, s: o1.s - 10, prog: o1.s - 10, v: 30, idx: -1 });
+  run(ro, 0.8);
+  assert.equal(ko.stats.hits, 1, 'urto contro ostacolo causa testacoda');
+
+  const ke = moving();
+  const re = createRace({ track: t, karts: [ke], seed: 1, countdown: 0 });
+  Object.assign(ke, { x: po.x, z: po.z, gy: po.y, h: po.a, mh: po.a, s: o1.s - 10, prog: o1.s - 10, v: 30, idx: -1 });
+  give(re, ke, 'energy');
+  const smashEv = run(re, 0.8);
+  assert.equal(ke.stats.hits, 0, 'con energy drink non subisce testacoda');
+  assert.ok(smashEv.some((e) => e.type === 'smashObstacle'), 'energy drink distrugge ostacolo');
+  assert.ok(re.obstacles[0].broken > 0);
+
+  const kl = moving();
+  const rl = createRace({ track: t, karts: [kl], seed: 1, countdown: 0 });
+  const pl = t.at(o1.s - 20, o1.lat);
+  Object.assign(kl, { x: pl.x, z: pl.z, gy: pl.y, h: pl.a, mh: pl.a, s: o1.s - 20, prog: o1.s - 20, v: 0, idx: -1 });
+  give(rl, kl, 'green');
+  const laserEv = run(rl, 0.8);
+  assert.ok(laserEv.some((e) => e.type === 'smashObstacle'), 'laser verde distrugge ostacolo');
+
+  // nemico E1 (Pianta Piranha) si attiva ed esce verso il centro; E2-E4 pattugliano
+  const rn = createRace({ track: t, karts: [moving()], seed: 1, countdown: 0 });
+  const e1 = rn.enemies[0];
+  const e2Start = { x: rn.enemies[1].x, z: rn.enemies[1].z };
+  const e3Start = { x: rn.enemies[2].x, z: rn.enemies[2].z };
+  const pe = t.at(e1.s - 10, e1.strikeLat);
+  Object.assign(rn.karts[0], { x: pe.x, z: pe.z, gy: pe.y, h: pe.a, mh: pe.a, s: e1.s - 10, prog: e1.s - 10, v: 0, idx: -1 });
+  let maxExt = 0;
+  for (let i = 0; i < 60; i++) {
+    stepRace(rn);
+    maxExt = Math.max(maxExt, e1.ext);
+    rn.events.length = 0;
+  }
+  assert.ok(maxExt > 0.8, `Pianta Piranha deve scattare verso il centro (ext=${maxExt.toFixed(2)})`);
+  const dE2 = Math.hypot(rn.enemies[1].x - e2Start.x, rn.enemies[1].z - e2Start.z);
+  const dE3 = Math.hypot(rn.enemies[2].x - e3Start.x, rn.enemies[2].z - e3Start.z);
+  assert.ok(dE2 > dE3 && dE3 > 2, `E2 deve pattugliare più veloce di E3 (${dE2.toFixed(1)} vs ${dE3.toFixed(1)})`);
 });

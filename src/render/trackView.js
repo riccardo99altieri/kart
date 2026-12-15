@@ -3,6 +3,7 @@ import { segDist } from '../sim/track.js';
 import { makeRng } from '../sim/util.js';
 import { FlatPaint, merge, part, toon } from './geo.js';
 import { buildMountainView, MOUNTAIN } from './mountainView.js';
+import { buildSpaceView, SPACE } from './spaceView.js';
 
 const BASE = {
   ground: '#39b54a', groundB: '#33a843',
@@ -21,6 +22,7 @@ const BASE = {
 const THEMES = {
   prato: BASE,
   montagna: MOUNTAIN, // Picco di La Thuile: costruito a parte, in mountainView.js
+  spazio: SPACE,      // Circuito Lungolargo: costruito a parte, in spaceView.js
   isola: {
     ...BASE,
     ground: '#49c45a', groundB: '#41b852',
@@ -115,6 +117,9 @@ export function buildTrackView(track) {
     const g = buildMountainView(track);
     g.add(sky(MOUNTAIN));
     return g;
+  }
+  if (track.def.theme === 'spazio') {
+    return buildSpaceView(track);
   }
   const group = new THREE.Group();
   const C = themeOf(track);

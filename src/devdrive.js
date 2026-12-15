@@ -8,7 +8,7 @@ import { wrapAngle } from './sim/util.js';
 export function autoDrive(m, race) {
   const t = race.track;
   const look = 7 + m.v * 0.36;
-  const toCut = t.wrapS(t.cutFrom - m.s);
+  const toCut = t.distAhead ? t.distAhead(m.s, t.cutFrom) : t.wrapS(t.cutFrom - m.s);
   const boost = !!t.def.shortcut?.boost;
   // sulla rampa sospesa, una volta sopra, si va fino in fondo
   const cutting = (globalThis.kartCut || (boost && m.cut >= 0.08)) && (m.cut >= 0 || toCut < (boost ? 26 : 14));

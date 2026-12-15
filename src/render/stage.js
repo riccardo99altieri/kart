@@ -252,6 +252,17 @@ export class RaceView {
         fx.explode(e.x, e.y + 0.6, e.z, '#ffd21f', 10, 6);
         if (mine) this.shake = 0.9;
         break;
+      case 'smashObstacle':
+        fx.explode(e.x, e.y, e.z, '#ffd21f', 24, 10);
+        fx.explode(e.x, e.y + 0.4, e.z, '#ff48d0', 14, 7);
+        fx.ring(e.x, e.z, 5.5, '#ffd21f', e.y - 0.8);
+        if (mine) this.shake = Math.max(this.shake, 0.55);
+        break;
+      case 'hitEnemy':
+        fx.explode(e.x, e.y, e.z, '#ff3d55', 22, 9);
+        fx.puff(e.x, e.y + 0.4, e.z, 10, '#fff3d6', 7);
+        if (mine) this.shake = Math.max(this.shake, 0.5);
+        break;
       case 'fall':
         fx.puff(e.x, e.y, e.z, 8, '#f4f8ff', 6);
         break;

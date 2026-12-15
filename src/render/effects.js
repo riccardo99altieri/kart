@@ -84,11 +84,103 @@ export class Effects {
 
     this.oils = new Map();
     this.lasers = new Map();
+    this.obstacles = new Map();
+    this.enemies = new Map();
     this.rings = [];
     this.oilGeo = this.makeOil();
     this.beamGeo = new THREE.CapsuleGeometry(0.2, 2.2, 4, 8).rotateX(Math.PI / 2);
     this.ringGeo = new THREE.RingGeometry(0.82, 1, 40).rotateX(-Math.PI / 2);
+    this.obstacleGeo = this.makeObstacle();
+    this.obstacleGemGeo = new THREE.OctahedronGeometry(0.85, 0);
     this.t = 0;
+  }
+
+  makeObstacle() {
+    return merge([
+      part(new THREE.CylinderGeometry(1.5, 1.85, 0.55, 8), '#ffd21f', { p: [0, 0.28, 0] }),
+      part(new THREE.CylinderGeometry(1.05, 1.35, 2.2, 8), '#432f82', { p: [0, 1.55, 0] }),
+      part(new THREE.TorusGeometry(1.22, 0.16, 6, 12), '#ffd21f', { p: [0, 1.35, 0], r: [Math.PI / 2, 0, 0] }),
+      part(new THREE.TorusGeometry(1.08, 0.16, 6, 12), '#ffd21f', { p: [0, 2.2, 0], r: [Math.PI / 2, 0, 0] }),
+      part(new THREE.CylinderGeometry(1.3, 1.05, 0.4, 8), '#ffd21f', { p: [0, 2.75, 0] }),
+    ]);
+  }
+
+  makePiranha(e) {
+    const grp = new THREE.Group();
+    const mat = toon();
+    const pot = new THREE.Mesh(merge([
+      part(new THREE.CylinderGeometry(1.5, 1.15, 1.9, 10), '#ffd21f', { p: [0, 0.95, 0] }),
+      part(new THREE.CylinderGeometry(1.75, 1.75, 0.45, 10), '#ff8a1f', { p: [0, 1.95, 0] }),
+      part(new THREE.CylinderGeometry(1.35, 1.35, 0.15, 10), '#241b3d', { p: [0, 2.15, 0] }),
+    ]), mat);
+    pot.position.set(e.anchor.x, e.anchor.y, e.anchor.z);
+    grp.add(pot);
+
+    const stem = new THREE.Mesh(
+      part(new THREE.CylinderGeometry(0.32, 0.36, 1, 8), '#2cd16b', { p: [0, 0.5, 0] }),
+      mat,
+    );
+    grp.add(stem);
+
+    const head = new THREE.Group();
+    const upperGeo = merge([
+      part(new THREE.SphereGeometry(1.45, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.54), '#ff2d6a'),
+      part(new THREE.SphereGeometry(0.35, 6, 6), '#ffd21f', { p: [0.85, 0.9, 0.4] }),
+      part(new THREE.SphereGeometry(0.35, 6, 6), '#ffd21f', { p: [-0.85, 0.9, 0.4] }),
+      part(new THREE.SphereGeometry(0.38, 6, 6), '#ffd21f', { p: [0, 1.25, -0.45] }),
+      part(new THREE.ConeGeometry(0.22, 0.5, 5), '#ffffff', { p: [0.65, -0.15, 1.15], r: [Math.PI, 0, 0] }),
+      part(new THREE.ConeGeometry(0.22, 0.5, 5), '#ffffff', { p: [-0.65, -0.15, 1.15], r: [Math.PI, 0, 0] }),
+      part(new THREE.ConeGeometry(0.22, 0.5, 5), '#ffffff', { p: [0, -0.15, 1.32], r: [Math.PI, 0, 0] }),
+    ]);
+    const lowerGeo = merge([
+      part(new THREE.SphereGeometry(1.38, 12, 8, 0, Math.PI * 2, Math.PI * 0.48, Math.PI * 0.52), '#ff2d6a'),
+      part(new THREE.TorusGeometry(1.38, 0.18, 6, 16), '#fff3d6', { p: [0, 0.04, 0], r: [Math.PI / 2, 0, 0] }),
+      part(new THREE.ConeGeometry(0.2, 0.45, 5), '#ffffff', { p: [0.42, 0.18, 1.12] }),
+      part(new THREE.ConeGeometry(0.2, 0.45, 5), '#ffffff', { p: [-0.42, 0.18, 1.12] }),
+    ]);
+    const upper = new THREE.Mesh(upperGeo, mat);
+    const lower = new THREE.Mesh(lowerGeo, mat);
+    head.add(upper, lower);
+    grp.add(head);
+    grp.userData = { kind: 'piranha', pot, stem, head, upper, lower };
+    return grp;
+  }
+
+  makePatrol(e) {
+    const slow = e.style === 'slow';
+    const shellCol = slow ? '#27c6f5' : '#ff4d6d';
+    const trimCol = slow ? '#8a4fff' : '#ffd21f';
+    const legCol = slow ? '#5ee8ff' : '#ff8a1f';
+    const mat = toon();
+    const grp = new THREE.Group();
+    const body = new THREE.Mesh(merge([
+      part(new THREE.SphereGeometry(1.85, 12, 8), shellCol, { p: [0, 1.35, 0], s: [1.18, 0.68, 1.0] }),
+      part(new THREE.TorusGeometry(1.75, 0.24, 6, 14), trimCol, { p: [0, 1.15, 0], r: [Math.PI / 2, 0, 0], s: [1.15, 0.96, 1] }),
+      part(new THREE.CylinderGeometry(0.14, 0.16, 0.7, 6), '#fff3d6', { p: [-0.7, 2.25, 0.85] }),
+      part(new THREE.CylinderGeometry(0.14, 0.16, 0.7, 6), '#fff3d6', { p: [0.7, 2.25, 0.85] }),
+      part(new THREE.SphereGeometry(0.32, 8, 6), '#ffd21f', { p: [-0.7, 2.65, 0.85] }),
+      part(new THREE.SphereGeometry(0.32, 8, 6), '#ffd21f', { p: [0.7, 2.65, 0.85] }),
+      part(new THREE.SphereGeometry(0.16, 6, 6), '#241b3d', { p: [-0.7, 2.68, 1.12] }),
+      part(new THREE.SphereGeometry(0.16, 6, 6), '#241b3d', { p: [0.7, 2.68, 1.12] }),
+      // chele anteriori
+      part(new THREE.SphereGeometry(0.58, 8, 6), trimCol, { p: [-1.75, 1.25, 1.45], s: [0.85, 0.65, 1.25] }),
+      part(new THREE.SphereGeometry(0.58, 8, 6), trimCol, { p: [1.75, 1.25, 1.45], s: [0.85, 0.65, 1.25] }),
+    ]), mat);
+    grp.add(body);
+
+    const legs = [];
+    const legGeo = part(new THREE.BoxGeometry(1.1, 0.28, 0.34), legCol, { p: [0.55, 0, 0] });
+    for (const side of [-1, 1]) {
+      for (let k = 0; k < 3; k++) {
+        const l = new THREE.Mesh(legGeo, mat);
+        l.position.set(side * 1.45, 0.65, (k - 1) * 0.85);
+        l.rotation.y = side > 0 ? 0 : Math.PI;
+        grp.add(l);
+        legs.push({ mesh: l, side, idx: k });
+      }
+    }
+    grp.userData = { kind: 'patrol', body, legs };
+    return grp;
   }
 
   makeOil() {
@@ -189,6 +281,49 @@ export class Effects {
       m.position.set(p.x, p.y + 0.15, p.z);
       m.rotation.set(l.dive ? 0.9 : 0, l.a, 0, 'YXZ');
       if (Math.random() < 0.7) this.sparks.add(p.x, p.y + 0.1, p.z, { size: 0.16, life: 0.3, color: LASER_COLOR[l.type], vy: Math.random() });
+    });
+
+    this.sync(this.obstacles, race.obstacles ?? [], () => {
+      const grp = new THREE.Group();
+      const base = new THREE.Mesh(this.obstacleGeo, toon());
+      const gem = new THREE.Mesh(this.obstacleGemGeo, new THREE.MeshBasicMaterial({ color: '#ff48d0' }));
+      gem.position.y = 3.75;
+      grp.add(base, gem);
+      grp.userData = { gem };
+      return grp;
+    }, (m, o) => {
+      m.position.set(o.x, o.y, o.z);
+      const s = o.broken > 0 ? Math.max(0, 1 - o.broken * 2) : 1;
+      m.scale.setScalar(s);
+      m.userData.gem.rotation.y = t * 2.2 + o.id;
+    });
+
+    this.sync(this.enemies, race.enemies ?? [], (e) => (
+      e.kind === 'piranha' ? this.makePiranha(e) : this.makePatrol(e)
+    ), (m, e) => {
+      if (e.kind === 'piranha') {
+        const { stem, head, upper, lower } = m.userData;
+        const bx = e.anchor.x, by = e.anchor.y + 1.8, bz = e.anchor.z;
+        const hx = e.x, hy = e.y + 2.2, hz = e.z;
+        const dx = hx - bx, dy = hy - by, dz = hz - bz;
+        const len = Math.max(0.4, Math.hypot(dx, dy, dz));
+        stem.position.set(bx, by, bz);
+        stem.scale.set(1, len, 1);
+        stem.quaternion.setFromUnitVectors(UP, V.set(dx, dy, dz).normalize());
+        head.position.set(hx, hy, hz);
+        head.rotation.y = e.a;
+        head.scale.setScalar(e.stun > 0 ? 0.45 : 1);
+        const jaw = e.chomp * 0.68;
+        upper.rotation.x = -jaw;
+        lower.rotation.x = jaw;
+      } else {
+        m.position.set(e.x, e.y, e.z);
+        m.rotation.y = e.stun > 0 ? t * 10 : e.a;
+        m.scale.set(1, e.stun > 0 ? 0.35 : 1, 1);
+        for (const l of m.userData.legs) {
+          l.mesh.rotation.z = Math.sin(e.walkT * 4 + l.idx * 2.1 + (l.side > 0 ? 0 : Math.PI)) * 0.35 - 0.3;
+        }
+      }
     });
 
     this.rings = this.rings.filter((r) => {
