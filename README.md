@@ -8,6 +8,8 @@ Dal telefono si installa col pulsante "Installa" nella schermata iniziale (su iP
 
 Il pulsante dello strumento si tocca per usarlo; i laser (verde e rosso) si possono anche lanciare all'indietro trascinando il pulsante verso il basso e rilasciando: il rosso, lanciato così, non insegue nessuno e va dritto come un verde. Lo scudo è una bolla che dura 30 secondi e para un colpo (olio, laser, fulmine, ostacoli); lo scudo forte, più raro, dura 60 secondi e ne para due.
 
+**Modalità:** "Partita veloce" (contro 7 piloti della CPU) e "Prova a tempo". Nella prova a tempo sei solo in pista contro il cronometro: i cubi strumento non ci sono e si parte sempre con tre scatti nitro in mano (come i tre funghi di Mario Kart), da usare dove servono. Il cronometro è in alto a destra, a ogni giro appare il tempo parziale, e il miglior tempo di ogni circuito resta salvato sul telefono. Gran premio e Multiplayer arriveranno.
+
 Ogni push su `main` fa girare i test e ripubblica il gioco da solo. Per provarlo in locale: doppio clic su `Avvia gioco.cmd`.
 
 | Comando | A cosa serve |

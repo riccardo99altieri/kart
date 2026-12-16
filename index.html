@@ -37,10 +37,9 @@
         <span class="mode-text"><strong>Multiplayer</strong><small>Corri contro altri giocatori</small></span>
         <em>Presto</em>
       </button>
-      <button class="mode soon" data-mode="time" aria-disabled="true">
+      <button class="mode" data-mode="time">
         <span class="mode-icon" data-icon="clock"></span>
-        <span class="mode-text"><strong>Prova a tempo</strong><small>Da solo contro il cronometro</small></span>
-        <em>Presto</em>
+        <span class="mode-text"><strong>Prova a tempo</strong><small>Da solo contro il cronometro, con 3 scatti</small></span>
       </button>
     </nav>
     <button id="install" class="ghost" hidden>Installa</button>
@@ -51,7 +50,7 @@
     <div class="turntable"></div>
     <header>
       <button id="back" class="ghost" aria-label="Torna al menu">‹ Menu</button>
-      <h1>Garage</h1>
+      <h1 id="garage-title">Garage</h1>
     </header>
     <div id="tracks" role="radiogroup" aria-label="Circuito"></div>
     <div id="builds" aria-label="Build salvate"></div>
@@ -86,7 +85,7 @@
       <button id="pause" aria-label="Pausa"></button>
       <canvas id="map"></canvas>
     </div>
-    <div class="score"><span id="lap"></span><strong id="place"></strong></div>
+    <div class="score"><span id="best"></span><span id="lap"></span><strong id="place"></strong></div>
     <div id="effects"></div>
     <button id="trick" aria-label="Fai un'acrobazia"><span id="trick-icon"></span></button>
     <button id="item" aria-label="Usa lo strumento"><span id="item-icon"></span><b id="item-count"></b></button>

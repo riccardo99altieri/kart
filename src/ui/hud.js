@@ -27,11 +27,12 @@ function set(el, key, value) {
 }
 
 export class Hud {
-  constructor(race, player, { tutorial }) {
+  /** `best`: record del circuito in secondi (solo prova a tempo). */
+  constructor(race, player, { tutorial, best = null }) {
     this.race = race;
     this.me = player;
     this.el = {
-      place: $('#place'), lap: $('#lap'), trick: $('#trick'), item: $('#item'), itemIcon: $('#item-icon'), itemCount: $('#item-count'),
+      place: $('#place'), best: $('#best'), lap: $('#lap'), trick: $('#trick'), item: $('#item'), itemIcon: $('#item-icon'), itemCount: $('#item-count'),
       steer: $('#steer'), needle: $('#needle'), charge: $('#charge'), big: $('#big'), hint: $('#hint'),
       alarm: $('#alarm'), effects: $('#effects'), map: $('#map'), wrong: $('#wrong'),
       left: $('#arrow-l'), right: $('#arrow-r'), driftL: $('#drift-l'), driftR: $('#drift-r'), lines: $('#lines'),
@@ -46,6 +47,19 @@ export class Hud {
     this.el.steer.style.setProperty('--zone', DRIFT.straightZone);
     this.prepareMap();
     if (tutorial) this.hint('Usa le frecce in basso per sterzare, quelle sopra per derapare', 60);
+    // prova a tempo: il cronometro prende il posto del piazzamento
+    this.trial = race.trial;
+    cache.delete(this.el.place); // il posto si scrive sia come testo che come html: la memoria non deve restare con la gara prima
+    set(this.el.place, '.first', false);
+    set(this.el.place, '.clock', this.trial);
+    set(this.el.best, 'text', this.trial && best ? `Record ${formatTime(best)}` : '');
+    if (this.trial) this.hint('Hai tre scatti: tocca il pulsante a destra per usarli', 4);
+  }
+
+  /** Tempo del giro (o della sezione) numero `i + 1`, contando da 0; null se non è ancora finito. */
+  splitTime(i) {
+    const s = this.me.splits;
+    return s[i] === undefined ? null : s[i] - (i > 0 ? s[i - 1] : 0);
   }
 
   prepareMap() {
@@ -129,6 +143,12 @@ export class Hud {
     this.hintT = secs;
   }
 
+  /** Nella prova a tempo, a ogni giro (o sezione) dice quanto ci si è messi. */
+  showSplit(word, i) {
+    const t = this.trial ? this.splitTime(i) : null;
+    if (t !== null) this.hint(`${word} ${i + 1}: ${formatTime(t)}`, 3.5);
+  }
+
   /** Lezioni della prima gara: una alla volta, quando servono davvero. */
   teach(e) {
     if (this.lesson > 4) return;
@@ -145,8 +165,13 @@ export class Hud {
     this.storm.onEvent(e, mine);
     if (e.type === 'count') this.big(e.n, 'count', 950);
     else if (e.type === 'go') this.big('Via!', 'go', 900);
-    else if (mine && e.type === 'section') this.big(e.section === e.total ? 'Ultimo tratto!' : `Sezione ${e.section}/${e.total}`, 'lap', 1500);
-    else if (mine && e.type === 'lap') this.big(e.lap === this.race.laps ? 'Ultimo giro!' : `Giro ${e.lap}`, 'lap', 1500);
+    else if (mine && e.type === 'section') {
+      this.big(e.section === e.total ? 'Ultimo tratto!' : `Sezione ${e.section}/${e.total}`, 'lap', 1500);
+      this.showSplit('Sezione', e.section - 2);
+    } else if (mine && e.type === 'lap') {
+      this.big(e.lap === this.race.laps ? 'Ultimo giro!' : `Giro ${e.lap}`, 'lap', 1500);
+      this.showSplit('Giro', e.lap - 2);
+    }
     else if (mine && e.type === 'finish') this.big('Traguardo!', 'go', 2200);
     else if (mine && e.type === 'shieldHit') this.big(e.left > 0 ? 'Parato!' : 'Scudo rotto!', 'lap', 900);
     else if (mine && e.type === 'got' && !this.toldItem && this.lesson < 90) {
@@ -167,8 +192,12 @@ export class Hud {
     this.storm.update(dt);
     if (this.hintT > 0 && (this.hintT -= dt) <= 0) el.hint.classList.remove('on');
 
-    set(el.place, 'html', `${me.rank}<sup>º</sup>`);
-    set(el.place, '.first', me.rank === 1);
+    if (this.trial) {
+      set(el.place, 'text', formatTime(Math.max(0, me.finish || race.time)));
+    } else {
+      set(el.place, 'html', `${me.rank}<sup>º</sup>`);
+      set(el.place, '.first', me.rank === 1);
+    }
     const lapText = race.sections > 1
       ? `Sez. ${Math.min(me.section, race.sections)}/${race.sections}`
       : `Giro ${Math.min(me.lap, race.laps)}/${race.laps}`;

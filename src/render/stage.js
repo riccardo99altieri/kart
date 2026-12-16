@@ -126,7 +126,7 @@ export class RaceView {
       v.addTo(this.scene);
       return v;
     });
-    this.fx = new Effects(this.scene, race.track);
+    this.fx = new Effects(this.scene, race.track, race.boxes.length);
     this.prev = new Map();
     this.camA = player.h;
     this.camY = player.gy ?? 0;

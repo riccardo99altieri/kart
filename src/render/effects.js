@@ -96,7 +96,8 @@ function genBolt(s) {
 }
 
 export class Effects {
-  constructor(scene, track) {
+  /** `boxCount`: quanti cubi strumento disegnare (nella prova a tempo sono zero, anche se il circuito ne ha). */
+  constructor(scene, track, boxCount = track.boxes.length) {
     this.group = new THREE.Group();
     scene.add(this.group);
     const g = this.group;
@@ -114,15 +115,17 @@ export class Effects {
     g.add(this.skids);
 
     // blocchi strumento
-    const n = track.boxes.length;
-    const q = merge([
-      part(new THREE.TorusGeometry(0.28, 0.1, 6, 12, Math.PI * 1.35), '#fff', { p: [0, 0.22, 0], r: [0, 0, -0.6] }),
-      part(new THREE.CylinderGeometry(0.1, 0.1, 0.26, 8), '#fff', { p: [0, -0.16, 0] }),
-      part(new THREE.SphereGeometry(0.12, 8, 6), '#fff', { p: [0, -0.46, 0] }),
-    ]);
-    this.boxGlass = new THREE.InstancedMesh(new THREE.BoxGeometry(1.7, 1.7, 1.7), new THREE.MeshToonMaterial({ color: '#ffb400', transparent: true, opacity: 0.6, depthWrite: false }), n);
-    this.boxMark = new THREE.InstancedMesh(q, new THREE.MeshBasicMaterial({ vertexColors: true }), n);
-    for (const m of [this.boxGlass, this.boxMark]) { m.frustumCulled = false; g.add(m); }
+    const n = boxCount;
+    if (n > 0) {
+      const q = merge([
+        part(new THREE.TorusGeometry(0.28, 0.1, 6, 12, Math.PI * 1.35), '#fff', { p: [0, 0.22, 0], r: [0, 0, -0.6] }),
+        part(new THREE.CylinderGeometry(0.1, 0.1, 0.26, 8), '#fff', { p: [0, -0.16, 0] }),
+        part(new THREE.SphereGeometry(0.12, 8, 6), '#fff', { p: [0, -0.46, 0] }),
+      ]);
+      this.boxGlass = new THREE.InstancedMesh(new THREE.BoxGeometry(1.7, 1.7, 1.7), new THREE.MeshToonMaterial({ color: '#ffb400', transparent: true, opacity: 0.6, depthWrite: false }), n);
+      this.boxMark = new THREE.InstancedMesh(q, new THREE.MeshBasicMaterial({ vertexColors: true }), n);
+      for (const m of [this.boxGlass, this.boxMark]) { m.frustumCulled = false; g.add(m); }
+    }
 
     this.oils = new Map();
     this.lasers = new Map();
@@ -478,7 +481,7 @@ export class Effects {
       Q.setFromAxisAngle(UP, t * 1.5 + i);
       this.boxMark.setMatrixAt(i, M.compose(V, Q, S.setScalar(s * 1.1)));
     });
-    this.boxGlass.instanceMatrix.needsUpdate = this.boxMark.instanceMatrix.needsUpdate = true;
+    if (this.boxGlass) this.boxGlass.instanceMatrix.needsUpdate = this.boxMark.instanceMatrix.needsUpdate = true;
 
     this.sync(this.oils, race.oils, () => new THREE.Mesh(this.oilGeo, this.oilMat ??= toon()), (m, o) => {
       // quando cade si schiaccia e rimbalza un attimo, poi resta lì a respirare appena

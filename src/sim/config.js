@@ -76,6 +76,8 @@ export const ITEM = {
   blueSpeed: 78,
   blueHeight: 7,
   nitro: { t: 1.25, mul: 1.42 },
+  // prova a tempo: niente cubi, si parte con questi scatti in mano (i tre funghi di Mario Kart)
+  trialStart: { type: 'nitro', count: 3 },
   energy: { t: 7, mul: 1.2 },
   plane: { t: 5, mul: 1.6 },
   spring: { vy: 16, radius: 6.5 },

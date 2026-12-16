@@ -44,4 +44,19 @@ export const store = {
 
   get taught() { return read('taught', false); },
   set taught(v) { write('taught', v); },
+
+  /** Miglior tempo della prova a tempo su un circuito, in secondi; null se non è mai stato completato. */
+  bestTime(trackId) {
+    const all = read('best', {});
+    const t = all && typeof all === 'object' ? all[trackId] : null;
+    return Number.isFinite(t) && t > 0 ? t : null;
+  },
+  /** Salva il tempo se batte il record; restituisce true se è un nuovo record. */
+  saveBestTime(trackId, seconds) {
+    const prev = this.bestTime(trackId);
+    if (prev !== null && seconds >= prev) return false;
+    const all = read('best', {});
+    write('best', { ...(all && typeof all === 'object' ? all : {}), [trackId]: seconds });
+    return true;
+  },
 };

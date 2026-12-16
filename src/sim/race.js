@@ -8,15 +8,16 @@ import { makeRng, wrapAngle } from './util.js';
 /**
  * Una gara completa, senza grafica: la pagina la disegna, i test la fanno correre da sola.
  * `karts` arrivano già in ordine di griglia.
+ * `trial`: prova a tempo. Via i cubi strumento, e ogni kart parte con gli scatti di `ITEM.trialStart` in mano.
  */
-export function createRace({ track, karts, seed = 1, laps = track.def?.laps ?? LAPS, countdown = 3 }) {
+export function createRace({ track, karts, seed = 1, laps = track.def?.laps ?? LAPS, countdown = 3, trial = false }) {
   const race = {
-    track, karts, laps,
+    track, karts, laps, trial,
     sections: track.def?.sections ?? 0,
     ...initHazards(track),
     rng: makeRng(seed),
     time: -countdown,
-    boxes: track.boxes.map((b) => ({ ...b, cool: 0 })),
+    boxes: trial ? [] : track.boxes.map((b) => ({ ...b, cool: 0 })),
     oils: [], lasers: [],
     events: [],
     order: [...karts],
@@ -33,7 +34,9 @@ export function createRace({ track, karts, seed = 1, laps = track.def?.laps ?? L
     Object.assign(k, {
       x: p.x, z: p.z, gy: p.y ?? 0, h: p.a, mh: p.a,
       prog: -back, s: track.open ? -back : track.wrapS(-back), section: 1, rank: i + 1,
+      splits: [], // tempo di gara a ogni fine giro (o sezione, nei circuiti a giro unico): l'ultimo è il traguardo
     });
+    if (trial) k.item = { ...ITEM.trialStart };
     const loc = track.locate(k.x, k.z);
     Object.assign(k, { idx: loc.i, lat: loc.lat });
     if (track.roadFrame) {
@@ -106,6 +109,7 @@ function updateProgress(race, k, dt) {
     const sec = Math.min(race.sections, Math.max(1, Math.floor((k.prog / track.length) * race.sections) + 1));
     if (sec > k.section) {
       k.section = sec;
+      k.splits.push(race.time);
       race.emit({ type: 'section', kart: k.id, section: sec, total: race.sections });
     }
   }
@@ -113,10 +117,14 @@ function updateProgress(race, k, dt) {
   const lap = Math.max(1, Math.floor(k.prog / track.length) + 1);
   if (lap > k.lap) {
     k.lap = lap;
-    if (lap <= race.laps) race.emit({ type: 'lap', kart: k.id, lap });
+    if (lap <= race.laps) {
+      if (race.sections <= 1) k.splits.push(race.time);
+      race.emit({ type: 'lap', kart: k.id, lap });
+    }
   }
   if (!k.finish && k.prog >= race.laps * track.length) {
     k.finish = race.time;
+    k.splits.push(k.finish);
     k.item = null;
     k.roulette = 0;
     k.shield = k.shieldHits = 0; // la gara è finita: la bolla non serve più

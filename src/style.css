@@ -141,6 +141,7 @@ h1, h2 { font: 400 28px/1 var(--title); }
 .stat output { font: 400 22px/1 var(--title); text-align: right; }
 .panel footer { display: flex; gap: 8px; align-items: center; justify-content: space-between; }
 #level { display: flex; background: #1b1238; border-radius: 12px; padding: 4px; }
+[data-mode='time'] #level { display: none; } /* da soli contro il cronometro: nessun avversario da regolare */
 #level button { min-height: 40px; padding: 0 clamp(6px, 1vw, 14px); border-radius: 9px; font-size: 13px; }
 #level [aria-pressed='true'] { background: var(--cream); color: var(--ink); }
 #save { white-space: nowrap; font-size: 15px; padding: 0 clamp(8px, 1.2vw, 18px); background: var(--night); box-shadow: none; border: 2px solid var(--plum); }
@@ -164,6 +165,10 @@ h1, h2 { font: 400 28px/1 var(--title); }
 #place { font: 400 58px/.9 var(--title); color: var(--cream); -webkit-text-stroke: 8px var(--ink); paint-order: stroke fill; }
 #place sup { font-size: .5em; vertical-align: .62em; line-height: 0; }
 #place.first { color: var(--sun); }
+/* prova a tempo: al posto del piazzamento il cronometro, e il record del circuito accanto */
+#place.clock { font-size: 38px; font-variant-numeric: tabular-nums; -webkit-text-stroke-width: 7px; }
+#best { font-size: 15px; padding: 7px 12px; border-radius: 12px; background: rgb(36 27 61 / .72); color: var(--sun); font-variant-numeric: tabular-nums; }
+#best:empty { display: none; }
 
 .arrows { position: absolute; bottom: calc(var(--sb) + 6px); display: flex; flex-direction: column; align-items: center; gap: var(--arrow-gap); }
 .arrows.left { left: calc(var(--sl) + 8px); }
@@ -279,6 +284,11 @@ h1, h2 { font: 400 28px/1 var(--title); }
 #ranking i { width: 16px; height: 16px; border-radius: 50%; background: var(--c); }
 #ranking span { flex: 1; } #ranking time { font-variant-numeric: tabular-nums; opacity: .85; }
 #ranking .me { background: var(--cream); color: var(--ink); }
+/* prova a tempo: una sola colonna, un tempo parziale per riga */
+#ranking.trial { width: min(380px, 86vw); grid-template-columns: 1fr; grid-template-rows: none; grid-auto-flow: row; }
+#ranking.trial li { gap: 12px; }
+#ranking.trial .rec { background: var(--sun); color: var(--ink); }
+#ranking.trial .rec i { display: none; }
 
 dialog { margin: auto; border: 0; border-radius: 20px; padding: 22px; background: var(--night); color: var(--cream); width: min(420px, 90vw); }
 dialog::backdrop { background: rgb(20 12 46 / .7); }

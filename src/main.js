@@ -43,6 +43,7 @@ const input = new Input($('#pad'), {
 });
 let game = null; // gara in corso, null = home o garage
 let showroom = null;
+let mode = 'race'; // 'race' = partita veloce, 'time' = prova a tempo: lo sceglie la home, lo seguono garage e gara
 
 for (const el of document.querySelectorAll('[data-icon]')) el.innerHTML = UI[el.dataset.icon];
 for (const [id, icon] of [
@@ -65,17 +66,19 @@ function show(name) {
 function openScreen(name) {
   endRace();
   showroom ??= new GarageView(stage, garage.build, MY_COLOR);
+  document.body.dataset.mode = mode;
+  $('#garage-title').textContent = mode === 'time' ? 'Prova a tempo' : 'Garage';
   show(name);
 }
 const openHome = () => openScreen('home');
 const openGarage = () => openScreen('garage');
 
-// solo "Partita veloce" è pronta: le altre modalità avvisano che arriveranno
+// "Partita veloce" e "Prova a tempo" sono pronte: le altre modalità avvisano che arriveranno
 const MODES = {
-  quick: openGarage,
+  quick: () => { mode = 'race'; openGarage(); },
   gp: () => soon('Gran premio'),
   online: () => soon('Multiplayer'),
-  time: () => soon('Prova a tempo'),
+  time: () => { mode = 'time'; openGarage(); },
 };
 function soon(name) {
   toast(`${name}: disponibile a breve`);
@@ -101,16 +104,22 @@ function startRace() {
   const seed = (Math.random() * 2 ** 31) | 0;
   const rng = makeRng(seed);
   const [skill, pace] = LEVEL[store.level];
-  const karts = RIVALS.slice(0, RACERS - 1).map(([name, color]) => {
+  const trial = mode === 'time';
+  // prova a tempo: sei solo in pista, senza cubi strumento e con tre scatti in mano
+  const karts = trial ? [] : RIVALS.slice(0, RACERS - 1).map(([name, color]) => {
     const k = createKart(0, rivalBuild(rng), { name, color, ai: createAi(rng, Math.min(1, skill + (rng() - 0.5) * 0.2)) });
     k.p.vmax *= pace * (0.985 + rng() * 0.03);
     return k;
   }).sort(() => rng() - 0.5);
   const me = createKart(0, garage.build, { name: 'Tu', color: MY_COLOR, isPlayer: true });
-  karts.splice(5, 0, me);
+  karts.splice(trial ? 0 : 5, 0, me);
 
-  const race = createRace({ track: trackFor(store.track), karts, seed });
-  game = { race, me, view: new RaceView(stage, race, me), hud: new Hud(race, me, { tutorial: !store.taught }), acc: 0, paused: false, over: false, listT: 0 };
+  const race = createRace({ track: trackFor(store.track), karts, seed, trial });
+  const best = trial ? store.bestTime(store.track) : null;
+  game = {
+    race, me, trial, view: new RaceView(stage, race, me), hud: new Hud(race, me, { tutorial: !store.taught, best }),
+    acc: 0, paused: false, over: false, listT: 0, result: null,
+  };
   input.reset();
   input.enabled = true;
   show('race');
@@ -148,10 +157,15 @@ function finishRace() {
   input.enabled = false;
   // dopo il traguardo il kart prosegue da solo
   me.ai = createAi(game.race.rng, 0.7);
+  if (game.trial) {
+    // il record si controlla una volta sola, al traguardo: `previous` è quello da battere
+    const previous = store.bestTime(store.track);
+    game.result = { previous, record: store.saveBestTime(store.track, me.finish) };
+  }
   const id = game;
   setTimeout(() => {
     if (game !== id) return;
-    $('#results-title').textContent = me.rank === 1 ? 'Hai vinto!' : `${me.rank}º posto`;
+    $('#results-title').textContent = game.trial ? (game.result.record ? 'Nuovo record!' : 'Prova completata') : me.rank === 1 ? 'Hai vinto!' : `${me.rank}º posto`;
     paintResults();
     $('#results').classList.add('on');
   }, 1600);
@@ -159,7 +173,24 @@ function finishRace() {
 
 function paintResults() {
   const { race, me } = game;
+  $('#ranking').classList.toggle('trial', game.trial);
+  if (game.trial) return paintTrialResults();
   $('#ranking').innerHTML = race.order.map((k) => `<li class="${k === me ? 'me' : ''}" style="--c:${k.color}"><b>${k.rank}</b><i></i><span>${k.name}</span><time>${k.finish ? formatTime(k.finish) : 'in corsa'}</time></li>`).join('');
+}
+
+/** Prova a tempo: un tempo per ogni giro (o sezione), poi il totale e il confronto con il record. */
+function paintTrialResults() {
+  const { race, me, result } = game;
+  const word = race.sections > 1 ? 'Sezione' : 'Giro';
+  const row = (cls, n, label, time) => `<li class="${cls}" style="--c:${me.color}"><b>${n}</b><i></i><span>${label}</span><time>${formatTime(time)}</time></li>`;
+  const rows = me.splits.map((t, i) => row('', i + 1, `${word} ${i + 1}`, t - (me.splits[i - 1] ?? 0)));
+  rows.push(row('me', '', 'Totale', me.finish));
+  if (result.previous !== null) {
+    rows.push(result.record
+      ? row('rec', '', 'Record precedente', result.previous)
+      : row('rec', '', `Record (+${(me.finish - result.previous).toFixed(2)})`, result.previous));
+  }
+  $('#ranking').innerHTML = rows.join('');
 }
 
 // --- ciclo principale: fisica a passo fisso, disegno alla velocità dello schermo ---

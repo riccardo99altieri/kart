@@ -1043,3 +1043,58 @@ test('Circuito Lungolargo: pista densa con pannelli boost (incluso B13 potente),
   const dE3 = Math.hypot(rn.enemies[2].x - e3Start.x, rn.enemies[2].z - e3Start.z);
   assert.ok(dE2 > dE3 && dE3 > 2, `E2 deve pattugliare più veloce di E3 (${dE2.toFixed(1)} vs ${dE3.toFixed(1)})`);
 });
+
+test('prova a tempo: niente cubi strumento, si parte con tre scatti e non se ne raccolgono altri', () => {
+  // la gara normale resta com'era: i cubi ci sono e si parte a mani vuote
+  const normal = createRace({ track, karts: [createKart(0, EVEN)], seed: 1, countdown: 0 });
+  assert.equal(normal.trial, false);
+  assert.ok(normal.boxes.length > 0);
+  assert.equal(normal.karts[0].item, null);
+
+  const k = createKart(0, EVEN, { isPlayer: true });
+  const race = createRace({ track, karts: [k], seed: 1, countdown: 0, trial: true });
+  assert.equal(race.trial, true);
+  assert.equal(race.boxes.length, 0, 'nessun cubo in pista');
+  assert.deepEqual(k.item, { type: 'nitro', count: 3 });
+  assert.notEqual(k.item, ITEM.trialStart, 'ogni kart ha la sua copia');
+
+  // ogni scatto è un vero nitro, e dopo il terzo la mano è vuota
+  for (let left = 3; left > 0; left--) {
+    assert.equal(k.item.count, left);
+    assert.ok(useItem(race, k));
+    assert.ok(k.boostT > 0, 'il nitro accende il turbo');
+    run(race, ITEM.nitro.t + 0.2);
+  }
+  assert.equal(k.item, null);
+  assert.equal(ITEM.trialStart.count, 3, 'la configurazione non si consuma');
+  assert.ok(!useItem(race, k));
+
+  // passare dove di solito c'è un cubo non dà niente
+  const spot = track.boxes[0];
+  Object.assign(k, { x: spot.x, z: spot.z, gy: spot.y ?? 0, idx: -1 });
+  const ev = run(race, 0.5);
+  assert.ok(!ev.some((e) => e.type === 'box' || e.type === 'got'));
+  assert.equal(k.item, null);
+  assert.equal(k.roulette, 0);
+
+  // lo scatto vale per ogni kart in gara
+  const pair = [createKart(0, EVEN), createKart(0, EVEN)];
+  createRace({ track, karts: pair, seed: 1, countdown: 0, trial: true });
+  for (const p of pair) assert.deepEqual(p.item, { type: 'nitro', count: 3 });
+});
+
+test('prova a tempo: a ogni giro si registra il tempo di passaggio, l\'ultimo è il traguardo', () => {
+  const k = createKart(0, EVEN, { isPlayer: true });
+  const race = createRace({ track, karts: [k], seed: 1, countdown: 0, trial: true, laps: 2 });
+  for (let step = 0; step < 60 * 120 && !k.finish; step++) {
+    const cmd = autoDrive(k, race);
+    k.dir = typeof cmd === 'object' ? cmd.dir : cmd;
+    k.driftCmd = typeof cmd === 'object' ? !!cmd.drift : false;
+    stepRace(race);
+    race.events.length = 0;
+  }
+  assert.ok(k.finish > 0, 'il kart arriva al traguardo');
+  assert.equal(k.splits.length, 2, 'un tempo per giro');
+  assert.ok(k.splits[0] > 5 && k.splits[0] < k.splits[1], 'tempi crescenti');
+  assert.equal(k.splits[1], k.finish);
+});
