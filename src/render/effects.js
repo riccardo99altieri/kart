@@ -580,8 +580,14 @@ export class Effects {
     for (const o of list) {
       alive.add(o.id);
       let m = map.get(o.id);
+      if (m && m.userData.type !== o.type) {
+        // in rete, dopo una correzione, lo stesso numero può toccare a un altro laser
+        m.removeFromParent();
+        m = null;
+      }
       if (!m) {
         m = make(o);
+        m.userData.type = o.type;
         map.set(o.id, m);
         this.group.add(m);
       }

@@ -21,7 +21,15 @@ function offline() {
   };
 }
 
+/** Impronta delle regole del gioco: nel Multiplayer si corre insieme solo con le stesse. */
+function netVersion() {
+  const hash = createHash('sha1');
+  for (const dir of ['src/sim', 'src/net']) for (const f of readdirSync(dir).sort()) hash.update(f + readFileSync(`${dir}/${f}`, 'utf8').replaceAll('\r\n', '\n'));
+  return hash.digest('hex').slice(0, 10);
+}
+
 export default defineConfig({
+  define: { __NET_VERSION__: JSON.stringify(netVersion()) },
   base: './', // funziona anche dentro una sottocartella (es. GitHub Pages)
   build: { chunkSizeWarningLimit: 900 },
   plugins: [offline()],

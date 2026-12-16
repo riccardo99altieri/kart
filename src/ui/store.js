@@ -42,6 +42,14 @@ export const store = {
   get level() { return ['easy', 'normal', 'hard'].includes(read('level')) ? read('level') : 'normal'; },
   set level(v) { write('level', v); },
 
+  /** Nome per il Multiplayer. */
+  get name() { const n = read('name', ''); return typeof n === 'string' ? n.slice(0, 12) : ''; },
+  set name(v) { write('name', v); },
+
+  /** Piloti della CPU nelle stanze del Multiplayer. */
+  get cpu() { return ['none', 'easy', 'normal', 'hard'].includes(read('cpu')) ? read('cpu') : 'normal'; },
+  set cpu(v) { write('cpu', v); },
+
   get taught() { return read('taught', false); },
   set taught(v) { write('taught', v); },
 

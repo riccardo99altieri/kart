@@ -8,7 +8,9 @@ Dal telefono si installa col pulsante "Installa" nella schermata iniziale (su iP
 
 Il pulsante dello strumento si tocca per usarlo; i laser (verde e rosso) si possono anche lanciare all'indietro trascinando il pulsante verso il basso e rilasciando: il rosso, lanciato così, non insegue nessuno e va dritto come un verde. Lo scudo è una bolla che dura 30 secondi e para un colpo (olio, laser, fulmine, ostacoli); lo scudo forte, più raro, dura 60 secondi e ne para due.
 
-**Modalità:** "Partita veloce" (contro 7 piloti della CPU) e "Prova a tempo". Nella prova a tempo sei solo in pista contro il cronometro: i cubi strumento non ci sono e si parte sempre con tre scatti nitro in mano (come i tre funghi di Mario Kart), da usare dove servono. Il cronometro è in alto a destra, a ogni giro appare il tempo parziale, e il miglior tempo di ogni circuito resta salvato sul telefono. Gran premio e Multiplayer arriveranno.
+**Modalità:** "Partita veloce" (contro 7 piloti della CPU) e "Prova a tempo". Nella prova a tempo sei solo in pista contro il cronometro: i cubi strumento non ci sono e si parte sempre con tre scatti nitro in mano (come i tre funghi di Mario Kart), da usare dove servono. Il cronometro è in alto a destra, a ogni giro appare il tempo parziale, e il miglior tempo di ogni circuito resta salvato sul telefono. Il Gran premio arriverà.
+
+**Multiplayer (tra amici):** uno crea la stanza e manda il codice di cinque lettere (o il link d'invito), gli altri entrano: fino a 8 piloti, coi posti liberi riempiti dalla CPU se si vuole. Chi ospita sceglie il circuito e dà il via. Non c'è un server del gioco: i telefoni si collegano direttamente tra loro e la gara vera corre sul telefono di chi ospita, quindi se lui esce la stanza si chiude. Per incontrarsi (e, se le reti non si parlano, per fare da ponte) si usa il servizio pubblico e gratuito di PeerJS. Serve a tutti la stessa versione del gioco.
 
 Ogni push su `main` fa girare i test e ripubblica il gioco da solo. Per provarlo in locale: doppio clic su `Avvia gioco.cmd`.
 
@@ -20,6 +22,7 @@ Ogni push su `main` fa girare i test e ripubblica il gioco da solo. Per provarlo
 | `npm run balance` | torneo tra 16 build: la posizione media ideale è 4,50 per tutte |
 | `node tools/snake.mjs` | quanto rende lo zigzag continuo in rettilineo |
 | `node tools/plot-track.mjs <id\|all>` | disegna un circuito in SVG e avvisa se i raccordi non ci stanno |
+| `node tools/check-online.mjs` | prova il Multiplayer con due Chrome e una gara vera in rete (`--ponte`: passando dal server ponte) |
 | `node tools/check-app.mjs` | prova la versione pubblicabile in Chrome (dopo `npm run build`) |
 
 ## Dove mettere le mani
@@ -28,6 +31,7 @@ Ogni push su `main` fa girare i test e ripubblica il gioco da solo. Per provarlo
 - `src/sim/items.js`: strumenti e probabilità in base alla posizione (`odds`: primo, metà gruppo, ultimo).
 - `src/sim/tracks.js`: i circuiti, descritti da vertici con un raggio di curva (`r`) e, dove serve, una quota (`y`). Un circuito può avere una scorciatoia (`shortcut`), rampe (`ramps`), fasce di terreno diverso (`areas`), barriere a quote diverse (`barriers`) e zone d'acqua dove si vola (`gaps`). Dopo ogni modifica lancia `node tools/plot-track.mjs all`.
 - Le piste disegnate nell'editor (come il Picco di La Thuile, istruzioni in `Istruzioni piste/`) usano `spline: true`: i vertici sono i nodi della curva, con la quota di ognuno. Hanno in più il cannone che spara i kart in quota (`cannon`), i burroni dove si cade e si riparte dall'ultimo punto sicuro (`voids`), il ponte che scavalca la strada (`overpass`), il guardrail che si sfonda con un turbo forte e fa cadere sulla strada di sotto (`fragile`), pannelli turbo (`pads`), trampolini (`jumps`), ostacoli (`props`) e file di casse messe per punto (`boxRows` con `at`). La grafica di montagna è in `src/render/mountainView.js`.
+- `src/net/`: il Multiplayer. `room.js` è la stanza, `netplay.js` la gara in rete (chi ospita comanda, gli amici prevedono in anticipo e si correggono), `snapshot.js` la fotografia della gara che viaggia, `peer.js` il collegamento tra i telefoni. Se aggiungi un campo ai kart o agli strumenti che cambia la fisica, va messo anche in `snapshot.js`.
 - `src/sim/`: le regole, senza grafica. `src/render/`: il 3D. `src/ui/`: garage, comandi e schermata di gara.
 
 ## Modelli (Blender)

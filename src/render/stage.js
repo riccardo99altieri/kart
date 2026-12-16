@@ -98,8 +98,39 @@ export class GarageView {
   }
 }
 
-/** Posizione del kart nel mondo: la sua altezza è relativa alla strada, che può essere in quota. */
-const HIGH = (k) => ({ x: k.x, y: k.y + k.gy, z: k.z });
+const NO_ERR = { x: 0, y: 0, z: 0, h: 0, mh: 0 };
+/**
+ * Dove disegnare un kart: la sua altezza è relativa alla strada, che può essere in quota.
+ * `err` (solo in rete) è lo scarto tra dove lo si vedeva e dove sta davvero: si riassorbe in pochi istanti.
+ */
+function placeOf(k) {
+  const e = k.err ?? NO_ERR;
+  return { x: k.x + e.x, y: k.y + k.gy + e.y, z: k.z + e.z, h: k.h + e.h, mh: k.mh + e.mh, gy: k.gy + e.y, roadA: k.roadA ?? k.h, roadSlope: k.roadSlope ?? 0 };
+}
+
+/** Targhetta col nome sopra il kart di un amico. */
+function nameTag(name, color) {
+  const c = document.createElement('canvas');
+  const g = c.getContext('2d');
+  const font = "400 44px 'Parkir Liar', 'Lilita One', sans-serif";
+  g.font = font;
+  c.width = Math.ceil(g.measureText(name).width) + 44;
+  c.height = 72;
+  g.font = font;
+  g.fillStyle = 'rgb(36 27 61 / .72)';
+  g.beginPath();
+  g.roundRect(0, 0, c.width, c.height, 22);
+  g.fill();
+  g.fillStyle = color;
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.fillText(name, c.width / 2, c.height / 2 + 3);
+  const map = new THREE.CanvasTexture(c);
+  map.colorSpace = THREE.SRGBColorSpace;
+  const tag = new THREE.Sprite(new THREE.SpriteMaterial({ map, depthWrite: false, fog: false }));
+  tag.userData.ratio = c.width / c.height;
+  return tag;
+}
 
 export class RaceView {
   constructor(stage, race, player) {
@@ -126,6 +157,12 @@ export class RaceView {
       v.addTo(this.scene);
       return v;
     });
+    this.tags = race.karts.map((k) => {
+      if (!k.human || k === player) return null;
+      const tag = nameTag(k.name, k.color);
+      this.scene.add(tag);
+      return tag;
+    });
     this.fx = new Effects(this.scene, race.track, race.boxes.length);
     this.prev = new Map();
     this.camA = player.h;
@@ -141,7 +178,10 @@ export class RaceView {
 
   /** Da chiamare prima di ogni passo: serve a interpolare tra due passi di fisica. */
   savePrev() {
-    for (const k of this.race.karts) this.store(`k${k.id}`, k.x, k.y + k.gy, k.z, k.h, k.mh, k.gy, k.roadA ?? k.h, k.roadSlope ?? 0);
+    for (const k of this.race.karts) {
+      const p = placeOf(k);
+      this.store(`k${k.id}`, p.x, p.y, p.z, p.h, p.mh, p.gy, p.roadA, p.roadSlope);
+    }
     for (const l of this.race.lasers) this.store(`l${l.id}`, l.x, l.y, l.z, l.a);
   }
 
@@ -165,6 +205,22 @@ export class RaceView {
       roadA: p.roadA + wrapAngle(roadA - p.roadA) * a,
       roadSlope: p.roadSlope + (roadSlope - p.roadSlope) * a,
     };
+  }
+
+  /** La targhetta si legge anche da lontano e sparisce quando il kart è addosso alla telecamera. */
+  placeTag(tag, pose) {
+    tag.position.set(pose.x, pose.y + 2.3, pose.z);
+    const d = tag.position.distanceTo(this.stage.camera.position);
+    const size = 0.42 * Math.max(1, Math.min(5, d / 13));
+    tag.position.y += size / 2;
+    tag.scale.set(tag.userData.ratio * size, size, 1);
+    tag.material.opacity = Math.max(0, Math.min(1, (d - 7) / 4));
+    tag.visible = tag.material.opacity > 0;
+  }
+
+  kartPose(k) {
+    const p = placeOf(k);
+    return this.pose(`k${k.id}`, p, p.h, p.mh, p.gy, p.roadA, p.roadSlope);
   }
 
   /** Traduce gli eventi della simulazione in particelle e scossoni. */
@@ -372,7 +428,9 @@ export class RaceView {
     const step = frozen ? 0 : dt;
     this.race.karts.forEach((k, i) => {
       const v = this.karts[i];
-      v.update(k, this.pose(`k${k.id}`, HIGH(k), k.h, k.mh, k.gy, k.roadA ?? k.h, k.roadSlope ?? 0), step);
+      const pose = this.kartPose(k);
+      v.update(k, pose, step);
+      if (this.tags[i]) this.placeTag(this.tags[i], pose);
       if (step) this.trails(k, v, step);
     });
     this.fx.update(this.race, step, (l) => this.pose(`l${l.id}`, l, l.a));
@@ -420,7 +478,7 @@ export class RaceView {
 
   moveCamera(dt) {
     const k = this.player;
-    const p = this.pose(`k${k.id}`, HIGH(k), k.h, k.mh, k.gy, k.roadA ?? k.h, k.roadSlope ?? 0);
+    const p = this.kartPose(k);
     const cam = this.stage.camera;
     const snap = this.snap;
     this.snap = false;
@@ -494,6 +552,7 @@ export class RaceView {
     this.stage.camera.far = 900;
     this.stage.camera.updateProjectionMatrix();
     for (const v of this.karts) v.dispose();
+    for (const t of this.tags) t?.material.map.dispose();
     this.fx.dispose();
     this.scene.traverse((o) => { o.geometry?.dispose(); o.material?.dispose?.(); });
   }

@@ -1,13 +1,16 @@
 import '@fontsource/lilita-one/latin-400.css';
 import '@fontsource/nunito/latin-800.css';
 import './style.css';
-import { RACERS, STAT_POINTS, STEER, TICK } from './sim/config.js';
+import { RACERS, TICK } from './sim/config.js';
 import { createAi } from './sim/ai.js';
-import { createKart, requestTrick } from './sim/kart.js';
-import { createRace, stepRace, useItem } from './sim/race.js';
+import { createKart } from './sim/kart.js';
+import { createRace, stepRace } from './sim/race.js';
 import { buildTrack } from './sim/track.js';
+import { sanitizeBuild } from './sim/stats.js';
 import { trackById } from './sim/tracks.js';
 import { makeRng } from './sim/util.js';
+import { applyInput, GuestNet, HostNet } from './net/netplay.js';
+import { cleanName, COLORS, LEVEL, rivalBuild } from './net/room.js';
 import { loadKartModel } from './render/kartModel.js';
 import { GarageView, RaceView, Stage } from './render/stage.js';
 import { Garage, toast } from './ui/garage.js';
@@ -16,16 +19,15 @@ import { UI } from './ui/icons.js';
 import { bindItemButton, Input } from './ui/input.js';
 import { canThrowBack } from './sim/items.js';
 import { setupInstall } from './ui/install.js';
+import { Online, takeInvite } from './ui/online.js';
 import { store } from './ui/store.js';
 
 const $ = (s) => document.querySelector(s);
-const MY_COLOR = '#ff3d55';
+const MY_COLOR = COLORS[0];
 const RIVALS = [
   ['Pistacchio', '#1fc98b'], ['Zaffiro', '#2f8bff'], ['Limone', '#ffc31f'], ['Mirtillo', '#a03cff'],
   ['Mango', '#ff7a1f'], ['Menta', '#22d3ee'], ['Lampone', '#ff5fb0'],
 ];
-// bravura e passo degli avversari
-const LEVEL = { easy: [0.3, 0.9], normal: [0.65, 0.955], hard: [0.95, 1] };
 
 const stage = new Stage($('#view'));
 // i circuiti si costruiscono alla prima gara e restano pronti per le successive
@@ -43,7 +45,7 @@ const input = new Input($('#pad'), {
 });
 let game = null; // gara in corso, null = home o garage
 let showroom = null;
-let mode = 'race'; // 'race' = partita veloce, 'time' = prova a tempo: lo sceglie la home, lo seguono garage e gara
+let mode = 'race'; // 'race' = partita veloce, 'time' = prova a tempo, 'online' = stanza con gli amici: lo sceglie la home, lo seguono garage e gara
 
 for (const el of document.querySelectorAll('[data-icon]')) el.innerHTML = UI[el.dataset.icon];
 for (const [id, icon] of [
@@ -56,7 +58,9 @@ for (const [id, icon] of [
   ['#turn-icon', UI.rotate],
 ]) $(id).innerHTML = icon;
 
-const garage = new Garage({ onChange: (b) => showroom?.setBuild(b), onStart: startRace });
+// nel Multiplayer il garage serve solo a scegliere il kart: il suo pulsante riporta alla stanza
+const garage = new Garage({ onChange: (b) => showroom?.setBuild(b), onStart: () => (mode === 'online' ? openOnline() : startRace()) });
+const online = new Online({ getBuild: () => garage.build, onStart: startOnline, onLobby: () => { if (game) openOnline(); }, onLeave: openOnline, onColor: repaintKart });
 
 function show(name) {
   document.body.dataset.screen = name;
@@ -65,34 +69,41 @@ function show(name) {
 /** Il kart sulla pedana è lo stesso per home e garage: si cambia solo schermata. */
 function openScreen(name) {
   endRace();
-  showroom ??= new GarageView(stage, garage.build, MY_COLOR);
+  showroom ??= new GarageView(stage, garage.build, online.color);
   document.body.dataset.mode = mode;
-  $('#garage-title').textContent = mode === 'time' ? 'Prova a tempo' : 'Garage';
+  $('#garage-title').textContent = { time: 'Prova a tempo', online: 'Il mio kart' }[mode] ?? 'Garage';
+  $('#start').textContent = mode === 'online' ? 'Fatto' : 'Corri';
+  $('#back').textContent = mode === 'online' ? '‹ Stanza' : '‹ Menu';
   show(name);
 }
-const openHome = () => openScreen('home');
+function openHome() {
+  online.leave();
+  openScreen('home');
+}
+function openOnline() {
+  mode = 'online';
+  openScreen('online');
+  online.refresh();
+}
+/** Nella stanza ognuno ha il suo colore: il kart sulla pedana si vede già com'è in gara. */
+function repaintKart(color) {
+  if (!showroom) return;
+  const { angle } = showroom;
+  showroom.dispose();
+  showroom = new GarageView(stage, garage.build, color);
+  showroom.angle = angle;
+}
 const openGarage = () => openScreen('garage');
 
-// "Partita veloce" e "Prova a tempo" sono pronte: le altre modalità avvisano che arriveranno
+// il Gran premio non è ancora pronto: avvisa che arriverà
 const MODES = {
   quick: () => { mode = 'race'; openGarage(); },
   gp: () => soon('Gran premio'),
-  online: () => soon('Multiplayer'),
+  online: openOnline,
   time: () => { mode = 'time'; openGarage(); },
 };
 function soon(name) {
   toast(`${name}: disponibile a breve`);
-}
-
-/** Build casuale da 20 punti per un avversario. */
-function rivalBuild(rng) {
-  const b = { weight: 2, speed: 2, accel: 2, drift: 2 };
-  const keys = Object.keys(b);
-  for (let left = STAT_POINTS - 8; left > 0;) {
-    const k = keys[Math.floor(rng() * 4)];
-    if (b[k] < 10) { b[k]++; left--; }
-  }
-  return b;
 }
 
 function startRace() {
@@ -115,10 +126,42 @@ function startRace() {
   karts.splice(trial ? 0 : 5, 0, me);
 
   const race = createRace({ track: trackFor(store.track), karts, seed, trial });
-  const best = trial ? store.bestTime(store.track) : null;
+  beginRace({ race, me, trial, best: trial ? store.bestTime(store.track) : null });
+}
+
+/** Gara con gli amici: la griglia arriva da chi ospita ed è uguale per tutti. */
+function startOnline(grid) {
+  goFullscreen();
+  showroom?.dispose();
+  showroom = null;
+  endRace();
+  if ($('#name-dialog').open) $('#name-dialog').close();
+
+  const { room } = online;
+  const rng = makeRng(grid.seed);
+  const karts = grid.karts.map((g) => {
+    const k = createKart(0, sanitizeBuild(g.build), { name: cleanName(g.name), color: COLORS[g.slot], slot: g.slot, human: g.human, isPlayer: g.slot === room.slot });
+    if (!g.human) {
+      k.p.vmax *= g.pace;
+      if (room.host) k.ai = createAi(rng, g.skill);
+    }
+    return k;
+  });
+  const me = karts.find((k) => k.isPlayer);
+  const race = createRace({ track: trackFor(grid.track), karts, seed: grid.seed });
+  const net = room.host ? new HostNet(race, me, grid.raceId) : new GuestNet(race, me, grid.raceId, { sendFast: (buf) => room.link?.sendFast(buf) });
+  document.body.dataset.role = room.host ? 'host' : 'guest';
+  beginRace({ race, me, net });
+  game.hud.hint('Aspetto gli altri piloti…', 60);
+  if (room.host) keepRunning(true);
+  // prima si disegna un fotogramma: così il circuito è davvero pronto quando si dà il via
+  setTimeout(() => { if (game?.net === net) room.attach(net); }, 100);
+}
+
+function beginRace({ race, me, trial = false, best = null, net = null }) {
   game = {
-    race, me, trial, view: new RaceView(stage, race, me), hud: new Hud(race, me, { tutorial: !store.taught, best }),
-    acc: 0, paused: false, over: false, listT: 0, result: null,
+    race, me, trial, net, view: new RaceView(stage, race, me), hud: new Hud(race, me, { tutorial: !store.taught && !net, best }),
+    acc: 0, paused: false, over: false, listT: 0, result: null, item: 0, trick: false, waiting: !!net, stalled: 0,
   };
   input.reset();
   input.enabled = true;
@@ -130,24 +173,27 @@ function startRace() {
 function endRace() {
   if (!game) return;
   game.view.dispose();
+  if (game.net && online.room?.net === game.net) online.room.net = null; // chi è già uscito dalla gara non la segue più
   game = null;
   input.enabled = false;
+  keepRunning(false);
 }
 
 function pause(on) {
   if (!game || game.over) return;
   game.paused = on;
   input.reset();
+  $('#paused-title').textContent = game.net ? 'La gara continua' : 'Pausa';
   $('#paused').classList.toggle('on', on);
 }
 
 /** `back`: lancia lo strumento all'indietro (solo quelli che si possono lanciare così). */
 function fire(back = false) {
-  if (game && !game.paused && game.race.time > 0) useItem(game.race, game.me, back);
+  if (game && !game.paused && game.race.time > 0) game.item = back ? 2 : 1;
 }
 
 function doTrick() {
-  if (game && !game.paused && game.race.time > 0 && !game.me.ai) requestTrick(game.me);
+  if (game && !game.paused && game.race.time > 0 && !game.me.ai) game.trick = true;
 }
 
 function finishRace() {
@@ -171,11 +217,14 @@ function finishRace() {
   }, 1600);
 }
 
+/** I nomi del Multiplayer li scrivono gli altri: mai metterli così come sono nella pagina. */
+const escapeHtml = (s) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
 function paintResults() {
   const { race, me } = game;
   $('#ranking').classList.toggle('trial', game.trial);
   if (game.trial) return paintTrialResults();
-  $('#ranking').innerHTML = race.order.map((k) => `<li class="${k === me ? 'me' : ''}" style="--c:${k.color}"><b>${k.rank}</b><i></i><span>${k.name}</span><time>${k.finish ? formatTime(k.finish) : 'in corsa'}</time></li>`).join('');
+  $('#ranking').innerHTML = race.order.map((k) => `<li class="${k === me ? 'me' : ''}" style="--c:${k.color}"><b>${k.rank}</b><i></i><span>${escapeHtml(k.name)}</span><time>${k.finish ? formatTime(k.finish) : 'in corsa'}</time></li>`).join('');
 }
 
 /** Prova a tempo: un tempo per ogni giro (o sezione), poi il totale e il confronto con il record. */
@@ -207,42 +256,94 @@ function tick(raw) {
   const dt = Math.min(0.1, raw);
   if (!game) return showroom?.update(dt);
 
-  const { race, me, view, hud } = game;
-  if (!game.paused) {
-    if (raw < 0.2) stage.watch(raw);
+  const { race, me, view, hud, net } = game;
+  // in rete la gara non si ferma per nessuno, nemmeno con la pausa aperta
+  if (!game.paused || net) {
+    if (raw < 0.2 && !document.hidden) stage.watch(raw);
+    if (net) watchNet(dt);
     game.acc += dt;
     while (game.acc >= TICK) {
       view.savePrev();
-      if (!me.ai) {
-        me.dir = input.dir;
-        me.driftCmd = input.drift;
+      const cmd = { dir: me.ai ? 0 : input.dir, drift: !me.ai && input.drift, item: me.ai ? 0 : game.item, trick: !me.ai && game.trick };
+      game.item = 0;
+      game.trick = false;
+      let events = race.events;
+      if (net) events = net.step(cmd);
+      else {
+        if (!me.ai) applyInput(race, me, cmd);
+        stepRace(race);
       }
-      if (race.time < 0) aimBeforeStart(me);
-      stepRace(race);
       game.acc -= TICK;
-      for (const e of race.events) {
+      for (const e of events) {
         view.onEvent(e);
         hud.onEvent(e);
         if (e.type === 'finish' && e.kart === me.id) finishRace();
       }
-      race.events.length = 0;
+      events.length = 0;
     }
+    net?.flush();
     hud.update(dt, me.ai ? 0 : input.dir, me.ai ? false : input.drift);
     if (game.over && (game.listT += dt) > 0.5) {
       game.listT = 0;
       paintResults();
     }
   }
-  view.update(game.acc / TICK, dt, game.paused);
+  if (!document.hidden || manual) view.update(game.acc / TICK, dt, game.paused && !net);
 }
 
-/** Durante il conto alla rovescia le ruote si possono già girare. */
-function aimBeforeStart(me) {
-  if (me.dir) me.steer += (me.dir * 0.6 - me.steer) * (1 - Math.exp(-STEER.pressRate * TICK));
-  else {
-    me.steer *= Math.exp(-STEER.returnRate * TICK);
-    if (Math.abs(me.steer) < 0.004) me.steer = 0;
+/** Attesa della partenza e connessione ferma: si dice cosa sta succedendo. */
+function watchNet(dt) {
+  const { net, hud } = game;
+  if (game.waiting && net.running) {
+    game.waiting = false;
+    hud.hint('', 0.01);
   }
+  if (net.stalled) {
+    if ((game.stalled += dt) > 0.4) hud.hint('Connessione lenta: aspetto chi ospita…', 0.5);
+  } else game.stalled = 0;
+}
+
+/**
+ * Con la scheda nascosta il browser smette di disegnare, e la gara di chi ospita si fermerebbe per tutti:
+ * la manda avanti un orologio a parte. Sul telefono in tasca non basta, ma cambiando finestra sul PC sì.
+ */
+let clock = null;
+function keepRunning(on) {
+  if (on && !clock) {
+    const src = URL.createObjectURL(new Blob(['setInterval(() => postMessage(0), 30)'], { type: 'text/javascript' }));
+    clock = new Worker(src);
+    URL.revokeObjectURL(src);
+    clock.onmessage = () => {
+      if (!document.hidden || manual) return;
+      const now = performance.now();
+      const raw = (now - last) / 1000;
+      last = now;
+      tick(raw);
+    };
+  } else if (!on && clock) {
+    clock.terminate();
+    clock = null;
+  }
+}
+
+/** Chi ospita decide quando ripartire; se qualche amico è ancora in corsa chiede conferma con un secondo tocco. */
+let warned = 0;
+function othersRacing() {
+  const names = online.room?.racing ?? [];
+  if (!names.length || performance.now() - warned < 4000) return false;
+  warned = performance.now();
+  toast(`${names.join(', ')}: ancora in corsa. Tocca di nuovo per non aspettare`);
+  return true;
+}
+function rematch() {
+  if (online.room?.host && !othersRacing()) online.room.start();
+}
+function backToRoom() {
+  if (online.room?.host) {
+    if (othersRacing()) return;
+    online.room.lobby();
+  }
+  openOnline();
 }
 
 async function goFullscreen() {
@@ -264,10 +365,14 @@ bindItemButton($('#item'), {
 });
 $('#pause').addEventListener('click', () => pause(true));
 $('#resume').addEventListener('click', () => pause(false));
-for (const b of document.querySelectorAll('[data-go=restart]')) b.addEventListener('click', startRace);
+for (const b of document.querySelectorAll('[data-go=restart]')) b.addEventListener('click', () => (mode === 'online' ? rematch() : startRace()));
+for (const b of document.querySelectorAll('[data-go=leave]')) b.addEventListener('click', () => { online.leave(); openOnline(); });
+for (const b of document.querySelectorAll('[data-go=lobby]')) b.addEventListener('click', backToRoom);
 for (const b of document.querySelectorAll('[data-go=garage]')) b.addEventListener('click', openGarage);
 for (const b of document.querySelectorAll('[data-go=home]')) b.addEventListener('click', openHome);
-$('#back').addEventListener('click', openHome);
+$('#back').addEventListener('click', () => (mode === 'online' ? openOnline() : openHome()));
+$('#online-back').addEventListener('click', openHome);
+$('#my-kart').addEventListener('click', openGarage);
 for (const b of document.querySelectorAll('.mode')) {
   b.addEventListener('click', () => {
     if (b.classList.contains('soon')) {
@@ -278,16 +383,29 @@ for (const b of document.querySelectorAll('.mode')) {
     MODES[b.dataset.mode]();
   });
 }
-document.addEventListener('visibilitychange', () => { if (document.hidden) pause(true); });
+document.addEventListener('visibilitychange', () => {
+  if (game?.net) game.net.setAway(document.hidden);
+  else if (document.hidden) pause(true);
+});
 document.addEventListener('contextmenu', (e) => e.preventDefault());
 document.addEventListener('gesturestart', (e) => e.preventDefault());
 
 // in home e nel garage il kart si gira trascinando
 for (const t of document.querySelectorAll('.turntable')) t.addEventListener('pointermove', (e) => { if (showroom && e.buttons) showroom.drag = e.movementX * 0.004; });
 
+/** Aperto da un link d'invito: si va dritti alla stanza. */
+function openInvite() {
+  const code = takeInvite();
+  if (!code || online.room || game) return;
+  openOnline();
+  online.join(code);
+}
+
 setupInstall();
 loadKartModel().then(() => {
   openHome();
+  openInvite();
+  window.addEventListener('hashchange', openInvite);
   requestAnimationFrame(frame);
 }, (err) => {
   console.error(err);
@@ -296,7 +414,7 @@ loadKartModel().then(() => {
 
 if (import.meta.env.DEV) {
   window.kart = {
-    get game() { return game; }, input, stage, garage, fire, trick: doTrick, start: startRace,
+    get game() { return game; }, input, stage, garage, online, fire, trick: doTrick, start: startRace,
     /** Fa scorrere il gioco di `secs` secondi; `drive(me, race)` restituisce -1, 0 o 1. */
     async advance(secs, drive = 'auto') {
       manual = true;

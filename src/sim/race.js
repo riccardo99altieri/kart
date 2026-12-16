@@ -64,7 +64,8 @@ export function stepRace(race, dt = TICK) {
   if (before < 0) emit({ type: 'go' });
 
   for (const b of track.barriers) if (b.broken > 0) b.broken = Math.max(0, b.broken - dt);
-  for (const k of karts) if (k.ai) thinkAi(race, k, dt);
+  // `guest`: gara prevista sul telefono di un amico, i piloti della CPU li muove solo chi ospita
+  if (!race.guest) for (const k of karts) if (k.ai) thinkAi(race, k, dt);
   for (const k of karts) stepKart(k, track, dt, emit);
   for (let i = 0; i < karts.length; i++) {
     for (let j = i + 1; j < karts.length; j++) collideKarts(karts[i], karts[j], emit);

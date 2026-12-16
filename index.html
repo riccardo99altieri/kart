@@ -32,10 +32,9 @@
         <span class="mode-text"><strong>Gran premio</strong><small>Una coppa, più circuiti</small></span>
         <em>Presto</em>
       </button>
-      <button class="mode soon" data-mode="online" aria-disabled="true">
+      <button class="mode" data-mode="online">
         <span class="mode-icon" data-icon="people"></span>
-        <span class="mode-text"><strong>Multiplayer</strong><small>Corri contro altri giocatori</small></span>
-        <em>Presto</em>
+        <span class="mode-text"><strong>Multiplayer</strong><small>Corri online con gli amici</small></span>
       </button>
       <button class="mode" data-mode="time">
         <span class="mode-icon" data-icon="clock"></span>
@@ -63,6 +62,46 @@
           <button value="easy">Facile</button><button value="normal">Normale</button><button value="hard">Difficile</button>
         </div>
         <button id="start" class="main">Corri</button>
+      </footer>
+    </div>
+  </section>
+
+  <!-- MULTIPLAYER -->
+  <section id="online" class="screen" data-view="join">
+    <div class="turntable"></div>
+    <header>
+      <button id="online-back" class="ghost">‹ Menu</button>
+      <h1>Multiplayer</h1>
+    </header>
+    <div class="panel join">
+      <label class="field"><span>Il tuo nome</span><input id="nick" maxlength="12" autocomplete="off" autocapitalize="words" placeholder="Pilota" enterkeyhint="done"></label>
+      <button id="create" class="main">Crea una stanza</button>
+      <form id="join-form">
+        <label class="field"><span>Oppure entra con il codice di un amico</span><input id="code" maxlength="5" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCDE" enterkeyhint="go"></label>
+        <button class="plain">Entra</button>
+      </form>
+      <p id="net-status" role="status"></p>
+      <button id="cancel" class="plain">Annulla</button>
+    </div>
+    <div class="panel lobby">
+      <div class="room-head">
+        <p>Codice <b id="room-code"></b></p>
+        <button id="invite" class="plain">Invita</button>
+      </div>
+      <ol id="players"></ol>
+      <div class="room-track">
+        <button class="step" data-track-step="-1" aria-label="Circuito precedente">‹</button>
+        <span id="room-track-icon"></span>
+        <div><strong id="room-track-name"></strong><small id="room-cpu"></small></div>
+        <button class="step" data-track-step="1" aria-label="Circuito successivo">›</button>
+      </div>
+      <div id="cpu" role="group" aria-label="Piloti della CPU">
+        <button value="none">Senza CPU</button><button value="easy">Facile</button><button value="normal">Normale</button><button value="hard">Difficile</button>
+      </div>
+      <p id="room-hint"></p>
+      <footer>
+        <button id="my-kart" class="plain">Il mio kart</button>
+        <button id="go-online" class="main">Via!</button>
       </footer>
     </div>
   </section>
@@ -95,11 +134,12 @@
     <div id="hint" aria-live="polite"></div>
 
     <div id="paused" class="sheet">
-      <h2>Pausa</h2>
+      <h2 id="paused-title">Pausa</h2>
       <button id="resume" class="main">Riprendi</button>
       <button data-go="restart" class="plain">Ricomincia</button>
       <button data-go="garage" class="plain">Torna al garage</button>
       <button data-go="home" class="plain">Menu principale</button>
+      <button data-go="leave" class="plain">Esci dalla stanza</button>
     </div>
 
     <div id="results" class="sheet">
@@ -108,6 +148,8 @@
       <div class="sheet-row">
         <button data-go="home" class="plain">Menu</button>
         <button data-go="garage" class="plain">Garage</button>
+        <button data-go="leave" class="plain">Esci</button>
+        <button data-go="lobby" class="plain">Stanza</button>
         <button data-go="restart" class="main">Rivincita</button>
       </div>
     </div>

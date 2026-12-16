@@ -152,7 +152,8 @@ export function stepItems(race, dt) {
   for (const k of karts) {
     if (k.roulette <= 0) continue;
     k.roulette -= dt;
-    if (k.roulette <= 0) {
+    if (k.roulette <= 0 && race.guest) k.roulette = 0.001; // in rete lo strumento lo estrae chi ospita: la roulette gira finché non arriva
+    else if (k.roulette <= 0) {
       k.roulette = 0;
       k.item = rollItem(k.rank, karts.length, race.rng);
       emit({ type: 'got', kart: k.id, item: k.item.type, count: k.item.count });
