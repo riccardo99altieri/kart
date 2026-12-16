@@ -5,6 +5,7 @@ import { wrapAngle } from '../sim/util.js';
 import { loft, merge, part, toon } from './geo.js';
 import { kartPart, paintMat, SHOULDER_R, trimMat } from './kartModel.js';
 import { createItemMesh, ITEM_USE_STYLE } from './itemModels.js';
+import { ShieldBubble } from './shieldBubble.js';
 
 const HAND_R_LOCAL = [0.068, 0.005, 0.285];
 const HOLD_ROT = [-0.75, -1.65, 0];
@@ -132,6 +133,7 @@ export class KartView {
     this.plane.add(this.prop);
     this.plane.visible = false;
     this.tilt.add(this.plane);
+    this.bubble = new ShieldBubble(this.root); // fuori da `tilt`: non gira nei testacoda
 
     this.shadow = new THREE.Mesh(
       sharedGeo('shadow', () => new THREE.CircleGeometry(1, 32).rotateX(-Math.PI / 2)),
@@ -204,11 +206,11 @@ export class KartView {
     return this.handMount.getWorldPosition(out);
   }
 
-  /** Avvia l'animazione di lancio/uso dello strumento. */
-  playUse(type) {
+  /** Avvia l'animazione di lancio/uso dello strumento; `back`: lo lancia all'indietro. */
+  playUse(type, back = false) {
     this.useAnim = {
       type,
-      style: ITEM_USE_STYLE[type] ?? 'up',
+      style: back ? 'back' : (ITEM_USE_STYLE[type] ?? 'up'),
       t: 0,
       dur: 0.42,
       releaseAt: 0.13,
@@ -333,6 +335,7 @@ export class KartView {
     const sy = this.base * this.scale * bob * hopStretch * (1 - landSquash - wob);
     const sz = this.base * this.scale * (1 + landSquash * 0.6 + wob);
     this.tilt.scale.set(sx, sy, sz);
+    this.bubble.update(k, this.base * this.scale, dt);
 
     // ruote
     this.spinWheel += k.v * dt;
@@ -481,6 +484,7 @@ export class KartView {
   dispose() {
     this.root.removeFromParent();
     this.shadow.removeFromParent();
+    this.bubble.dispose();
     this.plane.geometry.dispose();
     for (const m of [this.paint, this.trim, this.frontMat, this.rearMat, this.planeMat, this.driftMat, this.boostMat, this.coreMat, this.shadow.material]) m.dispose();
   }

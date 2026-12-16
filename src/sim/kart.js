@@ -24,6 +24,7 @@ export function createKart(id, build, extra = {}) {
     boostT: 0, boostMul: 1, boostSafe: false, // boostSafe: ignora il fuoristrada
     spin: 0, immune: 0, shrink: 0, shrinkMax: 1,
     energy: 0, plane: 0, plug: 0, tyres: 0, hops: 0,
+    shield: 0, shieldMax: 1, shieldHits: 0, shieldGrace: 0, // scudo: secondi rimasti, durata totale, colpi che può ancora parare
     trickBuf: 0, trickAir: false, tricking: false, trickT: 0, trickStyle: 0, trickDir: 1, trickCool: 0,
     item: null, roulette: 0,
     offroad: false, air: false,
@@ -55,9 +56,33 @@ export function boost(k, t, mul, safe = false) {
   k.boostSafe = safe || (k.boostSafe && k.boostT > 0);
 }
 
+/** Accende lo scudo `kind` ('shield' | 'shield2'); se ce n'è già uno tiene il meglio dei due. */
+export function raiseShield(k, kind) {
+  const d = ITEM[kind];
+  k.shield = Math.max(k.shield, d.t);
+  k.shieldMax = k.shield;
+  k.shieldHits = Math.max(k.shieldHits, d.hits);
+}
+
+/**
+ * Lo scudo para il colpo e ne consuma uno. Restituisce true se il colpo è stato parato.
+ * Subito dopo un colpo parato nulla passa per qualche istante: una botta sola (un ostacolo,
+ * l'onda delle molle) non deve bruciare anche il secondo colpo.
+ */
+export function absorbHit(k, emit, by = null, kind = '') {
+  if (k.shieldGrace > 0) return true;
+  if (k.shield <= 0) return false;
+  k.shieldHits = Math.max(0, k.shieldHits - 1);
+  k.shieldGrace = ITEM.shield.grace;
+  if (k.shieldHits <= 0) k.shield = 0;
+  emit({ type: 'shieldHit', kart: k.id, by: by?.id ?? -1, kind, left: k.shieldHits, x: k.x, y: k.y, z: k.z });
+  return true;
+}
+
 /** Colpo subito: testacoda. Restituisce false se il kart era protetto. */
 export function hitKart(k, emit, by = null, kind = '') {
   if (isInvulnerable(k) || k.spin > 0) return false;
+  if (absorbHit(k, emit, by, kind)) return false;
   k.spin = HIT.spin;
   k.immune = 0;
   k.boostT = 0;
@@ -208,7 +233,7 @@ export function syncGround(k, track, { allowDrop = false } = {}) {
 
 /** Un passo di fisica per un kart guidato (l'aereo e i voli guidati hanno la loro funzione). */
 export function stepKart(k, track, dt, emit) {
-  tickTimers(k, dt);
+  tickTimers(k, dt, emit);
   if (k.flight) return stepFlight(k, track, dt, emit);
   syncGround(k, track, { allowDrop: false });
   if (k.plane > 0) return stepPlane(k, track, dt, emit);
@@ -457,9 +482,14 @@ function fall(k, track, emit) {
   respawn(k, track, emit);
 }
 
-function tickTimers(k, dt) {
-  for (const t of ['scrape', 'boostT', 'immune', 'shrink', 'energy', 'plug', 'tyres', 'trickBuf', 'trickCool', 'padT']) if (k[t] > 0) k[t] = Math.max(0, k[t] - dt);
+function tickTimers(k, dt, emit) {
+  const shielded = k.shield > 0;
+  for (const t of ['scrape', 'boostT', 'immune', 'shrink', 'energy', 'plug', 'tyres', 'trickBuf', 'trickCool', 'padT', 'shield', 'shieldGrace']) if (k[t] > 0) k[t] = Math.max(0, k[t] - dt);
   if (k.boostT === 0) k.boostSafe = false;
+  if (shielded && k.shield <= 0) {
+    k.shieldHits = 0; // scaduto da solo (se si è rotto per un colpo, `absorbHit` l'ha già annunciato)
+    emit({ type: 'shieldEnd', kart: k.id, x: k.x, y: k.y, z: k.z });
+  }
 }
 
 export function jump(k, emit) {

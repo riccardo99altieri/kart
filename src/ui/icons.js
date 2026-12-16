@@ -33,6 +33,13 @@ export const ICONS = {
     <path d="M32 49v4" ${S}/><path d="M13 50l7 2-5 5M51 50l-7 2 5 5M32 55v6" fill="none" stroke="#b23cff" stroke-width="4.500" stroke-linecap="round" stroke-linejoin="round"/>`),
   tyres: svg(`<g fill="#7bd321" ${S}>${Array.from({ length: 8 }, (_, i) => `<rect x="26" y="3" width="12" height="12" rx="2" transform="rotate(${i * 45} 32 32)"/>`).join('')}</g>
     <circle cx="32" cy="32" r="21" fill="#2f7d1d" ${S}/><circle cx="32" cy="32" r="9" fill="#fff3d6" ${S}/>`),
+  // scudo: stemma azzurro con il riflesso della bolla; lo scudo forte è dorato, con lo stemma viola e la stella
+  shield: svg(`<path d="M32 5l22 7v18c0 14-10 24-22 29C20 54 10 44 10 30V12z" fill="#2fb4ff" ${S}/>
+    <path d="M32 11L16 16v14c0 9 6 16 16 21z" fill="#a9e4ff"/>
+    <path d="M44 20c2 2 3 5 3 9" fill="none" stroke="#fff" stroke-width="3.500" stroke-linecap="round"/>`),
+  shield2: svg(`<path d="M32 4l24 8v18c0 15-11 25-24 30C19 55 8 45 8 30V12z" fill="#ffd21f" ${S}/>
+    <path d="M32 13l15 5v12c0 9-6 15-15 19-9-4-15-10-15-19V18z" fill="#7b3dff" ${S}/>
+    <path d="M32 21l3 6.500 7 .8-5.200 4.700 1.500 7L32 36.500 25.700 40l1.500-7L22 28.300l7-.8z" fill="#fff3d6" ${line(INK, 2)}/>`),
 };
 
 export const UI = {

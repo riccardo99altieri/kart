@@ -291,26 +291,41 @@ function thinkItem(race, k, dt, near, jumpIn = Infinity) {
   const straight = Math.abs(near) < 0.15 && !k.drifting;
   const behind = race.karts.some((o) => o !== k && gap(race, o, k) > 2 && gap(race, o, k) < 14);
   let go = false;
+  let back = false; // lancio all'indietro
+  const rival = (o, rear) => o !== k && !o.finish && inSights(k, o, rear);
   switch (k.item.type) {
     case 'oil': go = behind || late; break;
-    case 'green': go = late || race.karts.some((o) => o !== k && inSights(k, o)); break;
-    case 'red': go = k.rank > 1 && (late || gap(race, k, race.order[k.rank - 2]) < 70); break;
+    case 'green':
+      back = !race.karts.some((o) => rival(o, false)) && race.karts.some((o) => rival(o, true));
+      go = late || back || race.karts.some((o) => rival(o, false));
+      break;
+    case 'red':
+      // davanti c'è qualcuno da inseguire; se invece qualcuno ti sta incollato dietro, il rosso va a dritto verso di lui
+      back = k.rank === 1 && race.karts.some((o) => rival(o, true));
+      go = back || (k.rank > 1 && (late || gap(race, k, race.order[k.rank - 2]) < 70));
+      break;
     case 'blue': go = k.rank > 1 || late; break;
     case 'nitro': go = straight && !k.offroad && k.boostT <= 0 && !m.useCut && !m.useDrop && jumpIn > 70; break;
     case 'energy': go = !m.useDrop; break;
     case 'spring': go = late || (straight && behind); break;
     case 'plug': go = Math.abs(near) > 0.3 || late; break;
     case 'tyres': go = m.useCut || late; break;
+    case 'shield':
+    case 'shield2': go = k.shield <= 0 && (threatened(race, k) || behind || late); break;
     default: go = true;
   }
-  if (go && useItem(race, k)) m.itemT = 0.5 + race.rng() * 1.5;
+  if (go && useItem(race, k, back)) m.itemT = 0.5 + race.rng() * 1.5;
 }
+
+/** Un laser rosso o blu punta proprio a me. */
+const threatened = (race, k) => race.lasers.some((l) => l.target === k.id && l.owner !== k.id);
 
 /** Quanti metri b è davanti ad a. */
 const gap = (race, a, b) => b.prog - a.prog;
 
-function inSights(k, o) {
+/** `o` è dritto davanti a `k` (o dritto dietro, con `rear`), a tiro di laser. */
+function inSights(k, o, rear = false) {
   const dx = o.x - k.x, dz = o.z - k.z;
   const d = Math.hypot(dx, dz);
-  return d > 4 && d < 38 && Math.abs(wrapAngle(Math.atan2(dx, dz) - k.h)) < 0.09;
+  return d > 4 && d < 38 && Math.abs(wrapAngle(Math.atan2(dx, dz) - k.h - (rear ? Math.PI : 0))) < 0.09;
 }

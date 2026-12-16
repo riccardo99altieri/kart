@@ -119,6 +119,7 @@ function updateProgress(race, k, dt) {
     k.finish = race.time;
     k.item = null;
     k.roulette = 0;
+    k.shield = k.shieldHits = 0; // la gara è finita: la bolla non serve più
     race.finished++;
     race.emit({ type: 'finish', kart: k.id, place: race.finished });
   }

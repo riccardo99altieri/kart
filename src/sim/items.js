@@ -1,15 +1,16 @@
 import { ITEM } from './config.js';
 import { hitHazardsByLaser } from './hazards.js';
-import { boost, hitKart, isInvulnerable, jump } from './kart.js';
+import { absorbHit, boost, hitKart, isInvulnerable, jump, raiseShield } from './kart.js';
 import { segDist } from './track.js';
 import { clamp, lerp, wrapAngle } from './util.js';
 
 // Peso di estrazione lungo la classifica: [primo, metà gruppo, ultimo].
 // I "tripli" sono voci a parte, così si regolano da soli.
+// `back`: si può anche lanciare all'indietro (trascinando il pulsante verso il basso).
 export const ITEMS = {
   oil: { name: "Macchia d'olio", triple: true, odds: [34, 8, 0], odds3: [12, 6, 0] },
-  green: { name: 'Laser verde', triple: true, odds: [28, 13, 2], odds3: [6, 8, 3] },
-  red: { name: 'Laser rosso', triple: true, odds: [0, 17, 6], odds3: [0, 6, 9] },
+  green: { name: 'Laser verde', triple: true, back: true, odds: [28, 13, 2], odds3: [6, 8, 3] },
+  red: { name: 'Laser rosso', triple: true, back: true, odds: [0, 17, 6], odds3: [0, 6, 9] },
   blue: { name: 'Laser blu', triple: true, odds: [0, 2, 5], odds3: [0, 0, 1.5] },
   nitro: { name: 'Nitro', triple: true, odds: [8, 15, 8], odds3: [0, 8, 15] },
   energy: { name: 'Energy drink', odds: [0, 2, 14] },
@@ -18,6 +19,8 @@ export const ITEMS = {
   lightning: { name: 'Fulmine', odds: [0, 0.6, 6] },
   plug: { name: 'Candela viola', odds: [4, 7, 5] },
   tyres: { name: 'Gomme tassellate', odds: [5, 7, 4] },
+  shield: { name: 'Scudo', odds: [9, 8, 4] },
+  shield2: { name: 'Scudo forte', odds: [2.5, 2.5, 1.5] },
 };
 
 const oddsAt = ([a, b, c], f) => (f < 0.5 ? lerp(a, b, f * 2) : lerp(b, c, f * 2 - 1));
@@ -42,22 +45,27 @@ export function rollItem(rank, racers, rng) {
 
 const front = (k, d) => ({ x: k.x + Math.sin(k.h) * d, z: k.z + Math.cos(k.h) * d });
 
-/** Usa un'unità dello strumento in mano. */
-export function useItem(race, k) {
+/** Lo strumento in mano si può lanciare anche all'indietro? */
+export const canThrowBack = (item) => !!item && !!ITEMS[item.type]?.back;
+
+/** Usa un'unità dello strumento in mano; `back`: lanciala all'indietro (se si può, altrimenti si usa normalmente). */
+export function useItem(race, k, back = false) {
   if (!k.item || k.roulette > 0 || k.spin > 0 || k.plane > 0 || k.finish) return false;
   const type = k.item.type;
   // sparati dal cannone o in caduta dal ponte: aereo e molle aspettano l'atterraggio
   if (k.flight && (type === 'plane' || type === 'spring')) return false;
-  USE[type](race, k);
-  race.emit({ type: 'use', kart: k.id, item: type });
+  back = back && canThrowBack(k.item);
+  (back ? BACK : USE)[type](race, k);
+  race.emit({ type: 'use', kart: k.id, item: type, back });
   if (--k.item.count <= 0) k.item = null;
   return true;
 }
 
-const laser = (race, k, type, speed, extra) => {
-  const p = front(k, 2.4);
+/** `back`: parte da dietro il kart e va nel verso opposto a dove guarda. */
+const laser = (race, k, type, speed, extra, back = false) => {
+  const p = front(k, back ? -2.4 : 2.4);
   race.lasers.push({
-    id: race.nextId++, type, owner: k.id, x: p.x, y: k.gy + 0.6, z: p.z, a: k.h, speed, t: 0, idx: k.idx, ...extra,
+    id: race.nextId++, type, owner: k.id, x: p.x, y: k.gy + 0.6, z: p.z, a: back ? wrapAngle(k.h + Math.PI) : k.h, speed, t: 0, idx: k.idx, ...extra,
   });
 };
 
@@ -96,6 +104,7 @@ const USE = {
     const n = race.karts.length;
     for (const o of race.karts) {
       if (o === k || isInvulnerable(o)) continue;
+      if (absorbHit(o, race.emit, k, 'lightning')) continue; // lo scudo para anche il fulmine
       // il primo resta piccolo più a lungo, l'ultimo quasi niente
       const f = n > 1 ? (o.rank - 1) / (n - 1) : 0;
       o.shrink = o.shrinkMax = lerp(ITEM.lightning.first, ITEM.lightning.last, f);
@@ -106,6 +115,14 @@ const USE = {
   },
   plug: (race, k) => (k.plug = ITEM.plug.t),
   tyres: (race, k) => (k.tyres = ITEM.tyres.t),
+  shield: (race, k) => raiseShield(k, 'shield'),
+  shield2: (race, k) => raiseShield(k, 'shield2'),
+};
+
+/** Lanci all'indietro: il verde fa lo stesso di sempre, il rosso perde l'inseguimento e va dritto come un verde. */
+const BACK = {
+  green: (race, k) => laser(race, k, 'green', ITEM.greenSpeed, { bounces: 0 }, true),
+  red: (race, k) => laser(race, k, 'red', ITEM.greenSpeed, { target: -1, straight: true, bounces: 0 }, true),
 };
 
 /** Il blu cerca il primo; se è chi l'ha lanciato a essere primo, il secondo. */
@@ -169,7 +186,9 @@ function stepLaser(race, l, dt) {
   const { track, karts, emit } = race;
   l.t += dt;
   if (l.type === 'blue') return stepBlue(race, l, dt);
-  if (l.type === 'red') steerRed(race, l, dt);
+  // il rosso lanciato all'indietro (`straight`) non insegue nessuno: da qui in poi è un laser normale
+  const homing = l.type === 'red' && !l.straight;
+  if (homing) steerRed(race, l, dt);
 
   l.x += Math.sin(l.a) * l.speed * dt;
   l.z += Math.cos(l.a) * l.speed * dt;
@@ -204,7 +223,7 @@ function stepLaser(race, l, dt) {
     }
   }
   if (n) {
-    if (l.type === 'red' || l.bounces >= ITEM.greenBounces) return burst(race, l);
+    if (homing || l.bounces >= ITEM.greenBounces) return burst(race, l);
     l.x += n.x * depth;
     l.z += n.z * depth;
     const fx = Math.sin(l.a), fz = Math.cos(l.a);
@@ -215,7 +234,7 @@ function stepLaser(race, l, dt) {
       emit({ type: 'ricochet', x: l.x, y: l.y, z: l.z });
     }
   }
-  if (l.t > (l.type === 'green' ? ITEM.greenLife : ITEM.redLife)) return burst(race, l);
+  if (l.t > (homing ? ITEM.redLife : ITEM.greenLife)) return burst(race, l);
 
   // l'olio brucia e ferma il laser: è la difesa di chi sta davanti
   for (const o of race.oils) {
@@ -226,7 +245,7 @@ function stepLaser(race, l, dt) {
   }
   if (hitHazardsByLaser(race, l)) return;
   for (const k of karts) {
-    if (k.id === l.owner && (l.type === 'red' || l.t < 0.35)) continue;
+    if (k.id === l.owner && (homing || l.t < 0.35)) continue;
     if (k.y > 1.8 || (k.x - l.x) ** 2 + (k.z - l.z) ** 2 > (k.p.radius + 0.5) ** 2) continue;
     hitKart(k, emit, karts[l.owner], l.type);
     return burst(race, l);

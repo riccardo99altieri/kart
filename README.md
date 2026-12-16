@@ -1,10 +1,12 @@
 # Kart
 
-Gioco di kart per smartphone, installabile come app. Versione beta: cinque circuiti (Grand'8, Isola di Monza, Picco di La Thuile, Circuito Lungolargo e il circuito di prova), un kart, undici strumenti (cinque anche in versione tripla). Il kart ha modello e texture definitivi, piste e strumenti sono ancora a colori pieni.
+Gioco di kart per smartphone, installabile come app. Versione beta: cinque circuiti (Grand'8, Isola di Monza, Picco di La Thuile, Circuito Lungolargo e il circuito di prova), un kart, tredici strumenti (cinque anche in versione tripla). Il kart ha modello e texture definitivi, piste e strumenti sono ancora a colori pieni.
 
 **Per giocare:** https://riccardo99altieri.github.io/kart/
 
-Dal telefono si installa col pulsante "Installa" nella schermata iniziale (su iPhone: Condividi, poi Aggiungi alla schermata Home). Dopo la prima apertura funziona anche senza rete. Su PC si usano frecce (o A/D) per sterzare, Q/E o Shift/↓ per derapare, spazio per lo strumento, Esc per la pausa.
+Dal telefono si installa col pulsante "Installa" nella schermata iniziale (su iPhone: Condividi, poi Aggiungi alla schermata Home). Dopo la prima apertura funziona anche senza rete. Su PC si usano frecce (o A/D) per sterzare, Q/E o Shift/↓ per derapare, spazio per lo strumento, B per lanciarlo all'indietro, Esc per la pausa.
+
+Il pulsante dello strumento si tocca per usarlo; i laser (verde e rosso) si possono anche lanciare all'indietro trascinando il pulsante verso il basso e rilasciando: il rosso, lanciato così, non insegue nessuno e va dritto come un verde. Lo scudo è una bolla che dura 30 secondi e para un colpo (olio, laser, fulmine, ostacoli); lo scudo forte, più raro, dura 60 secondi e ne para due.
 
 Ogni push su `main` fa girare i test e ripubblica il gioco da solo. Per provarlo in locale: doppio clic su `Avvia gioco.cmd`.
 

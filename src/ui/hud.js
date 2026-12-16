@@ -1,5 +1,5 @@
 import { DRIFT, ITEM } from '../sim/config.js';
-import { ITEMS } from '../sim/items.js';
+import { canThrowBack, ITEMS } from '../sim/items.js';
 import { canCueTrick } from '../sim/kart.js';
 import { wrapAngle } from '../sim/util.js';
 import { ICONS } from './icons.js';
@@ -148,9 +148,13 @@ export class Hud {
     else if (mine && e.type === 'section') this.big(e.section === e.total ? 'Ultimo tratto!' : `Sezione ${e.section}/${e.total}`, 'lap', 1500);
     else if (mine && e.type === 'lap') this.big(e.lap === this.race.laps ? 'Ultimo giro!' : `Giro ${e.lap}`, 'lap', 1500);
     else if (mine && e.type === 'finish') this.big('Traguardo!', 'go', 2200);
+    else if (mine && e.type === 'shieldHit') this.big(e.left > 0 ? 'Parato!' : 'Scudo rotto!', 'lap', 900);
     else if (mine && e.type === 'got' && !this.toldItem && this.lesson < 90) {
       this.toldItem = true;
-      this.hint('Tocca il pulsante a destra per usare lo strumento', 4);
+      const t = this.me.item?.type;
+      if (canThrowBack(this.me.item)) this.hint('Tocca il pulsante per lanciare avanti, trascinalo in basso per lanciare indietro', 6);
+      else if (t === 'shield' || t === 'shield2') this.hint('Tocca il pulsante: la bolla ti protegge finché non vieni colpito', 5);
+      else this.hint('Tocca il pulsante a destra per usare lo strumento', 4);
     } else if (mine && e.type === 'trick' && !this.toldTrick && this.lesson < 90 && this.hintT <= 0) {
       this.toldTrick = true;
       this.hint("Bella acrobazia! Mini turbo all'atterraggio", 3);
@@ -181,6 +185,7 @@ export class Hud {
     }
     set(el.item, '.ready', !!me.item && me.roulette <= 0);
     set(el.item, '.rolling', me.roulette > 0);
+    set(el.item, '.pullable', !me.ai && me.roulette <= 0 && canThrowBack(me.item)); // freccetta: si può trascinare in basso
     set(el.trick, '.ready', !me.ai && canCueTrick(me, race.track));
     set(el.trick, '.active', !!me.tricking);
 
@@ -207,8 +212,10 @@ export class Hud {
       [me.plug, ITEM.plug.t, 'plug'],
       [me.tyres, ITEM.tyres.t, 'tyres'],
       [me.shrink, me.shrinkMax, 'lightning'],
+      // scudo: la barra è il tempo che resta, il numero i colpi che può ancora parare (solo quello forte)
+      [me.shield, me.shieldMax, me.shieldMax > ITEM.shield.t + 0.5 ? 'shield2' : 'shield', me.shieldMax > ITEM.shield.t + 0.5 ? me.shieldHits : 0],
     ].filter((x) => x[0] > 0);
-    set(el.effects, 'html', list.map(([, , k]) => `<i>${ICONS[k]}<b></b></i>`).join(''));
+    set(el.effects, 'html', list.map(([, , k, n]) => `<i>${ICONS[k]}${n ? `<u>${n}</u>` : ''}<b></b></i>`).join(''));
     list.forEach(([v, max], i) => el.effects.children[i].style.setProperty('--left', (v / max).toFixed(3)));
 
     // laser in arrivo: rosso o blu puntato su di me

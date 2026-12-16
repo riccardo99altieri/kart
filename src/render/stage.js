@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { ITEM } from '../sim/config.js';
 import { wrapAngle } from '../sim/util.js';
 import { Effects, LASER_COLOR } from './effects.js';
 import { part, merge, toon } from './geo.js';
@@ -64,7 +65,7 @@ export class GarageView {
     this.scene.add(new THREE.Mesh(stand, toon()));
     this.view = new KartView(build, color);
     this.view.addTo(this.scene);
-    this.idle = { steer: 0, v: 0, plane: 0, drifting: false, driftDir: 0, slide: 0, air: false, vy: 0, slope: 0, spin: 0, shrink: 0, energy: 0, plug: 0, tyres: 0, immune: 0, boostT: 0, boostMul: 1, finish: 0, level: 0, tricking: false, trickT: 0, trickStyle: 0, trickDir: 1 };
+    this.idle = { steer: 0, v: 0, plane: 0, drifting: false, driftDir: 0, slide: 0, air: false, vy: 0, slope: 0, spin: 0, shrink: 0, energy: 0, plug: 0, tyres: 0, shield: 0, shieldMax: 1, shieldHits: 0, immune: 0, boostT: 0, boostMul: 1, finish: 0, level: 0, tricking: false, trickT: 0, trickStyle: 0, trickDir: 1 };
     this.angle = 0.7;
     this.drag = 0;
   }
@@ -290,11 +291,31 @@ export class RaceView {
       case 'use': {
         const v = this.karts[e.kart];
         if (e.item === 'lightning') this.stormT = 0; // il cielo si scurisce per tutti, chiunque lo usi
-        v.playUse(e.item);
+        v.playUse(e.item, e.back);
         if (k.plane <= 0) {
           const p = v.handPos(new THREE.Vector3());
           fx.explode(p.x, p.y - 0.4, p.z, ITEM_COLOR[e.item] ?? '#fff3d6', 8, 4.5, k);
         }
+        if (e.item === 'shield' || e.item === 'shield2') fx.ring(k.x, k.z, 3.4, ITEM_COLOR[e.item], k.y + k.gy + 0.2);
+        break;
+      }
+      case 'shieldHit': {
+        // la bolla para il colpo: lampo, scintille e anello; se era l'ultimo colpo, scoppia
+        const strong = k.shieldMax > ITEM.shield.t + 0.5;
+        const color = strong ? '#ffd21f' : '#5fd0ff';
+        const y = k.y + k.gy;
+        this.karts[e.kart].bubble.hit();
+        fx.explode(k.x, y + 0.7, k.z, color, e.left > 0 ? 14 : 30, e.left > 0 ? 8 : 12, k);
+        fx.ring(k.x, k.z, e.left > 0 ? 3.4 : 4.6, color, y + 0.2);
+        if (e.left <= 0) fx.puff(k.x, y + 0.6, k.z, 8, '#e9f8ff', 5);
+        if (mine) this.shake = Math.max(this.shake, e.left > 0 ? 0.35 : 0.5);
+        break;
+      }
+      case 'shieldEnd': {
+        // la bolla si spegne da sola
+        const y = k.y + k.gy;
+        fx.explode(k.x, y + 0.7, k.z, '#bfeaff', 10, 5, k);
+        fx.puff(k.x, y + 0.6, k.z, 6, '#e9f8ff', 4);
         break;
       }
     }

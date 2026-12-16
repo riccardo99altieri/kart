@@ -13,7 +13,8 @@ import { GarageView, RaceView, Stage } from './render/stage.js';
 import { Garage, toast } from './ui/garage.js';
 import { formatTime, Hud } from './ui/hud.js';
 import { UI } from './ui/icons.js';
-import { Input } from './ui/input.js';
+import { bindItemButton, Input } from './ui/input.js';
+import { canThrowBack } from './sim/items.js';
 import { setupInstall } from './ui/install.js';
 import { store } from './ui/store.js';
 
@@ -34,7 +35,8 @@ const trackFor = (id) => {
   return built.get(id);
 };
 const input = new Input($('#pad'), {
-  onItem: fire,
+  onItem: () => fire(false),
+  onItemBack: () => fire(true),
   onTrick: doTrick,
   onPause: () => pause(!game?.paused),
   zones: { turnL: $('#arrow-l'), driftL: $('#drift-l'), turnR: $('#arrow-r'), driftR: $('#drift-r') },
@@ -130,8 +132,9 @@ function pause(on) {
   $('#paused').classList.toggle('on', on);
 }
 
-function fire() {
-  if (game && !game.paused && game.race.time > 0) useItem(game.race, game.me);
+/** `back`: lancia lo strumento all'indietro (solo quelli che si possono lanciare così). */
+function fire(back = false) {
+  if (game && !game.paused && game.race.time > 0) useItem(game.race, game.me, back);
 }
 
 function doTrick() {
@@ -224,7 +227,10 @@ async function goFullscreen() {
 }
 
 $('#trick').addEventListener('pointerdown', (e) => { e.preventDefault(); doTrick(); });
-$('#item').addEventListener('pointerdown', (e) => { e.preventDefault(); fire(); });
+bindItemButton($('#item'), {
+  canPull: () => !!game && !game.paused && !game.me.ai && game.me.roulette <= 0 && canThrowBack(game.me.item),
+  onFire: fire,
+});
 $('#pause').addEventListener('click', () => pause(true));
 $('#resume').addEventListener('click', () => pause(false));
 for (const b of document.querySelectorAll('[data-go=restart]')) b.addEventListener('click', startRace);

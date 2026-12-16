@@ -11,11 +11,54 @@ const KEYS = {
   KeyE: { dir: 1, drift: true },
 };
 
+/** Quanto va trascinato il pulsante verso il basso (px) perché lo strumento parta all'indietro. */
+const PULL_MIN = 30;
+
+/**
+ * Pulsante dello strumento: un tocco lo usa in avanti, trascinato verso il basso (e rilasciato) lo lancia all'indietro.
+ * Gli strumenti che non si lanciano all'indietro partono subito al tocco, senza aspettare il rilascio.
+ * `canPull()`: lo strumento in mano si può lanciare all'indietro? `onFire(back)`: usalo.
+ */
+export function bindItemButton(btn, { canPull, onFire }) {
+  let g = null; // trascinamento in corso: { id, y0, pulled }
+  const setPull = (dy, pulled) => {
+    btn.style.setProperty('--pull', `${dy.toFixed(1)}px`);
+    btn.classList.toggle('pulling', dy > 4);
+    btn.classList.toggle('pulled', pulled);
+  };
+  const end = (fire) => {
+    if (!g) return;
+    const { pulled } = g;
+    g = null;
+    setPull(0, false);
+    if (fire) onFire(pulled);
+  };
+
+  btn.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    if (!canPull()) return onFire(false);
+    end(false);
+    g = { id: e.pointerId, y0: e.clientY, pulled: false };
+    try { btn.setPointerCapture(e.pointerId); } catch { /* il dito è già altrove: pazienza */ }
+  });
+  btn.addEventListener('pointermove', (e) => {
+    if (!g || e.pointerId !== g.id) return;
+    const dy = Math.max(0, e.clientY - g.y0);
+    // una volta tirato non basta tornare un po' su: serve risalire quasi del tutto per annullare
+    g.pulled = dy >= PULL_MIN || (g.pulled && dy >= PULL_MIN * 0.5);
+    setPull(Math.min(dy, PULL_MIN * 1.3) * 0.5, g.pulled); // il pulsante scende solo un po': deve restare tutto sullo schermo
+  });
+  btn.addEventListener('pointerup', (e) => { if (g && e.pointerId === g.id) end(true); });
+  btn.addEventListener('pointercancel', (e) => { if (g && e.pointerId === g.id) end(false); });
+  btn.addEventListener('lostpointercapture', (e) => { if (g && e.pointerId === g.id) end(false); }); // dopo un rilascio normale `g` è già vuoto
+}
+
 export class Input {
-  constructor(pad, { onItem, onTrick, onPause, zones } = {}) {
+  constructor(pad, { onItem, onItemBack, onTrick, onPause, zones } = {}) {
     this.fingers = []; // [{ id, dir, drift, key }], l'ultimo comanda
     this.driftMods = new Set();
     this.onItem = onItem;
+    this.onItemBack = onItemBack;
     this.onTrick = onTrick;
     this.onPause = onPause;
     this.zones = zones;
@@ -44,6 +87,7 @@ export class Input {
       if (KEYS[e.code]) this.press(e.code, KEYS[e.code].dir, KEYS[e.code].drift, true);
       else if (DRIFT_MODS.has(e.code)) this.driftMods.add(e.code);
       else if (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'KeyW') this.onItem();
+      else if (e.code === 'KeyB') this.onItemBack?.();
       else if (e.code === 'KeyF' || e.code === 'KeyR' || e.code === 'KeyX') this.onTrick?.();
       else if (e.code === 'Escape' || e.code === 'KeyP') this.onPause();
       else return;

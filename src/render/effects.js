@@ -54,6 +54,8 @@ class Particles {
 
 export const LASER_COLOR = { green: '#2dff6a', red: '#ff2d4a', blue: '#2f8bff' };
 
+const OIL_H = 1.0; // altezza della macchia d'olio al centro (m)
+
 // fulmine dal cielo sul kart colpito, e archi che girano attorno a chi è rimpicciolito
 const BOLT_H = 46; // altezza da cui cala
 const BOLT_N = 13; // punti del tronco
@@ -267,18 +269,45 @@ export class Effects {
     return grp;
   }
 
+  /**
+   * La macchia d'olio è una montagnetta lucida, alta quanto basta per leggersi da lontano:
+   * contorno irregolare, cupola che sale al centro, una goccia in cima e i riflessi.
+   * Parte un po' sotto la strada, così sui dossi non resta nulla scoperto.
+   */
   makeOil() {
-    const shape = new THREE.Shape();
-    for (let i = 0; i <= 40; i++) {
-      const a = (i / 40) * Math.PI * 2;
-      const r = 1.55 + 0.28 * Math.sin(a * 3 + 0.6) + 0.16 * Math.sin(a * 5);
-      shape[i ? 'lineTo' : 'moveTo'](Math.cos(a) * r, Math.sin(a) * r);
+    const SEG = 36, RINGS = 8, H = OIL_H, SINK = 0.18;
+    const outline = (a) => 1.5 + 0.26 * Math.sin(a * 3 + 0.6) + 0.14 * Math.sin(a * 5);
+    const pos = [], col = [], idx = [];
+    const rim = new THREE.Color('#241447'), top = new THREE.Color('#5a3bb0'), c = new THREE.Color();
+    pos.push(0, H - SINK, 0);
+    col.push(top.r, top.g, top.b);
+    for (let j = 1; j <= RINGS; j++) {
+      const u = j / RINGS;
+      for (let i = 0; i < SEG; i++) {
+        const a = (i / SEG) * Math.PI * 2;
+        const r = u * outline(a);
+        const y = H * (1 - u * u) ** 0.85 * (1 + 0.1 * u * Math.sin(a * 2 + 1)) - SINK;
+        pos.push(Math.cos(a) * r, y, Math.sin(a) * r);
+        c.copy(rim).lerp(top, (1 - u) ** 1.4);
+        col.push(c.r, c.g, c.b);
+      }
     }
-    const flat = (geo, color, y) => part(geo, color, { r: [-Math.PI / 2, 0, 0], p: [0, y, 0] });
+    const v = (j, i) => (j === 0 ? 0 : 1 + (j - 1) * SEG + (i % SEG));
+    for (let i = 0; i < SEG; i++) idx.push(0, v(1, i + 1), v(1, i));
+    for (let j = 1; j < RINGS; j++) {
+      for (let i = 0; i < SEG; i++) idx.push(v(j, i), v(j, i + 1), v(j + 1, i), v(j, i + 1), v(j + 1, i + 1), v(j + 1, i));
+    }
+    const dome = new THREE.BufferGeometry();
+    dome.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    dome.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    dome.setIndex(idx);
+    dome.computeVertexNormals();
+    const blob = (r, color, p, s = [1, 1, 1]) => part(new THREE.SphereGeometry(r, 12, 8), color, { p, s });
     return merge([
-      flat(new THREE.ShapeGeometry(shape, 1), '#160f2b', 0.05),
-      part(new THREE.CircleGeometry(0.5, 14), '#4b2f8f', { r: [-Math.PI / 2, 0, 0], p: [-0.5, 0.07, -0.4], s: [1.3, 0.6, 1] }),
-      part(new THREE.CircleGeometry(0.3, 12), '#19b5c9', { r: [-Math.PI / 2, 0, 0], p: [-0.42, 0.09, -0.42], s: [1.3, 0.5, 1] }),
+      dome.toNonIndexed(),
+      blob(0.42, '#3a2580', [0.12, H - SINK + 0.1, -0.05], [1, 1.35, 1]), // la goccia in cima
+      blob(0.2, '#c9b8ff', [-0.2, H - SINK + 0.28, -0.22], [1.2, 0.7, 0.8]), // riflesso lucido
+      blob(0.13, '#19b5c9', [-0.62, H * 0.62 - SINK, -0.5], [1.3, 0.6, 0.9]), // riflesso azzurro sul fianco
     ]);
   }
 
@@ -451,10 +480,13 @@ export class Effects {
     });
     this.boxGlass.instanceMatrix.needsUpdate = this.boxMark.instanceMatrix.needsUpdate = true;
 
-    this.sync(this.oils, race.oils, () => new THREE.Mesh(this.oilGeo, this.oilMat ??= new THREE.MeshBasicMaterial({ vertexColors: true })), (m, o) => {
+    this.sync(this.oils, race.oils, () => new THREE.Mesh(this.oilGeo, this.oilMat ??= toon()), (m, o) => {
+      // quando cade si schiaccia e rimbalza un attimo, poi resta lì a respirare appena
+      const grow = Math.min(1, 0.3 + o.t * 4);
+      const bounce = o.t < 0.7 ? Math.sin(o.t * 15) * Math.exp(-o.t * 6) * 0.3 : 0;
       m.position.set(o.x, o.y ?? 0, o.z);
       m.rotation.y = o.id;
-      m.scale.setScalar(Math.min(1, 0.3 + o.t * 4));
+      m.scale.set(grow * (1 - bounce * 0.4), grow * (1 + bounce + 0.025 * Math.sin(t * 3 + o.id)), grow * (1 - bounce * 0.4));
     });
 
     this.sync(this.lasers, race.lasers, (l) => {

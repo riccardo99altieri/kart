@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { DRIFT, ITEM, STAT_POINTS, STEER, TICK, TRICK } from '../src/sim/config.js';
 import { ITEMS, rollItem, useItem } from '../src/sim/items.js';
-import { canCueTrick, collideKarts, createKart, hitKart, jump, requestTrick, stepKart, boost } from '../src/sim/kart.js';
+import { canCueTrick, collideKarts, createKart, hitKart, jump, raiseShield, requestTrick, stepKart, boost } from '../src/sim/kart.js';
 import { createRace, stepRace } from '../src/sim/race.js';
 import { buildLook, buildParams, pointsUsed, sanitizeBuild } from '../src/sim/stats.js';
 import { makeRng, wrapAngle } from '../src/sim/util.js';
@@ -293,6 +293,149 @@ test('energy drink: invulnerabile e fa danno a chi tocca', () => {
   run(race, 2, () => { a.v = 0; });
   assert.equal(a.stats.hits, 1);
   assert.equal(b.stats.hits, 0);
+});
+
+test('scudo: dura 30 secondi, para un colpo e si rompe', () => {
+  const k = moving();
+  raiseShield(k, 'shield');
+  assert.deepEqual([k.shield, k.shieldHits], [ITEM.shield.t, 1]);
+  assert.equal(ITEM.shield.t, 30);
+  const ev = [];
+  assert.equal(hitKart(k, (e) => ev.push(e), null, 'green'), false, 'il colpo è parato');
+  assert.equal(k.spin, 0);
+  assert.equal(k.stats.hits, 0);
+  assert.equal(k.shield, 0, 'rotto dal colpo');
+  assert.deepEqual(ev.map((e) => [e.type, e.kind, e.left]), [['shieldHit', 'green', 0]]);
+  drive(k, ITEM.shield.grace + 0.1);
+  assert.equal(hitKart(k, () => {}), true, 'senza scudo il colpo successivo passa');
+});
+
+test('scudo: se nessuno colpisce scade da solo dopo 30 secondi', () => {
+  const k = moving();
+  raiseShield(k, 'shield');
+  const ev = drive(k, 29);
+  assert.ok(k.shield > 0 && !ev.some((e) => e.type === 'shieldEnd'));
+  ev.push(...drive(k, 1.5));
+  assert.equal(k.shield, 0);
+  assert.equal(k.shieldHits, 0);
+  assert.equal(ev.filter((e) => e.type === 'shieldEnd').length, 1);
+  assert.equal(hitKart(k, () => {}), true);
+});
+
+test('scudo forte: dura 60 secondi, para due colpi, e una botta sola ne brucia uno', () => {
+  const k = moving();
+  raiseShield(k, 'shield2');
+  assert.deepEqual([k.shield, k.shieldHits], [ITEM.shield2.t, 2]);
+  assert.equal(ITEM.shield2.t, 60);
+  assert.equal(hitKart(k, () => {}), false);
+  assert.equal(k.shieldHits, 1);
+  assert.equal(hitKart(k, () => {}), false, 'subito dopo nulla passa…');
+  assert.equal(k.shieldHits, 1, '…ma non consuma il secondo colpo');
+  drive(k, ITEM.shield.grace + 0.1);
+  assert.equal(hitKart(k, () => {}), false);
+  assert.equal(k.shieldHits, 0);
+  assert.equal(k.shield, 0);
+  drive(k, ITEM.shield.grace + 0.1);
+  assert.equal(hitKart(k, () => {}), true);
+  // in mano a chi ha già uno scudo forte, quello normale non lo peggiora
+  const j = moving();
+  raiseShield(j, 'shield2');
+  raiseShield(j, 'shield');
+  assert.deepEqual([j.shield, j.shieldHits], [ITEM.shield2.t, 2]);
+});
+
+test('scudo: l\'olio che lo colpisce si consuma senza fare testacoda', () => {
+  const race = lineUp(2, 12);
+  const [first, second] = race.order;
+  give(race, second, 'shield');
+  give(race, first, 'oil');
+  const ev = run(race, 3);
+  assert.equal(second.stats.hits, 0);
+  assert.equal(second.shield, 0);
+  assert.ok(ev.some((e) => e.type === 'shieldHit' && e.kart === second.id && e.kind === 'oil'));
+  assert.equal(race.oils.length, 0, 'la macchia è sparita');
+});
+
+test('scudo: il laser rosso inseguitore si schianta sulla bolla', () => {
+  const race = lineUp(4, 22);
+  const [p1, p2, p3] = race.order;
+  give(race, p2, 'shield2');
+  give(race, p3, 'red');
+  const ev = run(race, 3);
+  assert.equal(p2.stats.hits, 0);
+  assert.equal(p2.shieldHits, 1);
+  assert.ok(ev.some((e) => e.type === 'shieldHit' && e.kart === p2.id && e.kind === 'red'));
+  assert.equal(p1.stats.hits, 0);
+});
+
+test('scudo: il fulmine lo spezza, ma non lo rimpicciolisce né gli toglie lo strumento', () => {
+  const race = lineUp(3, 14);
+  const [a, b, c] = race.order;
+  give(race, b, 'shield');
+  b.item = { type: 'nitro', count: 1 };
+  give(race, c, 'lightning');
+  assert.equal(b.shrink, 0);
+  assert.ok(a.shrink > 0);
+  assert.equal(b.shield, 0);
+  assert.ok(b.item, 'ha ancora lo strumento in mano');
+  // chi ha l'energy drink è già invulnerabile: non consuma lo scudo
+  const k = moving();
+  raiseShield(k, 'shield');
+  k.energy = 3;
+  assert.equal(hitKart(k, () => {}), false);
+  assert.equal(k.shieldHits, 1);
+});
+
+test('lancio all\'indietro: laser verde parte da dietro e colpisce chi segue', () => {
+  const race = lineUp(2, 14);
+  const [first, second] = race.order;
+  first.item = { type: 'green', count: 1 };
+  assert.ok(useItem(race, first, true));
+  const [l] = race.lasers;
+  assert.ok(Math.abs(wrapAngle(l.a - first.h - Math.PI)) < 1e-9, 'verso opposto al muso');
+  assert.ok((l.x - first.x) * Math.sin(first.h) + (l.z - first.z) * Math.cos(first.h) < 0, 'nasce dietro il kart');
+  const ev = run(race, 2);
+  assert.deepEqual(ev.filter((e) => e.type === 'hit' && e.kind === 'green').map((e) => e.kart), [second.id]);
+  assert.ok(ev.some((e) => e.type === 'use' && e.back === true));
+});
+
+test('lancio all\'indietro: il laser rosso non insegue nessuno, va dritto come un verde', () => {
+  const race = lineUp(3, 20);
+  const [p1, p2, p3] = race.order;
+  p2.item = { type: 'red', count: 1 };
+  assert.ok(useItem(race, p2, true));
+  const [l] = race.lasers;
+  assert.equal(l.type, 'red');
+  assert.equal(l.straight, true);
+  assert.equal(l.target, -1);
+  assert.equal(l.speed, ITEM.greenSpeed);
+  const ev = run(race, 3);
+  assert.deepEqual(ev.filter((e) => e.type === 'hit' && e.kind === 'red').map((e) => e.kart), [p3.id]);
+  assert.equal(p1.stats.hits, 0);
+  assert.equal(p2.stats.hits, 0);
+  // in avanti insegue ancora il kart davanti
+  const race2 = lineUp(3, 20);
+  const [q1, q2] = race2.order;
+  give(race2, q2, 'red');
+  assert.equal(race2.lasers[0].target, q1.id);
+  assert.ok(!race2.lasers[0].straight);
+});
+
+test('lancio all\'indietro: gli altri strumenti si usano come sempre', () => {
+  const race = lineUp(1);
+  const k = race.karts[0];
+  k.item = { type: 'nitro', count: 2 };
+  assert.ok(useItem(race, k, true));
+  assert.ok(k.boostT > 0);
+  assert.equal(race.events.at(-1).back, false);
+  assert.deepEqual(Object.keys(ITEMS).filter((t) => ITEMS[t].back).sort(), ['green', 'red']);
+});
+
+test('lo scudo forte è più raro di quello normale, a ogni posizione', () => {
+  assert.ok(ITEMS.shield2.odds.every((w, i) => w < ITEMS.shield.odds[i]));
+  const rng = makeRng(5);
+  const count = (rank) => { const c = { shield: 0, shield2: 0 }; for (let i = 0; i < 20000; i++) { const t = rollItem(rank, 8, rng).type; if (t in c) c[t]++; } return c; };
+  for (const rank of [1, 4, 8]) { const c = count(rank); assert.ok(c.shield2 > 0 && c.shield2 < c.shield, `posto ${rank}: ${c.shield}/${c.shield2}`); }
 });
 
 test('aereo: guida da solo, velocissimo, e resta in pista', () => {

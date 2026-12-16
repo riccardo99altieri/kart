@@ -17,9 +17,13 @@ export const ITEM_COLOR = {
   lightning: '#ffd21f',
   plug: '#b23cff',
   tyres: '#7bd321',
+  shield: '#2fb4ff',
+  shield2: '#ffd21f',
 };
 
 export const ITEM_USE_STYLE = {
+  shield: 'up',
+  shield2: 'up',
   green: 'forward',
   red: 'forward',
   blue: 'forward',
@@ -64,6 +68,29 @@ function makeLaserGeo(color, coreColor, extra = []) {
   ];
   const g = merge(parts);
   g.rotateX(-0.22);
+  return g;
+}
+
+/** Stemma a scudo, largo `w` e alto `h`, centrato sull'origine. */
+function makeShieldShapeGeo(w, h, depth, bevel) {
+  const s = new THREE.Shape();
+  const x = w / 2, y = h / 2;
+  s.moveTo(0, y);
+  s.lineTo(x, y * 0.72);
+  s.lineTo(x, -y * 0.05);
+  s.bezierCurveTo(x, -y * 0.58, x * 0.5, -y * 0.86, 0, -y);
+  s.bezierCurveTo(-x * 0.5, -y * 0.86, -x, -y * 0.58, -x, -y * 0.05);
+  s.lineTo(-x, y * 0.72);
+  s.closePath();
+  const g = new THREE.ExtrudeGeometry(s, {
+    depth,
+    bevelEnabled: true,
+    bevelThickness: bevel,
+    bevelSize: bevel,
+    bevelSegments: 2,
+    curveSegments: 8,
+  });
+  g.translate(0, 0, -depth / 2);
   return g;
 }
 
@@ -218,6 +245,34 @@ const BUILDERS = {
     ]);
     body.rotateY(0.45);
     return { body };
+  },
+
+  shield() {
+    const body = merge([
+      part(makeShieldShapeGeo(0.27, 0.32, 0.04, 0.012), '#2fb4ff', { p: [0, 0.02, 0] }),
+      part(makeShieldShapeGeo(0.17, 0.2, 0.05, 0.006), '#a9e4ff', { p: [-0.012, 0.03, 0] }),
+    ]);
+    const glow = new THREE.SphereGeometry(0.22, 12, 10);
+    glow.translate(0, 0.02, 0);
+    return { body, glow, glowColor: '#5fd0ff', glowOpacity: 0.34 };
+  },
+
+  shield2() {
+    const star = new THREE.Shape();
+    for (let i = 0; i < 10; i++) {
+      const a = (i / 10) * Math.PI * 2 + Math.PI / 2;
+      const r = i % 2 ? 0.032 : 0.07;
+      star[i ? 'lineTo' : 'moveTo'](Math.cos(a) * r, Math.sin(a) * r);
+    }
+    star.closePath();
+    const body = merge([
+      part(makeShieldShapeGeo(0.3, 0.36, 0.045, 0.014), '#ffd21f', { p: [0, 0.02, 0] }),
+      part(makeShieldShapeGeo(0.2, 0.25, 0.06, 0.006), '#7b3dff', { p: [0, 0.03, 0] }),
+      part(new THREE.ExtrudeGeometry(star, { depth: 0.02, bevelEnabled: false }), CREAM, { p: [0, 0.045, 0.035] }),
+    ]);
+    const glow = new THREE.SphereGeometry(0.25, 12, 10);
+    glow.translate(0, 0.02, 0);
+    return { body, glow, glowColor: '#ffd21f', glowOpacity: 0.36 };
   },
 };
 

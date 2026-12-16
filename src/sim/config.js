@@ -82,6 +82,9 @@ export const ITEM = {
   lightning: { first: 6.5, last: 2, mul: 0.7 },
   plug: { t: 20, rate: 7 }, // candela: carica la derapata 7 volte più in fretta
   tyres: { t: 10 },
+  // scudi: una bolla che dura `t` secondi e para `hits` colpi; dopo ogni colpo parato resta intoccabile `grace` secondi
+  shield: { t: 30, hits: 1, grace: 0.6 },
+  shield2: { t: 60, hits: 2, grace: 0.6 },
 };
 
 export const GRAVITY = 32;

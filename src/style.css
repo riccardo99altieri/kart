@@ -216,6 +216,20 @@ h1, h2 { font: 400 28px/1 var(--title); }
 #item.rolling { opacity: 1; background: rgb(255 243 214 / .85); }
 #item.ready:active { scale: .9; }
 @keyframes ready { 50% { scale: 1.16; } }
+/* strumenti che si lanciano anche all'indietro: freccetta sotto il pulsante; trascinandolo in basso il pulsante segue il dito */
+#item { translate: 0 var(--pull, 0px); }
+#item.pulling { transition: none; }
+#item:not(.pulling) { transition: translate .14s; }
+#item.pullable::after {
+  content: ''; position: absolute; left: 50%; bottom: -17px; width: 13px; height: 13px; margin-left: -9px;
+  border-right: 5px solid var(--cream); border-bottom: 5px solid var(--cream); border-radius: 0 0 3px 0; rotate: 45deg;
+  filter: drop-shadow(2px 2px 0 var(--ink)); animation: pull-hint .9s ease-in-out infinite alternate;
+}
+.pulling.pullable::after { animation: none; opacity: .4; }
+@keyframes pull-hint { from { translate: 0 -3px; } to { translate: 0 3px; } }
+#item-icon { display: block; transition: rotate .12s; }
+#item.pulled { background: var(--sun); border-color: var(--cream); box-shadow: 0 0 0 4px var(--ink), 0 0 22px rgb(255 210 31 / .7); }
+#item.pulled #item-icon { rotate: 180deg; } /* l'icona si capovolge: parte all'indietro */
 #item-count { position: absolute; right: -6px; bottom: -6px; font: 400 28px/1 var(--title); color: var(--sun); -webkit-text-stroke: 6px var(--ink); paint-order: stroke fill; }
 
 /* ruote: fuori drift torna fluido al centro; in derapata mostra la carica e la zona centrale per uscire */
@@ -233,7 +247,8 @@ h1, h2 { font: 400 28px/1 var(--title); }
 #needle { position: absolute; z-index: 2; top: -9px; left: calc(50% + var(--x, 0) * 47%); width: 12px; height: 28px; margin-left: -6px; border-radius: 6px; background: #fff; border: 3px solid var(--ink); }
 
 #effects { position: absolute; left: var(--sl); top: calc(var(--st) + clamp(96px, 27vh, 150px)); display: flex; gap: 6px; }
-#effects i { display: block; width: 46px; padding: 5px; border-radius: 12px; background: rgb(36 27 61 / .72); }
+#effects i { display: block; position: relative; width: 46px; padding: 5px; border-radius: 12px; background: rgb(36 27 61 / .72); }
+#effects u { position: absolute; right: -4px; top: -6px; min-width: 20px; padding: 1px 4px; border-radius: 10px; background: var(--sun); color: var(--ink); text-decoration: none; text-align: center; font: 400 15px/1.25 var(--title); border: 2px solid var(--ink); }
 #effects svg { display: block; }
 #effects b { display: block; height: 5px; border-radius: 3px; background: var(--sun); width: calc(var(--left) * 100%); margin-top: 3px; }
 
