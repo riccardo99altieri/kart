@@ -5,6 +5,10 @@ import { clamp, wrapAngle } from './util.js';
 
 const CELL = 1; // passo della griglia delle distanze
 const FAR = 30;
+const LEDGE = 0.35; // gradino che un kart in volo riesce ancora a prendere
+const DECK = 0.45; // spessore dei ponti
+const DECK_SIDE = 2.5; // più dentro di così non si è entrati dal fianco
+const KART_H = 1.25;
 const RAMP_FOOT = 0.9; // mezzo passo del kart: ai piedi di una rampa il muso sale prima del centro
 const RAMP_RIM = 0.5; // si resta su anche con le ruote di un lato appena fuori dal bordo
 
@@ -694,12 +698,14 @@ export function buildTrack(def) {
      * Quota del terreno solido sotto un punto, o null se sotto c'è il vuoto. `s`, `lat` e
      * `cutT` sono quelli trovati da locate; `top` è la quota assoluta del kart: per chi è in
      * volo vale solo una strada che sta sotto di lui, cercata anche fuori dal tratto atteso.
+     * `step` è quanto la strada può stare sopra le ruote: giusto il salire di una pendenza in un
+     * istante. Di più no: chi è finito sotto un ponte non ci torna sopra.
      */
-    surface(x, z, s, lat, cutT, top = Infinity) {
+    surface(x, z, s, lat, cutT, top = Infinity, step = LEDGE) {
       if (cut && (cutT >= 0 || Math.abs(lat) > road || track.inCannon(s))) {
         const c = track.locateCut(x, z);
         const y = track.cutAt(c.t).y;
-        if (c.dist < cutHalf + 0.4 && y <= top + 4.5) return { y, cut: c.t };
+        if (c.dist < cutHalf + 0.4 && y <= top + step) return { y, cut: c.t };
       }
       let endOk = true;
       if (open && (s <= sMin + 0.5 || s >= sMax - 0.5)) {
@@ -722,7 +728,7 @@ export function buildTrack(def) {
         }
         if (onLocal) {
           const y = track.heightAt(s, lat);
-          if (y <= top + 4.5) local = { y, cut: -1, s };
+          if (y <= top + step) local = { y, cut: -1, s };
         }
       }
       if (top === Infinity) return local;
@@ -747,13 +753,33 @@ export function buildTrack(def) {
         const distS = open ? Math.abs(si - s) : Math.min(Math.abs(si - s), length - Math.abs(si - s));
         const remote = distS > 40;
         const candY = p.y;
-        const limit = remote && def.overpassBridgeJump ? top + 0.35 : top + 4.5;
+        const limit = top + (remote ? LEDGE : step);
         if (candY > limit) continue;
         if (!best || candY > best.y + (remote ? 0.5 : 0)) {
           best = remote ? { y: candY, cut: -1, s: si, i } : { y: candY, cut: -1, s: si };
         }
       }
       return best;
+    },
+
+    /**
+     * Fianco di un ponte: chi sta cadendo con le ruote a quota `top` e ci finisce dentro ne va
+     * riportato fuori di `out` metri lungo (nx, nz). Null se non tocca niente.
+     */
+    deckSide(x, z, top) {
+      let hit = null;
+      for (let i = 0; i < n; i++) {
+        const p = pts[i];
+        if (!p.voidEdge || top > p.y - LEDGE || top < p.y - DECK - KART_H) continue;
+        const dx = x - p.x, dz = z - p.z;
+        if (Math.abs(dx * Math.sin(p.a) + dz * Math.cos(p.a)) > ds * 0.6 || inJumpGap((i - startIdx) * ds)) continue;
+        const perp = -dx * Math.cos(p.a) + dz * Math.sin(p.a);
+        const out = p.rw + 0.4 - Math.abs(perp);
+        if (out <= 0 || out > DECK_SIDE || (hit && hit.out >= out)) continue;
+        const side = Math.sign(perp) || 1;
+        hit = { out, nx: -Math.cos(p.a) * side, nz: Math.sin(p.a) * side };
+      }
+      return hit;
     },
 
     /** Distanza dal muro: negativa dentro la pista. */

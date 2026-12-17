@@ -1350,3 +1350,89 @@ test('rampe: di fianco sono solide e non frenano, da ferme o colpiti non lancian
   const ev = run(slow, 0.8);
   assert.ok(!ev.some((e) => e.type === 'jump') && !s.air);
 });
+
+test('muri: dentro la pista non spingono mai lontano dal bordo che si vede', () => {
+  const st = 0.5, rad = Math.ceil(1.6 / st);
+  for (const def of TRACKS) {
+    const t = buildTrack(def);
+    if (t.noWalls) continue;
+    const { x0, z0, w, h, cell } = t.grid;
+    const W = Math.floor((w * cell) / st), H = Math.floor((h * cell) / st);
+    const d = new Float32Array(W * H);
+    for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) d[j * W + i] = t.wallDist(x0 + i * st, z0 + j * st);
+    const ghosts = [];
+    for (let j = rad; j < H - rad; j++) {
+      for (let i = rad; i < W - rad; i++) {
+        const q = d[j * W + i];
+        if (q >= 0 || q <= -0.9) continue; // fuori, o troppo lontano per toccare
+        let near = false;
+        for (let b = -rad; b <= rad && !near; b++) for (let a = -rad; a <= rad; a++) near ||= d[(j + b) * W + i + a] >= 0;
+        if (!near) ghosts.push(`(${(x0 + i * st).toFixed(0)}, ${(z0 + j * st).toFixed(0)})`);
+      }
+    }
+    assert.equal(ghosts.length, 0, `${def.id}: muri invisibili in ${ghosts.slice(0, 5).join(' ')}`);
+  }
+});
+
+test('Picco di La Thuile: nella caduta dal tornante il kart non si gira di scatto', () => {
+  const t = buildTrack(PEAK);
+  const d = t.drop;
+  for (const at of [-9, 0, 10]) {
+    for (const ang of [0.5, 0.9]) {
+      const k = moving();
+      const race = createRace({ track: t, karts: [k], seed: 1, countdown: 0 });
+      race.boxes.length = 0;
+      const p = t.at(d.cross + at, d.side * 8.2), a = p.a - d.side * ang;
+      const loc = t.locate(p.x, p.z, -1, true, p.y);
+      Object.assign(k, { x: p.x, z: p.z, gy: p.y, h: a, mh: a, s: loc.s, prog: loc.s, idx: loc.i, lat: loc.lat, v: 45, boostT: 1, boostMul: 1.42, boostSafe: true });
+      let flew = 0, total = 0, h = k.h;
+      run(race, 3, () => {
+        const dh = Math.abs(wrapAngle(k.h - h));
+        h = k.h;
+        if (!k.flight) return;
+        flew++;
+        total += dh;
+        assert.ok(dh / TICK < 4, `punto ${at}, angolo ${ang}: gira a ${Math.round((dh / TICK) * 57.3)}°/s`);
+      });
+      assert.ok(flew > 30, `punto ${at}, angolo ${ang}: non ha sfondato`);
+      assert.ok(total < 1.75, `punto ${at}, angolo ${ang}: in tutto ha girato di ${Math.round(total * 57.3)}°`);
+    }
+  }
+});
+
+test('ponti: chi cade di lato resta giù e viene rimesso dove è caduto', () => {
+  for (const [def, from, to] of [[ROYAL, 615, 1345], [LUNGOLARGO, 100, 2900]]) {
+    const t = buildTrack(def);
+    let falls = 0;
+    for (let s = from; s < to; s += (to - from) / 40) {
+      for (const side of [-1, 1]) {
+        for (const wait of [2, 15, 35]) {
+          const k = moving();
+          const race = createRace({ track: t, karts: [k], seed: 1, countdown: 0 });
+          race.boxes.length = race.obstacles.length = race.enemies.length = 0;
+          const p = t.at(s, side * (t.roadHalfAt(s) - 1)), a = p.a - side * 0.3;
+          Object.assign(k, { x: p.x, z: p.z, gy: p.y, h: a, mh: a, s, prog: s, v: 30, idx: Math.round(s / t.ds) + (t.startIdx ?? 0) });
+          const tag = `${def.id} a ${Math.round(s)} m, lato ${side}`;
+          let air = 0, last = s, y = k.gy, done = false;
+          for (let n = 0; n < 200 && !done; n++) {
+            k.dir = air > wait ? -side : 0; // in volo prova a rientrare
+            const flying = k.air;
+            stepRace(race);
+            if (race.events.some((e) => e.type === 'fall')) {
+              falls++;
+              done = true;
+              assert.ok(k.prog - last < 3 && k.prog - last > -75, `${tag}: caduto a ${last.toFixed(0)}, rimesso a ${k.prog.toFixed(0)}`);
+            } else if (flying) {
+              assert.ok(k.gy + k.y < y + 0.4, `${tag}: risalito di ${(k.gy + k.y - y).toFixed(1)} m`);
+              air++;
+            }
+            if (!k.air) last = k.prog;
+            y = k.gy + k.y;
+            race.events.length = 0;
+          }
+        }
+      }
+    }
+    assert.ok(falls > 100, `${def.id}: cadute ${falls}`);
+  }
+});

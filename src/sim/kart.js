@@ -181,6 +181,7 @@ function updateDrift(k, dt, emit) {
   }
 }
 
+const AIR_STEP = 1.2; // in volo sopra una strada in salita: quanto può alzarsi in un istante
 const RAMP_DROP = 0.3; // sotto questo scalino si scende senza staccare le ruote
 const RAMP_STEP = 0.5; // scalino che si riesce a salire: più in alto il fianco della rampa è un muro
 const RAMP_SIDE = 1.2; // profondità del fianco solido
@@ -208,7 +209,7 @@ export function syncGround(k, track, { allowDrop = false } = {}) {
   let gy, overVoid = false, g = null;
   if (track.hasVoid && k.plane <= 0) {
     // terreno vero sotto le ruote: strada, scorciatoia o niente (il vuoto)
-    g = track.surface(k.x, k.z, s, lat, cut, k.air ? k.gy + k.y : Infinity);
+    g = track.surface(k.x, k.z, s, lat, cut, k.air ? k.gy + k.y : Infinity, k.void ? undefined : AIR_STEP);
     if (g) {
       gy = g.y;
       if (k.air && g.i !== undefined) k.idx = g.i; // atterra su un'altra strada: locate riparte da lì
@@ -370,6 +371,12 @@ export function stepKart(k, track, dt, emit) {
     k.vy -= GRAVITY * dt;
     k.y += k.vy * dt;
     if (gr.overVoid) {
+      // sterzando verso il ponte da cui si è caduti se ne tocca il fianco, non ci si entra
+      const deck = k.hops > 0 ? null : track.deckSide?.(k.x, k.z, k.gy + k.y);
+      if (deck) {
+        k.x += deck.nx * deck.out;
+        k.z += deck.nz * deck.out;
+      }
       if (k.y < -VOID_DROP) return fall(k, track, emit);
     } else {
       const floor = overSea ? track.seaY : k.lift;
@@ -863,16 +870,17 @@ export function respawn(k, track, emit) {
       const c = track.cannon;
       if (c && track.wrapS(s - c.from + 6) < c.len + 6) s = c.from - 14;
       for (const g of track.jumpGaps ?? []) {
-        const dFrom = track.open ? s - g.from : track.wrapS(s - g.from);
-        const span = track.open ? g.to - g.from : track.wrapS(g.to - g.from);
-        const dBefore = track.open ? g.from - s : track.wrapS(g.from - s);
-        if (dBefore < 16 || dFrom < span + 8) s = g.from - 26;
+        // a ridosso di un salto (o sopra): si riparte da prima, con la rincorsa per rifarlo
+        const span = g.to - g.from;
+        const near = track.open ? s > g.from - 16 && s < g.to + 8 : track.wrapS(s - g.from + 16) < track.wrapS(span) + 24;
+        if (near) s = g.from - 26;
       }
       if (track.open) s = clamp(s, 0, track.length - 10);
       rs = track.wrapS(s);
       p = track.at(rs, 0);
     }
     k.gy = p.y;
+    k.idx = -1; // cadendo si era finiti accanto ad altri tratti: la posizione si cerca da capo
     k.flight = null;
     k.safe = null;
     k.void = false;
