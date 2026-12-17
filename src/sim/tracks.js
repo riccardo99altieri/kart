@@ -254,7 +254,7 @@ export const PEAK = {
     [{ x: -88, z: -108 }, { x: -88, z: -92 }, { x: 115, z: -92 }, { x: 115, z: -114 }],
   ],
   overpass: true,
-  fragile: { from: -10, to: 12, land: { x: -98, z: 18 } },
+  fragile: { from: -10, to: 12, land: { x: -92.5, z: 31 } }, // si atterra più avanti, nel verso della corsa
   shortcut: {
     paved: true,
     boost: 1.85,

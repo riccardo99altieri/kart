@@ -20,7 +20,7 @@ const FLAGS = ['driftCmd', 'drifting', 'boostSafe', 'trickAir', 'tricking', 'off
 const AI = 1 << 8, SAFE = 1 << 9, CANNON = 1 << 10, DROP = 1 << 11;
 const FLIGHT = {
   cannon: ['u', 'lat0', 'v'],
-  drop: ['u', 'T', 'v', 'x0', 'z0', 'Y0', 'gy0', 'vx0', 'vz0', 'x1', 'z1', 'Y1', 'vx1', 'vz1', 'a1', 'i1'],
+  drop: ['u', 'T', 'v', 'x0', 'z0', 'Y0', 'gy0', 'vx0', 'vz0', 'dh', 'x1', 'z1', 'Y1', 'vx1', 'vz1', 'a1', 'i1'],
 };
 const THWOMP = ['dropY', 'timer', 'bobT', 'stun'];
 const PATROL = ['x', 'y', 'z', 'a', 'walkT', 'stun'];

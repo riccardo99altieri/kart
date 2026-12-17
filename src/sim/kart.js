@@ -436,19 +436,23 @@ function startCannon(k, track, emit, fromPlane = false, s = k.s, lat = k.lat) {
  */
 function startDrop(k, track, emit) {
   const d = track.drop;
-  const land = track.at(d.s, -d.side * 2);
+  // chi sfonda più avanti atterra più avanti: il salto è sempre lungo abbastanza per girarsi con calma
+  const landS = d.s + clamp(k.s - d.cross, -12, 12) * 0.7;
+  const land = track.at(landS, -d.side * 2);
   const v = Math.max(k.v, 28);
   const dist = Math.hypot(land.x - k.x, land.z - k.z);
-  const T = clamp(dist / v, 1.25, 1.8); // quasi 40 m di caduta: che si veda
+  const T = clamp(dist / v, 1.2, 1.8); // oltre 20 m di caduta: che si veda
+  // le tangenti sono lunghe quanto il salto: più lunghe, la curva farebbe un cappio e il kart si girerebbe
+  const vt = dist / T;
   stopDrift(k);
   Object.assign(k, {
     flight: {
       kind: 'drop', u: 0, T, v,
       x0: k.x, z0: k.z, Y0: k.gy + k.y, gy0: k.gy,
-      vx0: Math.sin(k.mh) * v, vz0: Math.cos(k.mh) * v,
+      vx0: Math.sin(k.mh) * vt, vz0: Math.cos(k.mh) * vt, dh: wrapAngle(k.h - k.mh),
       x1: land.x, z1: land.z, Y1: land.y,
-      vx1: Math.sin(land.a) * v, vz1: Math.cos(land.a) * v,
-      a1: land.a, i1: Math.round(track.wrapS(d.s) / track.ds) % track.n,
+      vx1: Math.sin(land.a) * vt, vz1: Math.cos(land.a) * vt,
+      a1: land.a, i1: Math.round(track.wrapS(landS) / track.ds) % track.n,
     },
     air: true, trickAir: true, vy: 0, driftCmd: false, slide: 0, hops: 0, ex: 0, ez: 0,
   });
@@ -477,7 +481,8 @@ function stepFlight(k, track, dt, emit) {
     k.z = h00 * f.z0 + h10 * T * f.vz0 + h01 * f.z1 + h11 * T * f.vz1;
     const dx = g00 * f.x0 + g10 * T * f.vx0 + g01 * f.x1 + g11 * T * f.vx1;
     const dz = g00 * f.z0 + g10 * T * f.vz0 + g01 * f.z1 + g11 * T * f.vz1;
-    k.h = k.mh = Math.atan2(dx, dz);
+    k.mh = Math.atan2(dx, dz);
+    k.h = wrapAngle(k.mh + f.dh * (1 - smooth01(u * 3))); // se stava derapando si raddrizza in volo
     const pop = 5 * T;
     const Y = f.Y0 + pop * u + (f.Y1 - f.Y0 - pop) * u * u;
     k.gy = f.gy0 + (f.Y1 - f.gy0) * smooth01(u);
