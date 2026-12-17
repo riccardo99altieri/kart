@@ -222,9 +222,10 @@ export function syncGround(k, track, { allowDrop = false } = {}) {
       k.air = true;
       k.airCos = Math.cos(k.roadSlope || 0);
       k.vy = Math.min(k.vy, Math.min(0, k.v * Math.sin(k.roadSlope || 0) * 0.5));
+      if (track.layers && gy < k.gy - 8) k.trickAir = true; // un tuffo del genere merita un'acrobazia
     }
   } else {
-    gy = track.heightAt ? (cut >= 0 ? track.cutAt(cut).y : track.heightAt(s)) : 0;
+    gy = track.heightAt ? (cut >= 0 ? track.cutAt(cut).y : track.heightAt(s, track.layers ? lat : 0)) : 0;
   }
   if (k.air) k.y += k.gy - gy; // in volo la quota assoluta non deve saltare
   k.gy = gy;
@@ -236,7 +237,7 @@ export function syncGround(k, track, { allowDrop = false } = {}) {
   if (track.roadFrame) {
     const fs = g && g.s !== undefined ? g.s : s;
     const fcut = g && g.cut >= 0 ? g.cut : cut;
-    const rf = track.roadFrame(fs, fcut, lat);
+    const rf = track.roadFrame(fs, fcut, lat, k.x, k.z);
     k.roadA = rf.a;
     k.roadSlope = rf.slope;
     k.roadBank = rf.bank ?? 0;
@@ -259,7 +260,7 @@ export function syncGround(k, track, { allowDrop = false } = {}) {
 export function stepKart(k, track, dt, emit) {
   tickTimers(k, dt, emit);
   if (k.flight) return stepFlight(k, track, dt, emit);
-  syncGround(k, track, { allowDrop: false });
+  const here = syncGround(k, track, { allowDrop: false });
   if (k.plane > 0) return stepPlane(k, track, dt, emit);
 
   const spinning = k.spin > 0;
@@ -277,6 +278,11 @@ export function stepKart(k, track, dt, emit) {
   }
   updateSlide(k, dt);
 
+  // terreno che rallenta (acqua, dentifricio...): vale per chi ha le ruote a terra e niente di speciale addosso
+  const boosting = k.boostT > 0;
+  const safe = k.energy > 0 || k.tyres > 0 || (boosting && k.boostSafe);
+  const zone = k.air || k.lift > 0 ? null : track.zoneAt?.(k.x, k.z, here.s, here.lat, here.cut) ?? null;
+
   // --- direzione ---
   const low = clamp(k.v / 9, 0, 1);
   const normalW = turnRate(k.steer);
@@ -286,7 +292,7 @@ export function stepKart(k, track, dt, emit) {
     if (Math.abs(k.omega) < 0.001 && Math.abs(targetW) < 0.001) k.omega = 0;
     k.h = wrapAngle(k.h - k.omega * low * (k.air ? 0.7 : 1) * dt);
   }
-  const grip = DRIFT.grip + (DRIFT.gripDrift - DRIFT.grip) * k.slide;
+  const grip = (DRIFT.grip + (DRIFT.gripDrift - DRIFT.grip) * k.slide) * (zone && !safe ? zone.grip : 1);
   k.mh = wrapAngle(k.mh + wrapAngle(k.h - k.mh) * (1 - Math.exp(-grip * dt)));
   if (!k.air && !k.flight && Math.abs(k.roadBank) > 0.02 && k.v > 8) {
     const assist = Math.sin(k.roadBank) * 0.28 * dt;
@@ -295,9 +301,7 @@ export function stepKart(k, track, dt, emit) {
   }
 
   // --- velocità ---
-  k.offroad = !k.air && k.lift <= 0 && !track.isRoad(k.x, k.z);
-  const boosting = k.boostT > 0;
-  const safe = k.energy > 0 || k.tyres > 0 || (boosting && k.boostSafe);
+  k.offroad = zone ? zone.rough : !k.air && k.lift <= 0 && !track.isRoad(k.x, k.z);
   let target = k.p.vmax;
   target *= 1 + (DRIFT.speedMul - 1) * k.slide;
   if (!k.air && k.lift <= 0 && Math.abs(k.roadSlope) > 0.02) {
@@ -311,10 +315,10 @@ export function stepKart(k, track, dt, emit) {
   if (boosting) target *= k.boostMul;
   if (k.energy > 0) target *= ITEM.energy.mul;
   if (k.shrink > 0) target *= ITEM.lightning.mul;
-  const slowed = k.offroad && !safe;
+  const slowed = (k.offroad || !!zone) && !safe;
   if (slowed) {
-    target *= k.p.offroadKeep;
-    k.stats.off += dt;
+    target *= zone ? zone.keep : k.p.offroadKeep;
+    if (k.offroad) k.stats.off += dt;
   }
   if (track.open && k.finish > 0 && k.s > track.length + 55) {
     target = 0;
@@ -325,8 +329,15 @@ export function stepKart(k, track, dt, emit) {
       const a = boosting || k.energy > 0 ? SPEED.boostAccel : (target - k.v) / k.p.tau + 1.2;
       k.v = Math.min(target, k.v + a * dt);
     } else {
-      k.v = Math.max(target, k.v - (slowed ? SPEED.offroadDecel : SPEED.overDecel) * dt);
+      k.v = Math.max(target, k.v - (slowed ? zone?.decel ?? SPEED.offroadDecel : SPEED.overDecel) * dt);
     }
+  }
+
+  // sulle sponde curve si scivola verso il basso, dentro il water l'acqua trascina allo scarico
+  const pull = track.pullAt && !k.air ? track.pullAt(k.x, k.z, here.s, here.lat, here.cut) : null;
+  if (pull) {
+    k.ex += pull.x * dt;
+    k.ez += pull.z * dt;
   }
 
   // --- spostamento lungo il piano della strada (la velocità k.v è 3D, non solo in pianta) ---
@@ -394,7 +405,7 @@ export function stepKart(k, track, dt, emit) {
   }
   updateTrick(k, track, dt, emit);
   if (!overSea && !gr.overVoid) {
-    collideWalls(k, track, dt, emit, gr.s);
+    collideWalls(k, track, dt, emit, gr);
     if (!k.air && !k.flight) gr = syncGround(k, track, { allowDrop: false });
   }
   // il cannone prende chi arriva da terra sulla pista: niente volo da chi cade dalla rampa turbo
@@ -708,12 +719,12 @@ function updateTrick(k, track, dt, emit) {
   }
 }
 
-function collideWalls(k, track, dt, emit, s = k.s) {
+function collideWalls(k, track, dt, emit, { s, lat, cut }) {
   const r = k.p.radius;
   collideRamps(k, track, emit);
-  if (!track.noWalls && (!track.hasWallAt || track.hasWallAt(s))) {
-    const d = track.wallDist(k.x, k.z);
-    if (d > -r) bounce(k, track.wallNormal(k.x, k.z), d + r, emit);
+  if (!track.noWalls && (!track.hasWallAt || track.hasWallAt(s, lat, cut))) {
+    const d = track.wallDist(k.x, k.z, cut);
+    if (d > -r) bounce(k, track.wallNormal(k.x, k.z, cut), d + r, emit);
   }
   for (const b of track.barriers) {
     const q = segDist(k.x, k.z, b.a, b.b);
@@ -774,7 +785,7 @@ function bounce(k, n, depth, emit) {
 function stepPlane(k, track, dt, emit) {
   k.plane -= dt;
   k.omega = 0;
-  const aim = track.at(k.s + 13, 0);
+  const aim = track.layers && k.cut >= 0 && k.cut < 0.97 ? track.cutAt(k.cut + 13 / track.cut.length) : track.at(k.s + 13, 0);
   const want = Math.atan2(aim.x - k.x, aim.z - k.z);
   const turn = wrapAngle(want - k.h);
   k.h = wrapAngle(k.h + turn * (1 - Math.exp(-9 * dt)));
@@ -797,13 +808,15 @@ function stepPlane(k, track, dt, emit) {
     k.z += vz * dt;
   }
   k.y += (1.5 + k.lift - k.y) * Math.min(1, 8 * dt);
-  const d = track.wallDist(k.x, k.z);
+  const d = track.wallDist(k.x, k.z, k.cut);
   if (d > -k.p.radius) {
-    const n = track.wallNormal(k.x, k.z);
+    const n = track.wallNormal(k.x, k.z, k.cut);
     k.x += n.x * (d + k.p.radius);
     k.z += n.z * (d + k.p.radius);
   }
+  const before = k.gy;
   syncGround(k, track, { allowDrop: false });
+  if (track.layers && k.gy < before - 3) k.y += before - k.gy; // il tuffo nella vasca si fa planando
   if (k.plane <= 0) {
     k.plane = 0;
     k.steer = 0;

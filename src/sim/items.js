@@ -72,7 +72,7 @@ const laser = (race, k, type, speed, extra, back = false) => {
 const USE = {
   oil(race, k) {
     const p = front(k, -2.8);
-    if (race.track.wallDist(p.x, p.z) > -0.5) Object.assign(p, { x: k.x, z: k.z });
+    if (race.track.wallDist(p.x, p.z, k.cut) > -0.5) Object.assign(p, { x: k.x, z: k.z });
     race.oils.push({ id: race.nextId++, owner: k.id, x: p.x, y: k.gy + 0.02, z: p.z, t: 0 });
     if (race.oils.length > 30) race.oils.shift();
   },
@@ -207,20 +207,21 @@ function stepLaser(race, l, dt) {
   let loc = null;
   if (!track.flat) {
     // il laser segue la strada su e giù; sopra il vuoto si perde
-    loc = track.locate(l.x, l.z, l.idx);
+    loc = track.locate(l.x, l.z, l.idx, true, track.layers ? l.y - 0.6 : undefined);
     l.idx = loc.i;
     if (track.hasVoid && !track.surface(l.x, l.z, loc.s, loc.lat, loc.cut)) return burst(race, l);
-    l.y = (loc.cut >= 0 ? track.cutAt(loc.cut).y : track.heightAt(loc.s, loc.lat)) + 0.6;
+    l.y = (track.pipeAt && loc.cut >= 0 ? track.pipeAt(l.x, l.z).y : loc.cut >= 0 ? track.cutAt(loc.cut).y : track.heightAt(loc.s, loc.lat)) + 0.6;
     l.y += track.rampAt?.(l.x, l.z, l.y - 0.6)?.lift ?? 0; // sale sulle rampe come un kart
   }
 
   // muri e barriere
   let n = null, depth = 0;
   const laserS = loc ? loc.s : (track.hasWallAt ? track.locate(l.x, l.z, l.idx).s : 0);
-  if (!track.noWalls && (!track.hasWallAt || track.hasWallAt(laserS))) {
-    const d = track.wallDist(l.x, l.z);
+  const lcut = loc ? loc.cut : -1;
+  if (!track.noWalls && (!track.hasWallAt || track.hasWallAt(laserS, loc?.lat, lcut))) {
+    const d = track.wallDist(l.x, l.z, lcut);
     if (d > -0.35) {
-      n = track.wallNormal(l.x, l.z);
+      n = track.wallNormal(l.x, l.z, lcut);
       depth = d + 0.35;
     }
   }
@@ -269,24 +270,25 @@ function stepLaser(race, l, dt) {
 
 function steerRed(race, l, dt) {
   const { track, karts } = race;
-  const loc = track.locate(l.x, l.z, l.idx);
+  const loc = track.locate(l.x, l.z, l.idx, true, track.layers ? l.y - 0.6 : undefined);
   l.idx = loc.i;
   l.s = loc.s;
   const t = karts[l.target];
   if (!t || t.finish) return; // senza bersaglio tira dritto
   let aim = null;
   const dist = Math.hypot(t.x - l.x, t.z - l.z);
-  if (dist < 34 && clearLine(track, l, t)) aim = t;
+  if (dist < 34 && clearLine(track, l, t, loc.cut)) aim = t;
   else if (loc.cut >= 0) aim = track.cutAt(loc.cut + 0.08);
   else aim = track.at(loc.s + 11, clamp(loc.lat, -4, 4) * 0.7);
   const turn = wrapAngle(Math.atan2(aim.x - l.x, aim.z - l.z) - l.a);
   l.a += clamp(turn, -7.5 * dt, 7.5 * dt);
 }
 
-function clearLine(track, a, b) {
+function clearLine(track, a, b, cut = -1) {
+  if (track.layers && Math.abs(b.gy + b.y + 0.6 - a.y) > 6) return false; // è su un altro piano
   for (let i = 1; i < 8; i++) {
     const x = lerp(a.x, b.x, i / 8), z = lerp(a.z, b.z, i / 8);
-    if (track.wallDist(x, z) > -0.4) return false;
+    if (track.wallDist(x, z, cut) > -0.4) return false;
     for (const w of track.barriers) if (segDist(x, z, w.a, w.b).d < w.r + 2) return false;
   }
   return true;

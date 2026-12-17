@@ -2,14 +2,14 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { DRIFT, ITEM, STAT_POINTS, STEER, TICK, TRICK } from '../src/sim/config.js';
 import { ITEMS, rollItem, useItem } from '../src/sim/items.js';
-import { canCueTrick, collideKarts, createKart, hitKart, jump, raiseShield, requestTrick, stepKart, boost } from '../src/sim/kart.js';
+import { canCueTrick, collideKarts, createKart, hitKart, jump, raiseShield, requestTrick, stepKart, steerFor, boost } from '../src/sim/kart.js';
 import { createRace, stepRace } from '../src/sim/race.js';
 import { buildLook, buildParams, pointsUsed, sanitizeBuild } from '../src/sim/stats.js';
 import { makeRng, wrapAngle } from '../src/sim/util.js';
 import { checkKart } from '../tools/check-kart.mjs';
 import { runRace, track } from '../tools/sim.mjs';
 import { buildTrack } from '../src/sim/track.js';
-import { EIGHT, LUNGOLARGO, PEAK, ROYAL, TRACKS } from '../src/sim/tracks.js';
+import { BAGNO, EIGHT, LUNGOLARGO, PEAK, ROYAL, TRACKS } from '../src/sim/tracks.js';
 import { createAi } from '../src/sim/ai.js';
 import { autoDrive } from '../src/devdrive.js';
 
@@ -531,7 +531,7 @@ test('ogni circuito si costruisce e si corre: nessuno resta fuori dal mondo', ()
   for (const def of TRACKS) {
     const t = buildTrack(def);
     const totalDist = t.length * (def.laps ?? 3);
-    assert.ok(totalDist > 1200 && totalDist < 5500, `${def.id}: distanza gara ${Math.round(totalDist)} m`);
+    assert.ok(totalDist > 1200 && totalDist < 9000, `${def.id}: distanza gara ${Math.round(totalDist)} m`); // il Bagno è il più lungo: 3 x 2,8 km
     for (let seed = 1; seed <= 3; seed++) {
       const rng = makeRng(seed * 31 + 7);
       const karts = Array.from({ length: 8 }, () => createKart(0, EVEN, { ai: createAi(rng, 0.8) }));
@@ -541,7 +541,7 @@ test('ogni circuito si costruisce e si corre: nessuno resta fuori dal mondo', ()
         race.events.length = 0;
         for (const k of karts) {
           if (k.air || k.void || t.inGap(k.x, k.z)) continue;
-          assert.ok(t.wallDist(k.x, k.z) < 1, `${def.id}: kart fuori dal muro, seme ${seed}`);
+          assert.ok(t.wallDist(k.x, k.z, k.cut) < 1, `${def.id}: kart fuori dal muro, seme ${seed}`);
         }
       }
       assert.equal(race.finished, karts.length, `${def.id}: non arrivano tutti, seme ${seed}`);
@@ -1310,7 +1310,7 @@ test('rampe: il kart sale sul piano che si vede, stacca dal bordo e atterra in p
         Object.assign(k, { x, z, gy: t.heightAt(loc.s, loc.lat), h: r.dir, mh: r.dir, s: loc.s, prog: loc.s, v, idx: loc.i });
         const tag = `${def.id}, rampa a ${Math.round(r.s)} m, ${v} m/s`;
         let off = null, landed = false;
-        run(race, 2.5, () => {
+        run(race, 3.5, () => { // il tuffo nella vasca del Bagno dura quasi tre secondi
           const along = (k.x - r.a.x) * r.ux + (k.z - r.a.z) * r.uz;
           if (off === null && along > 1 && along < r.len) {
             assert.ok(!k.air, `${tag}: staccato prima del bordo`);
@@ -1435,4 +1435,112 @@ test('ponti: chi cade di lato resta giù e viene rimesso dove è caduto', () => 
     }
     assert.ok(falls > 100, `${def.id}: cadute ${falls}`);
   }
+});
+
+// --- Bagno: vasca, water e scarico sono piani a parte (src/sim/layers.js) ---
+const bagno = buildTrack(BAGNO);
+
+/** Mette un kart in pista sul Bagno e lo guida finché `stop` dice basta; `aim(k)` dà il punto da puntare, o null per il pilota automatico. */
+function bathRun(s0, aim, stop, { lat = 0, maxT = 60, each } = {}) {
+  const k = createKart(0, EVEN);
+  const race = createRace({ track: bagno, karts: [k], seed: 1, countdown: 0 });
+  race.boxes.length = 0;
+  const p = bagno.at(s0, lat);
+  Object.assign(k, { x: p.x, z: p.z, gy: p.y, h: p.a, mh: p.a, s: s0, prog: s0, v: 30, idx: -1 });
+  const ev = [];
+  let T = 0;
+  while (T < maxT && !stop(k)) {
+    const a = aim?.(k);
+    if (a) {
+      const al = wrapAngle(Math.atan2(a.x - k.x, a.z - k.z) - k.mh);
+      const w = steerFor((-2 * Math.max(k.v, 12) * Math.sin(al)) / Math.hypot(a.x - k.x, a.z - k.z));
+      k.dir = Math.abs(w - k.steer) > 0.06 ? Math.sign(w - k.steer) : Math.abs(w) < 0.08 ? 0 : k.dir;
+      k.driftCmd = false;
+    } else {
+      const c = autoDrive(k, race);
+      k.dir = typeof c === 'object' ? c.dir : c;
+      k.driftCmd = typeof c === 'object' && c.drift;
+    }
+    each?.(k);
+    stepRace(race);
+    ev.push(...race.events);
+    race.events.length = 0;
+    T += TICK;
+  }
+  return { T, k, ev };
+}
+const inTub = (u) => (k) => { const q = bagno.tubAt(k.x, k.z); return !!q && q.u > u && !k.air && k.cut < 0; };
+const route = (id) => bagno.routes.find((r) => r.id === id);
+
+test('Bagno: 3 giri lunghi, si parte nella vasca e la vasca si guida tutta', () => {
+  assert.equal(BAGNO.laps, 3);
+  assert.ok(bagno.length > 2700 && bagno.length < 2950, `lunghezza ${bagno.length}`);
+  assert.ok(bagno.inBasin(0), 'la partenza è nella vasca');
+  const b = bagno.basin;
+  // larga 2 x 105 m, fondo sotto il pelo dell'acqua, sponde curve, salita a imbuto verso l'uscita
+  for (const v of [-90, -40, 0, 40, 90]) {
+    const p = b.point(150, v);
+    const loc = bagno.locate(p.x, p.z, -1);
+    assert.ok(Math.abs(loc.lat - v) < 0.5, `lat ${loc.lat} invece di ${v}`);
+    assert.ok(bagno.wallDist(p.x, p.z) < -5, `muro dentro la vasca a v=${v}`);
+  }
+  assert.ok(b.y(150, 0) < b.water && b.y(150, 104) > b.y(150, 80) + 3, 'raccordo curvo verso la parete');
+  assert.ok(b.halfAt(b.len) < 14 && b.halfAt(340) > 50, 'imbuto finale (N2), ma IB4 resta raggiungibile');
+  // l'acqua rallenta (Z1) ma il turbo la annulla
+  const z = bagno.zoneAt(b.point(150, 0).x, b.point(150, 0).z, bagno.wrapS(bagno.basinS.from + 150), 0, -1);
+  assert.equal(z.keep, 0.8);
+});
+
+test('Bagno: tuffo da J1 nella vasca, atterraggio nell\'acqua e via verso l\'uscita', () => {
+  const sJ = bagno.wrapS(bagno.basinS.from - 40);
+  const r = bathRun(sJ, null, inTub(60), { maxT: 8 });
+  assert.ok(r.ev.some((e) => e.type === 'jump'), 'stacca dalla rampa J1');
+  assert.ok(inTub(60)(r.k), `non è nella vasca: s ${r.k.s}`);
+  assert.ok(Math.abs(r.k.gy - bagno.basin.floor) < 0.5, `quota ${r.k.gy}`);
+  assert.ok(!r.ev.some((e) => e.type === 'respawn' || e.type === 'fall'));
+});
+
+test('Bagno: dalla tavoletta si cade nel water e lo scarico riporta nella vasca, un po\' prima della strada', () => {
+  const normal = bathRun(1560, null, inTub(110));
+  const drain = route('drain');
+  let fell = false;
+  const viaPipe = bathRun(1560, (k) => (bagno.tubAt(k.x, k.z) || k.s < drain.from ? null : bagno.routeAim(drain, k.x, k.z, 6 + k.v * 0.2)), inTub(110), {
+    each: (k) => { if (k.cut >= 0) fell = true; },
+  });
+  assert.ok(fell, 'non è entrato nello scarico');
+  assert.ok(!viaPipe.ev.some((e) => e.type === 'respawn' || e.type === 'fall'), 'cadere nel water non è morire');
+  const gain = normal.T - viaPipe.T;
+  assert.ok(gain > 0.8 && gain < 3, `lo scarico fa guadagnare ${gain.toFixed(2)} s`);
+});
+
+test('Bagno: il dentifricio (Z3) senza turbo fa perdere tempo, col turbo è la via più svelta', () => {
+  const normal = bathRun(2000, null, inTub(110));
+  const paste = route('paste');
+  const run = (turbo) => {
+    let used = false;
+    return bathRun(2000, (k) => {
+      if (k.s < paste.from || k.s > paste.to) return null;
+      // il turbo si accende toccando la pasta: lanciati prima non si chiude la curva a U
+      if (turbo && !used && bagno.zoneAt(k.x, k.z, k.s, k.lat, k.cut)?.kind === 'paste') { used = true; boost(k, ITEM.nitro.t, ITEM.nitro.mul, true); }
+      return bagno.routeAim(paste, k.x, k.z, 11);
+    }, inTub(110));
+  };
+  const slow = run(false), fast = run(true);
+  assert.ok(slow.T > normal.T + 1, `senza turbo ${slow.T.toFixed(2)} contro ${normal.T.toFixed(2)}`);
+  assert.ok(fast.T < normal.T - 1.5, `col turbo ${fast.T.toFixed(2)} contro ${normal.T.toFixed(2)}`);
+});
+
+test('Bagno: la paperella di gomma respinge senza testacoda, e si può distruggere', () => {
+  const duck = bagno.obstacles.find((o) => o.kind === 'duck');
+  const k = createKart(0, EVEN);
+  const race = createRace({ track: bagno, karts: [k], seed: 1, countdown: 0 });
+  race.boxes.length = 0;
+  const loc = bagno.locate(duck.x, duck.z, -1);
+  const p = bagno.at(loc.s - 25, loc.lat);
+  Object.assign(k, { x: p.x, z: p.z, gy: p.y, h: p.a, mh: p.a, s: loc.s - 25, prog: 0, v: 30, idx: -1 });
+  const ev = run(race, 1.5);
+  assert.ok(ev.some((e) => e.type === 'squeak'), 'nessun rimbalzo');
+  assert.ok(!ev.some((e) => e.type === 'hit') && k.spin <= 0, 'niente testacoda');
+  assert.ok(Math.hypot(k.x - duck.x, k.z - duck.z) > duck.r, 'non la attraversa');
+  assert.ok(duck.destructible);
 });

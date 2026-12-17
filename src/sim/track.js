@@ -1,3 +1,4 @@
+import { addLayers, makeBasin } from './layers.js';
 import { clamp, wrapAngle } from './util.js';
 
 // Convenzioni: piano x/z, y in alto. Direzione = (sin a, cos a), destra = (-cos a, sin a).
@@ -472,6 +473,15 @@ export function buildTrack(def) {
     cut.flat = false;
   }
 
+  // circuiti a più piani: la vasca dà la quota al suo tratto di linea centrale (vedi layers.js)
+  const basin = def.layers ? makeBasin(def.layers.basin) : null;
+  if (basin) {
+    for (const p of pts) {
+      const { u, v } = basin.local(p.x, p.z);
+      if (u > 0 && u <= basin.len && Math.abs(v) < 1) p.y = basin.y(u, 0);
+    }
+  }
+
   const segCount = open ? n - 1 : n;
   const wrapIndexS = (s) => (open ? clamp(s, sMin, sMax) : ((s % length) + length) % length);
   const resolveS = (q) => (typeof q === 'number' ? q : (project(pts, ds, q).i - startIdx) * ds);
@@ -516,6 +526,12 @@ export function buildTrack(def) {
   for (const p of cut ? [...pts, ...cut.pts] : pts) {
     x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x);
     z0 = Math.min(z0, p.z); z1 = Math.max(z1, p.z);
+  }
+  if (basin) {
+    for (const p of basin.outline()) {
+      x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x);
+      z0 = Math.min(z0, p.z); z1 = Math.max(z1, p.z);
+    }
   }
   x0 = Math.floor(x0 - far); z0 = Math.floor(z0 - far);
   const w = Math.ceil((x1 + far - x0) / cell) + 1;
@@ -582,7 +598,8 @@ export function buildTrack(def) {
       stamp(dMain, pts[i], pts[(i + 1) % n], 0);
     }
   }
-  if (cut) {
+  if (basin) for (const grid of [dTar, dOther]) stampPoly(grid, basin.outline(), 0);
+  if (cut && !def.layers) {
     // `band`: oltre il bordo della scorciatoia c'è il vuoto prima del muro, si può cadere.
     // Prima di `bandFrom` (frazione della scorciatoia) i bordi restano muri: accanto alla
     // pista non si apre nessuna fessura nel vuoto per chi esce largo.
@@ -593,6 +610,27 @@ export function buildTrack(def) {
       // una scorciatoia `paved` è asfaltata come la pista; le altre sono sterrato e rallentano
       if (def.shortcut.paved) stamp(dTar, cut.pts[i], cut.pts[i + 1], cutHalf);
     }
+  }
+  // a più piani la scorciatoia ha una griglia tutta sua: i muri della pista sopra non la toccano
+  let dPipe = null, bowl = null;
+  const pipeHalf = (t) => {
+    const b = def.layers.bowl, m = t * cut.length;
+    return cutHalf + (b.mouth - cutHalf) * (1 - clamp((m - b.mouthFrom) / (b.mouthTo - b.mouthFrom), 0, 1));
+  };
+  if (def.layers) {
+    const b = def.layers.bowl;
+    dPipe = new Float32Array(w * h).fill(far);
+    const poly = [];
+    for (let s = b.from; s <= b.to; s += 6) {
+      const p = pts[Math.round(s / ds) % n];
+      poly.push({ x: p.x - Math.cos(p.a) * (road + 0.1), z: p.z + Math.sin(p.a) * (road + 0.1) });
+    }
+    bowl = { ...b, poly, mouthT: b.mouthTo / cut.length };
+    stampPoly(dPipe, poly, 0);
+    const m = cut.pts.length - 1;
+    for (let i = 0; i < m; i++) if ((i / m) * cut.length > b.mouthFrom) stamp(dPipe, cut.pts[i], cut.pts[i + 1], pipeHalf((i + 0.5) / m));
+    healSeams(dPipe, w, h, cell);
+    spread(dPipe, w, h, far - cutHalf, cell);
   }
   // punto sulla linea centrale prima che la pista esista: serve per le fasce
   const raw = (s, lat) => {
@@ -1026,8 +1064,10 @@ export function buildTrack(def) {
     },
   };
 
+  if (def.layers) Object.assign(track, { basin, bowl, cutHalfAt: pipeHalf });
   if (cut) {
-    const a = cut.pts[0], b = cut.pts[cut.pts.length - 1];
+    const { from, to } = def.shortcut; // dove la scorciatoia lascia e riprende la pista, se non è il punto più vicino
+    const a = from ?? cut.pts[0], b = to ?? cut.pts[cut.pts.length - 1];
     const near = (p) => {
       let best = 0, bd = Infinity;
       pts.forEach((q, i) => { const d = Math.hypot(q.x - p.x, q.z - p.z); if (d < bd) { bd = d; best = i; } });
@@ -1040,13 +1080,18 @@ export function buildTrack(def) {
     track.cutSide = Math.sign(project(pts, ds, cut.pts[Math.min(cut.pts.length - 1, 6)]).lat) || 1;
   }
 
+  if (def.layers) {
+    addLayers(track, def, { polyDist, sampleMain: (x, z) => sample(dWall, x, z), sampleCut: (x, z) => sample(dPipe, x, z) });
+    track.grid.dPipe = dPipe;
+  }
+
   const sOf = (q) => (project(pts, ds, q).i - startIdx) * ds;
   if (def.overpass) addOverpass(track, def, sOf);
 
   // pannelli turbo sulla strada: in coordinate di pista
   for (const p of def.pads ?? []) {
     const q = p.s !== undefined ? { s: p.s, lat: 0 } : project(pts, ds, p.at);
-    const ps = p.s !== undefined ? p.s : (q.i - startIdx) * ds;
+    const ps = p.s !== undefined ? (open ? p.s : wrapIndexS(p.s)) : (q.i - startIdx) * ds;
     track.pads.push({
       s: ps, lat: p.lat ?? q.lat, len: p.len ?? 6, half: p.half ?? 2.3,
       t: p.t ?? 1.2, mul: p.mul ?? 1.36, strong: !!p.strong,
@@ -1127,7 +1172,7 @@ export function buildTrack(def) {
   track.boxes = [];
   for (const row of def.boxRows) {
     if (row.x !== undefined && row.z !== undefined) {
-      track.boxes.push({ x: row.x, y: row.y ?? 0, z: row.z });
+      track.boxes.push({ x: row.x, y: row.y ?? 0, z: row.z, ...(row.aerial && { aerial: true }) });
       continue;
     }
     const s = row.at ? sOf(row.at) + (row.ds ?? 0) : row.s;

@@ -318,6 +318,11 @@ export class RaceView {
         fx.explode(e.x, e.y + 0.6, e.z, '#ffd21f', 10, 6);
         if (mine) this.shake = 0.9;
         break;
+      case 'squeak': // rimbalzo sulla paperella di gomma
+        fx.explode(e.x, e.y + 1, e.z, '#ffd51f', 12, 6);
+        fx.puff(e.x, e.y + 0.6, e.z, 6, '#ffffff', 5);
+        if (mine) this.shake = Math.max(this.shake, 0.35);
+        break;
       case 'smashObstacle':
         fx.explode(e.x, e.y, e.z, '#ffd21f', 24, 10);
         fx.explode(e.x, e.y + 0.4, e.z, '#ff48d0', 14, 7);
@@ -390,6 +395,12 @@ export class RaceView {
       return;
     }
     const ground = !k.air && k.v > 4;
+    // nell'acqua (vasca, water) le ruote sollevano spruzzi
+    const zone = ground && this.race.track.zoneAt ? this.race.track.zoneAt(k.x, k.z, k.s, k.lat, k.cut) : null;
+    if (zone?.kind === 'water' && Math.random() < dt * 30) {
+      const p = view.rearWheel(Math.random() < 0.5 ? 0 : 1, new THREE.Vector3());
+      fx.puff(p.x, p.y + 0.2, p.z, 1, '#e6f8ff', 2.2);
+    }
     for (const i of [0, 1]) {
       const key = k.id * 2 + i;
       if (ground && (k.drifting || k.spin > 0)) {
@@ -504,7 +515,9 @@ export class RaceView {
       // la quota della strada si segue subito (sulle rampe cambia di decine di metri al
       // secondo), i salti con dolcezza; la camera si inclina con la pendenza
       // nei voli guidati (cannone, caduta dal ponte) la camera sta col kart
-      const jumpTarget = (p.y - p.gy) * (k.flight ? 1 : 0.75);
+      // nei tuffi lunghi del Bagno la camera segue tutta l'altezza, se no il kart esce dall'inquadratura
+      const follow = k.flight ? 1 : this.race.track.layers ? 0.75 + 0.25 * Math.min(1, Math.max(0, (p.y - p.gy - 4) / 8)) : 0.75;
+      const jumpTarget = (p.y - p.gy) * follow;
       this.camJump = snap ? jumpTarget : this.camJump + (jumpTarget - this.camJump) * (1 - Math.exp(-(k.flight ? 16 : 10) * dt));
       this.camY = p.gy + this.camJump;
       const want = this.wantCamPitch(k);
@@ -524,7 +537,12 @@ export class RaceView {
       if (!k.flight) {
         const track = this.race.track;
         let roadYAtCam = null;
-        if (k.cut >= 0 && track.cut) {
+        if (track.layers) {
+          // vasca, catino e tubo: la quota sotto la camera la dice il piano su cui sta il kart
+          const cl = track.locate(camX, camZ, k.idx, k.cut >= 0, this.camY);
+          const sf = track.surface(camX, camZ, cl.s, cl.lat, cl.cut);
+          if (sf && Math.abs(sf.y - this.camY) < 12) roadYAtCam = sf.y;
+        } else if (k.cut >= 0 && track.cut) {
           const cc = track.locateCut(camX, camZ);
           if (cc.dist < track.cutHalf + 3) roadYAtCam = track.cutAt(cc.t).y;
         } else {

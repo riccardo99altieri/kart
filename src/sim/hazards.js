@@ -1,6 +1,6 @@
 import { ITEM } from './config.js';
 import { hitKart, isDangerous } from './kart.js';
-import { clamp } from './util.js';
+import { clamp, wrapAngle } from './util.js';
 
 /**
  * Inizializza gli ostacoli distruttibili e i nemici dinamici del circuito.
@@ -88,7 +88,8 @@ export function stepHazards(race, dt) {
       const nx = dx / d, nz = dz / d;
       k.x = o.x + nx * minD;
       k.z = o.z + nz * minD;
-      hitKart(k, race.emit, null, 'obstacle');
+      if (o.effect === 'bounce') bounceOff(race, k, o, nx, nz);
+      else hitKart(k, race.emit, null, 'obstacle');
     }
   }
 
@@ -117,6 +118,19 @@ export function stepHazards(race, dt) {
       hitKart(k, race.emit, null, 'enemy');
     }
   }
+}
+
+/** Ostacolo di gomma (la paperella): niente testacoda, si rimbalza indietro e si perde lo slancio. */
+function bounceOff(race, k, o, nx, nz) {
+  const into = Math.sin(k.mh) * nx + Math.cos(k.mh) * nz;
+  k.ex = nx * 15;
+  k.ez = nz * 15;
+  if (into < 0) {
+    k.v *= 1 + 0.65 * into; // di striscio si perde poco, di muso quasi tutto
+    k.mh = Math.atan2(Math.sin(k.mh) - 1.4 * into * nx, Math.cos(k.mh) - 1.4 * into * nz);
+    k.h = wrapAngle(k.h + wrapAngle(k.mh - k.h) * 0.6);
+  }
+  race.emit({ type: 'squeak', id: o.id, kart: k.id, x: k.x, y: k.gy + k.y, z: k.z, nx, nz });
 }
 
 function stepThwomp(e, race, dt) {

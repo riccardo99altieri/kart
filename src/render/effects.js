@@ -142,6 +142,7 @@ export class Effects {
     this.ringGeo = new THREE.RingGeometry(0.82, 1, 40).rotateX(-Math.PI / 2);
     this.obstacleGeo = this.makeObstacle();
     this.obstacleGemGeo = new THREE.OctahedronGeometry(0.85, 0);
+    this.duckGeo = this.makeDuck();
     this.thwompBodyGeo = this.makeThwompBody();
     this.thwompEyeGeo = this.makeThwompEyes();
     this.thwompMarkGeo = this.makeThwompMark();
@@ -155,6 +156,21 @@ export class Effects {
       part(new THREE.TorusGeometry(1.22, 0.16, 6, 12), '#ffd21f', { p: [0, 1.35, 0], r: [Math.PI / 2, 0, 0] }),
       part(new THREE.TorusGeometry(1.08, 0.16, 6, 12), '#ffd21f', { p: [0, 2.2, 0], r: [Math.PI / 2, 0, 0] }),
       part(new THREE.CylinderGeometry(1.3, 1.05, 0.4, 8), '#ffd21f', { p: [0, 2.75, 0] }),
+    ]);
+  }
+
+  /** Paperella di gomma gigante (Bagno), alta circa 9 m. */
+  makeDuck() {
+    const Y = '#ffd51f';
+    return merge([
+      part(new THREE.SphereGeometry(5.6, 20, 14), Y, { p: [0, 3, -0.6], s: [1, 0.72, 1.25] }),
+      part(new THREE.ConeGeometry(2.4, 4, 12), Y, { p: [0, 5.2, -6.6], r: [-1.1, 0, 0] }),
+      part(new THREE.SphereGeometry(3.4, 18, 12), Y, { p: [0, 8.2, 2.6] }),
+      part(new THREE.SphereGeometry(1.9, 12, 8), '#ff8a1f', { p: [0, 7.6, 5.7], s: [1.1, 0.42, 1.2] }),
+      part(new THREE.SphereGeometry(0.55, 8, 6), '#241b3d', { p: [-1.5, 9.2, 5.3] }),
+      part(new THREE.SphereGeometry(0.55, 8, 6), '#241b3d', { p: [1.5, 9.2, 5.3] }),
+      part(new THREE.SphereGeometry(2.4, 12, 8), '#ffc400', { p: [-4.6, 4, 0], s: [0.4, 0.8, 1.2] }),
+      part(new THREE.SphereGeometry(2.4, 12, 8), '#ffc400', { p: [4.6, 4, 0], s: [0.4, 0.8, 1.2] }),
     ]);
   }
 
@@ -510,8 +526,13 @@ export class Effects {
       if (Math.random() < 0.7) this.sparks.add(p.x, p.y + 0.1, p.z, { size: 0.16, life: 0.3, color: LASER_COLOR[l.type], vy: Math.random() });
     });
 
-    this.sync(this.obstacles, race.obstacles ?? [], () => {
+    this.sync(this.obstacles, race.obstacles ?? [], (o) => {
       const grp = new THREE.Group();
+      if (o.kind === 'duck') {
+        grp.add(new THREE.Mesh(this.duckGeo, toon()));
+        grp.userData = { duck: true };
+        return grp;
+      }
       const base = new THREE.Mesh(this.obstacleGeo, toon());
       const gem = new THREE.Mesh(this.obstacleGemGeo, new THREE.MeshBasicMaterial({ color: '#ff48d0' }));
       gem.position.y = 3.75;
@@ -522,6 +543,11 @@ export class Effects {
       m.position.set(o.x, o.y, o.z);
       const s = o.broken > 0 ? Math.max(0, 1 - o.broken * 2) : 1;
       m.scale.setScalar(s);
+      if (m.userData.duck) { // galleggia dondolando
+        m.position.y += Math.sin(t * 1.6 + o.id) * 0.3 - 1.2;
+        m.rotation.set(Math.sin(t * 1.3 + o.id) * 0.05, o.a ?? 0, Math.sin(t * 1.1 + o.id * 2) * 0.06);
+        return;
+      }
       m.userData.gem.rotation.y = t * 2.2 + o.id;
     });
 

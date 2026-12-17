@@ -4,6 +4,7 @@ import { driftSteerFor, steerFor } from './sim/kart.js';
 import { wrapAngle } from './sim/util.js';
 
 // globalThis.kartCut = true: prende la scorciatoia
+// globalThis.kartRoute = 'drain' | 'paste': nei circuiti a più piani (Bagno) segue quella strada alternativa
 
 export function autoDrive(m, race) {
   const t = race.track;
@@ -22,10 +23,21 @@ export function autoDrive(m, race) {
     if (dLaunch >= 0 && dLaunch < 38) lane = Math.max(-4, Math.min(4, lane));
   }
   let a = t.at(m.s + look, lane);
-  if (cutting) {
+  const route = t.routes?.find((r) => r.id === (globalThis.kartRoute ?? (globalThis.kartCut ? 'drain' : null)));
+  if (route && !t.inBasin(m.s) && (m.cut >= 0 || t.wrapS(m.s - route.from + 20) < route.to - route.from + 20)) {
+    const ra = t.routeAim(route, m.x, m.z, route.pipe ? 6 + m.v * 0.2 : 11);
+    if (ra) return steerTo(m, ra, 0);
+  }
+  if (t.routes) {
+    // nei circuiti a più piani la scorciatoia ha le sue strade: la parte sotto non serve
+  } else if (cutting) {
     const u = (m.cut >= 0 ? m.cut : -toCut / t.cut.length) + (t.def.shortcut.boost ? 6 + m.v * 0.24 : look) / t.cut.length;
     a = u < 1 ? t.cutAt(Math.max(0.08, u)) : t.at(t.cutTo + (u - 1) * t.cut.length, 2);
   }
+  return steerTo(m, a, near, t);
+}
+
+function steerTo(m, a, near, t = null) {
   const al = wrapAngle(Math.atan2(a.x - m.x, a.z - m.z) - m.mh);
   const wantOmega = (-2 * Math.max(m.v, 12) * Math.sin(al)) / Math.hypot(a.x - m.x, a.z - m.z);
   if (!m.drifting) {
@@ -40,7 +52,7 @@ export function autoDrive(m, race) {
     return cmd;
   }
   const s = Math.sign(m.steer || m.driftDir || 1);
-  const done = Math.abs(t.turnAhead(m.s, 18)) < 0.14 && Math.abs(al) < 0.2;
+  const done = !t || (Math.abs(t.turnAhead(m.s, 18)) < 0.14 && Math.abs(al) < 0.2);
   let want = driftSteerFor(wantOmega);
   if (done) want = 0;
   else if (want * s < DRIFT.straightZone + 0.08) want = s * (want * s < -0.45 ? 0 : DRIFT.straightZone + 0.08);

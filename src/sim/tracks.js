@@ -655,5 +655,146 @@ export const ROYAL = {
   },
 };
 
-export const TRACKS = [EIGHT, ISLAND, PEAK, LUNGOLARGO, ROYAL, TEST_TRACK];
+// Bagno (traccia in `Istruzioni piste/bagno`). I kart sono minuscoli dentro una stanza da bagno: si parte
+// dalla vasca, si corre tra i mobili, si sale sulla tavoletta del water e ci si rituffa nella vasca.
+// Quota 0 = bordo inferiore dei teli; pavimento a -14. La vasca (`basin`) e lo scarico (`bowl` e la
+// scorciatoia) sono piani a parte: vedi layers.js.
+const TUB = {
+  a: { x: -853.5, z: 86.2 },   // #2: l'orlo da cui ci si tuffa (J1)
+  b: { x: -639.7, z: 412.7 },  // #5: l'orlo da cui si esce
+  rim: 30, floor: -12.5, water: -12.1,
+  half: 105, out: 12.5,        // metà larghezza della vasca e della salita finale
+  funnel: 250, climb: 292,     // da dove si stringe a imbuto (N2) e da dove comincia a salire
+  curveH: 6, curveW: 16, slide: 16, // raccordo tra fondo e pareti
+};
+const TUB_LEN = Math.hypot(TUB.b.x - TUB.a.x, TUB.b.z - TUB.a.z);
+const TUB_START = 225.5; // la partenza sta qui, dentro l'acqua
+/** Punto della vasca: `u` metri dal bordo del tuffo, `v` a destra. */
+const tub = (u, v = 0) => {
+  const ux = (TUB.b.x - TUB.a.x) / TUB_LEN, uz = (TUB.b.z - TUB.a.z) / TUB_LEN;
+  return { x: TUB.a.x + ux * u - uz * v, z: TUB.a.z + uz * u + ux * v };
+};
+const tubS = (u) => u - TUB_START; // la linea centrale nella vasca è dritta: s e u vanno insieme
+const row5 = (c, gap = 4.6) => [-2, -1, 0, 1, 2].map((i) => c + i * gap);
+
+export const BAGNO = {
+  id: 'bagno',
+  name: 'Bagno',
+  blurb: 'Minuscoli in una stanza da bagno: tuffo nella vasca, tavoletta del water e scorciatoia giù per lo scarico.',
+  theme: 'bagno',
+  spline: true,
+  hasVoid: true,
+  laps: 3,
+  roadHalf: 12.5,
+  shoulder: 0,
+  cell: 1.5,
+  pitch: 0.6,
+  start: tub(TUB_START),
+  path: [
+    { x: -893.9, z: 1.5, y: 0 },        // #1
+    { ...tub(-30), y: 27 },             //    ci si raddrizza prima del tuffo
+    { ...tub(-8), y: 30 },              //    in cima all'asciugamano, sul bordo della vasca
+    { ...tub(0), y: 30 },               // #2 orlo della vasca (J1)
+    { ...tub(60), y: 0 },               // #3 dentro la vasca la quota la dà `layers.basin`
+    { ...tub(150), y: 0 },
+    { ...tub(240), y: 0 },
+    { ...tub(325), y: 0 },              // #4
+    { ...tub(TUB_LEN), y: 30 },         // #5 orlo d'uscita
+    { ...tub(TUB_LEN + 22), y: 28 },
+    { x: -557.9, z: 492.7, y: 0 },      // #6 fondo del telo
+    { x: -471.2, z: 355.8, y: -7.5 },   // #7
+    { x: -610.1, z: 134.5, y: -7.2 },   // #8
+    { x: -606.1, z: 103.2, y: -6.8 },   // #9
+    { x: -552.5, z: 98.6, y: -6.5 },    // #10
+    { x: -450.6, z: 164.8, y: -5 },     // #11
+    { x: -307.2, z: 61, y: 0 },         // #12 comincia la salita al water
+    { x: -416.9, z: -173.8, y: 20 },    // #13 tavoletta
+    { x: -459.3, z: -205.7, y: 20 },    // #14
+    { x: -462.8, z: -261.3, y: 20 },    // #15
+    { x: -426.3, z: -285.7, y: 20 },    // #16
+    { x: -356.6, z: -259.8, y: 19.5 },  // #17 a destra niente guardrail: si cade nel water
+    { x: -353.2, z: -200.1, y: 19.5 },  // #18
+    { x: -414.5, z: -162.2, y: -6.9 },  // #19 sotto la strada appena fatta
+    { x: -461.2, z: -139.2, y: -7.3 },  // #20
+    { x: -590.8, z: -77.6, y: -8.9 },   // #21
+    { x: -642.2, z: -144.7, y: -9.7 },  // #22 (da qui a #31 qualche metro di scarto: curve mai sotto i 16 m di raggio)
+    { x: -661.1, z: -154.6, y: -10 },   // #23
+    { x: -691.7, z: -136.3, y: -10.6 }, // #24
+    { x: -692.6, z: -118.7, y: -10.8 }, // #25
+    { x: -679.4, z: -99.4, y: -11 },    // #26 a destra si apre il dentifricio (Z3)
+    { x: -662.6, z: -85.9, y: -11.1 },  // #27
+    { x: -654.9, z: -46.1, y: -11.4 },  // #28
+    { x: -684, z: -30.2, y: -11.6 },    // #29
+    { x: -715.4, z: -58.7, y: -11.7 },  // #30
+    { x: -722.3, z: -75.7, y: -11.6 },  // #31
+    { x: -752.6, z: -99.6, y: -10.7 },  // #32
+  ],
+  shortcut: {
+    // il tubo: dal fondo del water, sotto il pavimento, fino allo scarico della vasca
+    path: [
+      { x: -411.7, z: -224.6 }, { x: -592.9, z: -208.6, r: 32 }, { x: -581.3, z: -127.2, r: 90 },
+      { x: -593.3, z: -2.4, r: 32 }, { x: -677.3, z: 12, r: 90 }, { x: -800, z: 14, r: 28 }, { x: -806, z: 55.4 },
+    ],
+    half: 4.2,
+    fall: true, // ci si entra cadendo dal bordo aperto della tavoletta
+    from: { x: -353.5, z: -229 }, to: TUB.a,
+    profile: [[0, -4], [0.07, -5], [0.18, -26], [0.87, -26], [1, -6.5]], // sotto il pavimento (-14) ci sta tutto il tubo
+    boxes: [0.305, 0.606, 0.846], // IB8, IB9, IB10
+  },
+  layers: {
+    basin: TUB,
+    bowl: { from: 1384, to: 1674, rise: 14, slopeW: 18, slide: 20, flow: 9, mouth: 13, mouthFrom: 30, mouthTo: 58 },
+    openEdges: [{ from: 1609, to: 1673, side: 1 }], // #17 -> #18 (N3)
+    rails: [
+      // la strada che sale al water passa sopra quella che ne scende
+      ...[-12.3, 12.3].flatMap((lat) => [{ from: 1342, to: 1390, lat, h: 1.4 }, { from: 1716, to: 1768, lat, h: 9, kind: 'low' }]),
+      // interno della curva di J2: basso, così chi salta ci passa sopra; il varco è largo quanto la rampa
+      { from: 686, to: 699, lat: 12.8, h: 1.1 }, { from: 713, to: 746, lat: 12.8, h: 1.1 },
+    ],
+    slow: { poly: [{ x: -725.1, z: -108.9 }, { x: -747.9, z: -56.1 }, { x: -733, z: -38 }, { x: -672.5, z: -52.5 }, { x: -643.6, z: -82.3 }, { x: -662.1, z: -111.1 }] },
+    routes: [
+      { id: 'drain', from: 1590, to: 1660, pipe: true, path: [{ x: -374, z: -272 }, { x: -364, z: -264 }, { x: -359, z: -253 }, { x: -361, z: -242 }, { x: -370, z: -233 }, { x: -385, z: -228 }, { x: -411.7, z: -224.6 }] },
+      { id: 'paste', from: 2098, to: 2300, boost: true, path: [{ x: -692, z: -120 }, { x: -686, z: -108 }, { x: -680, z: -99 }, { x: -678.5, z: -88 }, { x: -688, z: -77.5 }, { x: -700, z: -71.5 }, { x: -711, z: -72 }, { x: -720, z: -78 }, { x: -729, z: -85 }, { x: -740, z: -93 }] },
+    ],
+    zones: {
+      tub: { kind: 'water', keep: 0.8, grip: 0.75, rough: false },    // Z1
+      bowl: { kind: 'water', keep: 0.55, grip: 0.7, rough: false },   // Z2
+      pipe: { kind: 'pipe', keep: 0.87, grip: 1, rough: false },    // tarato: giù per lo scarico si risparmia circa un secondo e mezzo
+      slow: { kind: 'paste', keep: 0.2, grip: 0.7, rough: true, decel: 80 }, // Z3: senza turbo ci si pianta
+    },
+  },
+  areas: [
+    // Z3: il varco tra i due rami del tornante, dove manca il guardrail (#26-#27 e #30-#31)
+    { poly: [{ x: -688, z: -93.5 }, { x: -670, z: -77.5 }, { x: -704.5, z: -61 }, { x: -713.5, z: -82 }] },
+    // l'interno della curva che J2 fa saltare
+    { poly: [{ x: -598, z: 155 }, { x: -588, z: 150 }, { x: -578, z: 139 }, { x: -556, z: 116 }, { x: -552, z: 104 }, { x: -580, z: 103 }, { x: -597, z: 106 }, { x: -604, z: 114 }, { x: -604, z: 128 }, { x: -601, z: 140 }] },
+  ],
+  pads: [
+    { s: tubS(51.7), lat: 4.5, half: 2.25 },    // B1 dove atterra chi si tuffa senza rampa
+    { s: tubS(99), lat: 33.6, half: 2.25 },     // B2
+    { s: tubS(151), lat: -64.4, half: 2.25 },   // B3
+    { s: tubS(216.1), lat: 61.6, half: 2.25 },  // B4
+    { s: tubS(262.5), lat: -0.4, half: 2.25 },  // B5
+    { s: 1009.8, lat: 0, half: 2.25 },          // B6
+  ],
+  jumps: [
+    { s: tubS(-4.3), lat: 0, len: 8, half: 3.8, height: 3.2, minV: 26, launch: true }, // J1 il tuffo nella vasca
+    { s: 706, lat: 8.6, len: 7, half: 3.8, height: 2.8, vy: 12.5, minV: 28, aim: { x: -574.3, z: 116.5 } }, // J2 taglia la curva
+  ],
+  obstacles: [
+    { ...tub(137.5, 3), y: TUB.water, r: 5.5, h: 9, kind: 'duck', effect: 'bounce', a: 2.2 },  // O1
+    { ...tub(291.8, 49.8), y: TUB.water, r: 5.5, h: 9, kind: 'duck', effect: 'bounce', a: -0.6 }, // O2
+  ],
+  boxRows: [
+    { s: tubS(97.9), lats: [3.9], moving: true, moveAmp: 5 },                         // IB1
+    { s: tubS(127), lats: row5(65.5), moving: true, moveAmp: 4 },                     // IB2
+    { s: tubS(278.5), lats: row5(-45.2), moving: true, moveAmp: 4 },                  // IB3
+    { s: tubS(339), lats: [50], moving: true, moveAmp: 4 },                           // IB4
+    { s: 394.3, lats: row5(0) },                                                      // IB5
+    { x: -590.5, z: 133.1, y: -4.6, aerial: true },                                   // IB6 si prende saltando da J2
+    { s: 1247.3, lats: row5(0) },                                                     // IB7
+  ],
+};
+
+export const TRACKS = [EIGHT, ISLAND, PEAK, LUNGOLARGO, ROYAL, BAGNO, TEST_TRACK];
 export const trackById = (id) => TRACKS.find((t) => t.id === id) ?? TRACKS[0];

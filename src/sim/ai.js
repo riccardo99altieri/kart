@@ -21,6 +21,8 @@ export function createAi(rng, skill = 0.8) {
     itemT: 0,
     dropDecided: false,
     useDrop: false,
+    route: null, // strada alternativa scelta (circuiti a più piani)
+    routeSeen: null,
   };
 }
 
@@ -53,7 +55,8 @@ export function thinkAi(race, k, dt) {
 
   // scorciatoia: conviene con uno strumento giusto o con un kart pesante.
   // Se ci si entra in volo (`jump`), senza turbo si finisce dritti in acqua: niente azzardi.
-  if (track.cut) {
+  if (track.routes) chooseRoute(race, k);
+  else if (track.cut) {
     const toCut = distTo(track.cutFrom);
     const jump = track.def.shortcut.jump;
     // sulla rampa sospesa ormai ci si è: tornare verso la pista vorrebbe dire cadere
@@ -113,7 +116,15 @@ export function thinkAi(race, k, dt) {
   const inCut = k.cut >= 0;
   const toCut = track.cut ? distTo(track.cutFrom) : Infinity;
   const toRamp = track.shortcutRamp ? distTo(track.shortcutRamp.s) : Infinity;
-  if (dropAim) {
+  const routeAim = m.route ? track.routeAim(m.route, k.x, k.z, m.route.pipe ? 6 + k.v * 0.2 : 11) : null;
+  if (routeAim) {
+    aim = routeAim;
+    curve = near = far = 0;
+    // sul dentifricio si passa solo col turbo: lo strumento si accende appena le ruote toccano la pasta
+    // (prima no: lanciati non si chiude la curva a U)
+    const sticky = track.zoneAt(k.x, k.z, k.s, k.lat, k.cut)?.rough;
+    if (m.route.boost && sticky && k.item && k.boostT < 0.1 && k.energy <= 0 && k.tyres <= 0 && PUSH.includes(k.item.type)) useItem(race, k);
+  } else if (dropAim) {
     aim = dropAim;
     curve = near = far = 0;
   } else if (m.useCut && track.shortcutRamp && !inCut && toRamp < 85 && toRamp > 0) {
@@ -138,9 +149,11 @@ export function thinkAi(race, k, dt) {
     const wide = track.road > 12;
     const bridge = track.isBridge?.(k.s);
     const localRoad = track.roadHalfAt ? track.roadHalfAt(k.s) : track.road;
-    const maxLat = bridge ? Math.max(4.5, localRoad - 3.5) : (track.road > 9.5 ? track.road - 3.0 : 6.4);
+    const tub = track.inBasin?.(k.s) ? track.basin.halfAt(track.basinU(k.s)) : 0;
+    const maxLat = tub ? Math.max(9.5, tub - 18) : bridge ? Math.max(4.5, localRoad - 3.5) : (track.road > 9.5 ? track.road - 3.0 : 6.4);
     const laneScale = wide ? 1.65 : (track.road > 9.5 ? 0.85 : 0.6);
     let lat = m.lane * laneScale + clamp(curve * 4.5, -5, 5);
+    if (tub) lat = tubLane(track, m, k, lat, maxLat);
     if (m.useCut && toCut < 45) lat = track.def.shortcut.boost ? 4 * track.cutSide : -5.5;
     // la rampa sospesa si apre di fianco alla pista: chi non la vuole resta dall'altra parte
     if (track.def.shortcut?.boost && !m.useCut && track.wrapS(k.s - track.cutFrom + 25) < 60) {
@@ -152,7 +165,7 @@ export function thinkAi(race, k, dt) {
     lat = avoid(race, k, lat, look, wide, maxLat);
     // davanti a una rampa di lancio sul vuoto ci si allinea dritti al centro
     for (const r of track.ramps ?? []) {
-      if (!r.launch) continue;
+      if (!r.launch || tub) continue;
       const dLaunch = distTo(r.s);
       if (dLaunch >= 0 && dLaunch < 38) lat = clamp(lat, -4.5, 4.5);
     }
@@ -220,6 +233,40 @@ export function thinkAi(race, k, dt) {
   }
 }
 
+/** Circuiti a più piani: davanti a una strada alternativa si decide una volta sola se prenderla. */
+function chooseRoute(race, k) {
+  const { track, rng } = race;
+  const m = k.ai;
+  if (k.cut >= 0) { // dentro lo scarico, voluto o no, si può solo andare avanti
+    m.route = track.routes.find((r) => r.pipe);
+    return;
+  }
+  if (m.route && (track.inBasin(k.s) || track.wrapS(k.s - m.route.from + 20) > m.route.to - m.route.from + 20)) m.route = null;
+  const next = track.routes.find((r) => track.wrapS(r.from - k.s) < 12);
+  if (!next) {
+    if (!m.route) m.routeSeen = null;
+    return;
+  }
+  if (m.routeSeen === next) {
+    // la voglia c'è già, il turbo si controlla fino all'imbocco
+    if (m.route === next && next.boost && !hasPush(k)) m.route = null;
+    return;
+  }
+  m.routeSeen = next;
+  m.route = rng() < (next.boost ? (hasPush(k) ? 0.3 + 0.65 * m.skill : 0) : 0.08 + 0.3 * m.skill) ? next : null;
+}
+
+const PUSH = ['nitro', 'tyres', 'energy'];
+const hasPush = (k) => k.energy > 1.5 || k.tyres > 1.5 || PUSH.includes(k.item?.type);
+
+/** Nella vasca c'è spazio: ognuno si sceglie la sua corsia, anche lontano dal centro, e all'uscita si converge. */
+function tubLane(track, m, k, lat, maxLat) {
+  const u = track.basinU(k.s);
+  const { funnel, len } = track.basin;
+  const spread = clamp((funnel + 40 - u) / 120, 0, 1) * clamp((u - 20) / 50, 0, 1);
+  return clamp(lat + (m.lane / 4) * 26 * spread, -maxLat, maxLat) * (u > len - 45 ? 0.5 : 1);
+}
+
 /** Sposta la traiettoria per prendere un blocco, schivare olio/ostacoli/nemici o prendere un boost. */
 function avoid(race, k, lat, look, wide = false, maxLat = 6.4) {
   const { track } = race;
@@ -268,6 +315,7 @@ function avoid(race, k, lat, look, wide = false, maxLat = 6.4) {
       const f = dx * fx + dz * fz;
       if (f < 4 || f > 40) continue;
       const side = Math.abs(-dx * fz + dz * fx);
+      if (track.layers && Math.abs(b.y - k.gy) > 7) continue; // è su un altro piano
       if (side < (wide ? 11 : 7) && f + side * 2 < bd) { bd = f + side * 2; best = b; }
     }
     if (best) return clamp(track.locate(best.x, best.z, -1).lat, -maxLat, maxLat);
@@ -313,7 +361,7 @@ function thinkItem(race, k, dt, near, jumpIn = Infinity) {
       go = back || (k.rank > 1 && (late || gap(race, k, race.order[k.rank - 2]) < 70));
       break;
     case 'blue': go = k.rank > 1 || late; break;
-    case 'nitro': go = straight && !k.offroad && k.boostT <= 0 && !m.useCut && !m.useDrop && jumpIn > 70; break;
+    case 'nitro': go = !m.route?.boost && straight && !k.offroad && k.boostT <= 0 && !m.useCut && !m.useDrop && jumpIn > 70; break;
     case 'energy': go = !m.useDrop; break;
     case 'spring': go = late || (straight && behind); break;
     case 'plug': go = Math.abs(near) > 0.3 || late; break;

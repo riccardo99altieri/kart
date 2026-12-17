@@ -88,6 +88,7 @@ export class Hud {
       if (close) g.closePath();
     };
     g.lineJoin = g.lineCap = 'round';
+    if (track.basin) { path(track.basin.outline(), true); g.fillStyle = 'rgba(127, 214, 242, 0.55)'; g.fill(); } // la vasca: ci si guida dove si vuole
     if (track.cut) { path(track.cut.pts); g.strokeStyle = '#e09a4a'; g.lineWidth = 6; g.stroke(); }
     path(drawPts, !track.open);
     g.strokeStyle = '#241b3d'; g.lineWidth = 17; g.stroke();

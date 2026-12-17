@@ -4,6 +4,7 @@ import { makeRng } from '../sim/util.js';
 import { FlatPaint, merge, part, toon } from './geo.js';
 import { buildMountainView, MOUNTAIN } from './mountainView.js';
 import { rampParts } from './rampView.js';
+import { BATH_THEME, buildBathroomView } from './bathroomView.js';
 import { buildRoyalView, ROYAL_THEME } from './royalView.js';
 import { buildSpaceView, SPACE } from './spaceView.js';
 
@@ -26,6 +27,7 @@ const THEMES = {
   montagna: MOUNTAIN, // Picco di La Thuile: costruito a parte, in mountainView.js
   spazio: SPACE,      // Circuito Lungolargo: costruito a parte, in spaceView.js
   reale: ROYAL_THEME, // Circuito Reale: costruito a parte, in royalView.js
+  bagno: BATH_THEME,  // Bagno: costruito a parte, in bathroomView.js
   isola: {
     ...BASE,
     ground: '#49c45a', groundB: '#41b852',
@@ -126,6 +128,9 @@ export function buildTrackView(track) {
   }
   if (track.def.theme === 'reale') {
     return buildRoyalView(track);
+  }
+  if (track.def.theme === 'bagno') {
+    return buildBathroomView(track);
   }
   const group = new THREE.Group();
   const C = themeOf(track);
