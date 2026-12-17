@@ -1103,7 +1103,7 @@ test('Circuito Reale: 3 giri, geometria ibrida e luce del ponte', () => {
   const t = buildTrack(ROYAL);
   assert.equal(t.open, false);
   assert.equal(t.hasVoid, true);
-  assert.ok(t.length > 1350 && t.length < 1450, `lunghezza ${t.length.toFixed(0)} m`);
+  assert.ok(t.length > 1400 && t.length < 1520, `lunghezza ${t.length.toFixed(0)} m`);
 
   // Verifica luce verticale del sovrappasso tra ponte (#4) e sottopasso (#31->#32)
   let minDist = Infinity, clear = 0;
@@ -1136,6 +1136,15 @@ test('Circuito Reale: salto J3 (e cubi mobili IB3 in volo) e salto J2 superano i
   const t = buildTrack(ROYAL);
   const [gap1, gap2] = t.jumpGaps;
 
+  // Rettilineo di allineamento prima della rampa J3 (almeno 30 m dritti e allineati allo stacco)
+  const j3 = t.ramps.find((r) => r.launch && Math.abs(r.s - gap1.from) < 15);
+  assert.ok(j3, 'rampa J3 trovata');
+  const j3Start = j3.s - 4;
+  for (let s = j3Start - 30; s <= j3Start; s += 2) {
+    assert.ok(Math.abs(t.at(s).k) < 0.01, `curvatura eccessiva prima di J3 a s=${s.toFixed(1)}: k=${t.at(s).k.toFixed(4)}`);
+  }
+  assert.ok(Math.abs(wrapAngle(t.at(j3Start - 25).a - t.at(j3.s).a)) < 0.06, 'direzione all\'imbocco allineata con J3');
+
   // IB3 è sospeso sopra gap1 e oscilla lateralmente col tempo
   const ib3 = t.boxes.filter((b) => b.aerial);
   assert.equal(ib3.length, 5);
@@ -1144,7 +1153,7 @@ test('Circuito Reale: salto J3 (e cubi mobili IB3 in volo) e salto J2 superano i
   for (const mode of ['plain', 'trick', 'shrunk']) {
     const k = createKart(0, EVEN);
     const race = createRace({ track: t, karts: [k], seed: 1, countdown: 0 });
-    const startS = 537;
+    const startS = gap1.from - 7.5;
     const p = t.at(startS, 0);
     Object.assign(k, { x: p.x, z: p.z, gy: p.y, h: p.a, mh: p.a, s: startS, prog: startS, v: mode === 'shrunk' ? 22 : 31, idx: -1 });
     if (mode === 'shrunk') { k.shrink = 4; k.shrinkMax = 4; }
@@ -1192,23 +1201,23 @@ test('Circuito Reale: scorciatoia N7 saltando sul ponte con le Molle (spring)', 
   const kUnder = moving();
   const rUnder = createRace({ track: t, karts: [kUnder], seed: 1, countdown: 0 });
   rUnder.boxes.length = 0;
-  const p0 = t.at(590, 0);
-  Object.assign(kUnder, { x: p0.x, z: p0.z, gy: p0.y, h: p0.a, mh: p0.a, s: 590, prog: 590, v: 31, idx: -1 });
+  const p0 = t.at(635, 0);
+  Object.assign(kUnder, { x: p0.x, z: p0.z, gy: p0.y, h: p0.a, mh: p0.a, s: 635, prog: 635, v: 31, idx: -1 });
   run(rUnder, 1.4);
   assert.ok(kUnder.gy < 7.2, `senza molle resta sotto (gy=${kUnder.gy.toFixed(2)})`);
-  assert.ok(kUnder.s < 660);
+  assert.ok(kUnder.s < 705);
 
-  // Metodo A: attivando le Molle poco prima del ponte (s ~ 576), il primo salto segue la strada
+  // Metodo A: attivando le Molle poco prima del ponte (s ~ 620.5), il primo salto segue la strada
   // e il secondo balzo porta direttamente sopra il ponte (~9.5 m)
   const kA = moving();
   const rA = createRace({ track: t, karts: [kA], seed: 1, countdown: 0 });
   rA.boxes.length = 0;
-  const pA = t.at(576, 0);
-  Object.assign(kA, { x: pA.x, z: pA.z, gy: pA.y, h: pA.a, mh: pA.a, s: 576, prog: 576, v: 32, idx: -1 });
+  const pA = t.at(620.5, 0);
+  Object.assign(kA, { x: pA.x, z: pA.z, gy: pA.y, h: pA.a, mh: pA.a, s: 620.5, prog: 620.5, v: 32, idx: -1 });
   give(rA, kA, 'spring');
   const evA = [];
   for (let step = 0; step < Math.round(2.6 / TICK); step++) {
-    const aim = kA.s > 790 ? t.at(kA.s + 16, 0) : (kA.s > 596 ? t.at(824, 0) : t.at(kA.s + 16, 0));
+    const aim = kA.s > 835 ? t.at(kA.s + 16, 0) : (kA.s > 640.5 ? t.at(868.5, 0) : t.at(kA.s + 16, 0));
     const al = wrapAngle(Math.atan2(aim.x - kA.x, aim.z - kA.z) - kA.mh);
     kA.dir = Math.abs(al) > 0.05 ? Math.sign(-al) : 0;
     stepRace(rA);
@@ -1217,18 +1226,18 @@ test('Circuito Reale: scorciatoia N7 saltando sul ponte con le Molle (spring)', 
   }
   assert.equal(evA.some((e) => e.type === 'fall'), false, 'Metodo A: non deve cadere nel vuoto');
   assert.ok(!kA.air && kA.gy > 8.8, `Metodo A: deve atterrare sul ponte superiore (gy=${kA.gy.toFixed(2)})`);
-  assert.ok(kA.s > 800 && kA.prog > 800 && kA.lap === 1, `Metodo A: salta la spirale (s=${kA.s.toFixed(1)})`);
+  assert.ok(kA.s > 845 && kA.prog > 845 && kA.lap === 1, `Metodo A: salta la spirale (s=${kA.s.toFixed(1)})`);
 
-  // Metodo B: attivando le Molle sotto N7 (s ~ 596) e sterzando verso il ponte sopra
+  // Metodo B: attivando le Molle sotto N7 (s ~ 640.5) e sterzando verso il ponte sopra
   const kSpring = moving();
   const rSpring = createRace({ track: t, karts: [kSpring], seed: 1, countdown: 0 });
   rSpring.boxes.length = 0;
-  const ps = t.at(596, 0);
-  Object.assign(kSpring, { x: ps.x, z: ps.z, gy: ps.y, h: ps.a, mh: ps.a, s: 596, prog: 596, v: 32, idx: -1 });
+  const ps = t.at(640.5, 0);
+  Object.assign(kSpring, { x: ps.x, z: ps.z, gy: ps.y, h: ps.a, mh: ps.a, s: 640.5, prog: 640.5, v: 32, idx: -1 });
   give(rSpring, kSpring, 'spring');
   const ev = [];
   for (let step = 0; step < Math.round(2.5 / TICK); step++) {
-    const aim = kSpring.s > 790 ? t.at(kSpring.s + 18, 0) : t.at(825, 0);
+    const aim = kSpring.s > 835 ? t.at(kSpring.s + 18, 0) : t.at(869.5, 0);
     const al = wrapAngle(Math.atan2(aim.x - kSpring.x, aim.z - kSpring.z) - kSpring.mh);
     kSpring.dir = Math.abs(al) > 0.05 ? Math.sign(-al) : 0;
     stepRace(rSpring);
@@ -1237,8 +1246,8 @@ test('Circuito Reale: scorciatoia N7 saltando sul ponte con le Molle (spring)', 
   }
   assert.equal(ev.some((e) => e.type === 'fall'), false, 'Metodo B: non deve cadere nel vuoto durante la scorciatoia N7');
   assert.ok(!kSpring.air && kSpring.gy > 8.8, `Metodo B: deve atterrare sul ponte superiore (gy=${kSpring.gy.toFixed(2)})`);
-  assert.ok(kSpring.s > 800, `Metodo B: deve saltare la spirale avanzando sul ponte (s=${kSpring.s.toFixed(1)})`);
-  assert.ok(kSpring.prog > 800 && kSpring.lap === 1, 'prog avanza correttamente senza falsi giri');
+  assert.ok(kSpring.s > 845, `Metodo B: deve saltare la spirale avanzando sul ponte (s=${kSpring.s.toFixed(1)})`);
+  assert.ok(kSpring.prog > 845 && kSpring.lap === 1, 'prog avanza correttamente senza falsi giri');
 });
 
 test('Circuito Reale: curva parabolica N5, banchine progressive N4/N6, prato chiuso N1, vuoto sul ponte ed E1', () => {
