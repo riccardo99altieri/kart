@@ -9,7 +9,7 @@ import { makeRng, wrapAngle } from '../src/sim/util.js';
 import { checkKart } from '../tools/check-kart.mjs';
 import { runRace, track } from '../tools/sim.mjs';
 import { buildTrack } from '../src/sim/track.js';
-import { EIGHT, LUNGOLARGO, PEAK, TRACKS } from '../src/sim/tracks.js';
+import { EIGHT, LUNGOLARGO, PEAK, ROYAL, TRACKS } from '../src/sim/tracks.js';
 import { createAi } from '../src/sim/ai.js';
 import { autoDrive } from '../src/devdrive.js';
 
@@ -1097,4 +1097,193 @@ test('prova a tempo: a ogni giro si registra il tempo di passaggio, l\'ultimo è
   assert.equal(k.splits.length, 2, 'un tempo per giro');
   assert.ok(k.splits[0] > 5 && k.splits[0] < k.splits[1], 'tempi crescenti');
   assert.equal(k.splits[1], k.finish);
+});
+
+test('Circuito Reale: 3 giri, geometria ibrida e luce del ponte', () => {
+  const t = buildTrack(ROYAL);
+  assert.equal(t.open, false);
+  assert.equal(t.hasVoid, true);
+  assert.ok(t.length > 1350 && t.length < 1450, `lunghezza ${t.length.toFixed(0)} m`);
+
+  // Verifica luce verticale del sovrappasso tra ponte (#4) e sottopasso (#31->#32)
+  let minDist = Infinity, clear = 0;
+  for (let i = 0; i < t.n; i++) {
+    for (let j = i + 40; j < t.n; j++) {
+      if (t.n - (j - i) < 40) continue;
+      const d = Math.hypot(t.pts[i].x - t.pts[j].x, t.pts[i].z - t.pts[j].z);
+      if (d < minDist) {
+        minDist = d;
+        clear = Math.abs(t.pts[j].y - t.pts[i].y);
+      }
+    }
+  }
+  assert.ok(minDist < 2.0, `incrocio non trovato (${minDist.toFixed(2)})`);
+  assert.ok(clear >= 3.3 && clear <= 3.9, `luce verticale ${clear.toFixed(2)} m`);
+
+  // Gara completa di 3 giri con 8 piloti CPU
+  const rng = makeRng(21);
+  const karts = Array.from({ length: 8 }, () => createKart(0, EVEN, { ai: createAi(rng, 0.8) }));
+  const race = createRace({ track: t, karts, seed: 21, countdown: 0 });
+  while (race.finished < karts.length && race.time < 220) {
+    stepRace(race);
+    race.events.length = 0;
+  }
+  assert.equal(race.finished, 8);
+  assert.ok(race.order[0].finish > 95 && race.order[0].finish < 150, `tempo vincitore ${race.order[0].finish.toFixed(1)} s`);
+});
+
+test('Circuito Reale: salto J3 (e cubi mobili IB3 in volo) e salto J2 superano il crepaccio', () => {
+  const t = buildTrack(ROYAL);
+  const [gap1, gap2] = t.jumpGaps;
+
+  // IB3 è sospeso sopra gap1 e oscilla lateralmente col tempo
+  const ib3 = t.boxes.filter((b) => b.aerial);
+  assert.equal(ib3.length, 5);
+  assert.ok(ib3.every((b) => b.moving && b.y >= 3.5));
+
+  for (const mode of ['plain', 'trick', 'shrunk']) {
+    const k = createKart(0, EVEN);
+    const race = createRace({ track: t, karts: [k], seed: 1, countdown: 0 });
+    const startS = 537;
+    const p = t.at(startS, 0);
+    Object.assign(k, { x: p.x, z: p.z, gy: p.y, h: p.a, mh: p.a, s: startS, prog: startS, v: mode === 'shrunk' ? 22 : 31, idx: -1 });
+    if (mode === 'shrunk') { k.shrink = 4; k.shrinkMax = 4; }
+    let didTrick = false;
+    let fell = false;
+    let gotAirBox = false;
+    let landedOnBridge = false;
+    for (let step = 0; step < 90; step++) {
+      if (mode === 'trick' && k.air && !didTrick) {
+        requestTrick(k);
+        didTrick = true;
+      }
+      stepRace(race);
+      for (const e of race.events) {
+        if (e.type === 'fall') fell = true;
+        if (e.type === 'box' && e.y >= 3.5) gotAirBox = true;
+      }
+      race.events.length = 0;
+      if (!k.air && !k.void && k.s > gap1.to + 2) landedOnBridge = true;
+    }
+    assert.equal(fell, false, `${mode}: non deve cadere nel crepaccio su J3`);
+    assert.ok(landedOnBridge, `${mode}: deve atterrare sul ponte oltre gap1 (s=${k.s.toFixed(1)}, gap1.to=${gap1.to.toFixed(1)})`);
+    if (mode === 'plain') {
+      assert.ok(gotAirBox, 'deve raccogliere il cubo sospeso IB3 durante il salto');
+      assert.notEqual(race.boxes[10].x, race.boxes[10].baseX, 'IB3 deve muoversi');
+    }
+  }
+
+  // J2 supera gap2 dal ponte (y=5) giù nel giardino reale (y=0)
+  const k2 = moving();
+  const r2 = createRace({ track: t, karts: [k2], seed: 2, countdown: 0 });
+  r2.boxes.length = 0;
+  const s2 = gap2.from - 24;
+  const p2 = t.at(s2, 0);
+  Object.assign(k2, { x: p2.x, z: p2.z, gy: p2.y, h: p2.a, mh: p2.a, s: s2, prog: s2, v: 32, idx: -1 });
+  const ev2 = run(r2, 2.5);
+  assert.equal(ev2.some((e) => e.type === 'fall'), false, 'J2 non deve cadere nel vuoto');
+  assert.ok(k2.s > gap2.to + 6 && k2.gy < 0.2, `deve atterrare nel giardino (s=${k2.s.toFixed(1)}, gy=${k2.gy.toFixed(2)})`);
+});
+
+test('Circuito Reale: scorciatoia N7 saltando sul ponte con le Molle (spring)', () => {
+  const t = buildTrack(ROYAL);
+
+  // Senza molle, passando sotto il ponte si resta sulla strada inferiore (y ~ 6 m)
+  const kUnder = moving();
+  const rUnder = createRace({ track: t, karts: [kUnder], seed: 1, countdown: 0 });
+  rUnder.boxes.length = 0;
+  const p0 = t.at(590, 0);
+  Object.assign(kUnder, { x: p0.x, z: p0.z, gy: p0.y, h: p0.a, mh: p0.a, s: 590, prog: 590, v: 31, idx: -1 });
+  run(rUnder, 1.4);
+  assert.ok(kUnder.gy < 7.2, `senza molle resta sotto (gy=${kUnder.gy.toFixed(2)})`);
+  assert.ok(kUnder.s < 660);
+
+  // Metodo A: attivando le Molle poco prima del ponte (s ~ 576), il primo salto segue la strada
+  // e il secondo balzo porta direttamente sopra il ponte (~9.5 m)
+  const kA = moving();
+  const rA = createRace({ track: t, karts: [kA], seed: 1, countdown: 0 });
+  rA.boxes.length = 0;
+  const pA = t.at(576, 0);
+  Object.assign(kA, { x: pA.x, z: pA.z, gy: pA.y, h: pA.a, mh: pA.a, s: 576, prog: 576, v: 32, idx: -1 });
+  give(rA, kA, 'spring');
+  const evA = [];
+  for (let step = 0; step < Math.round(2.6 / TICK); step++) {
+    const aim = kA.s > 790 ? t.at(kA.s + 16, 0) : (kA.s > 596 ? t.at(824, 0) : t.at(kA.s + 16, 0));
+    const al = wrapAngle(Math.atan2(aim.x - kA.x, aim.z - kA.z) - kA.mh);
+    kA.dir = Math.abs(al) > 0.05 ? Math.sign(-al) : 0;
+    stepRace(rA);
+    evA.push(...rA.events);
+    rA.events.length = 0;
+  }
+  assert.equal(evA.some((e) => e.type === 'fall'), false, 'Metodo A: non deve cadere nel vuoto');
+  assert.ok(!kA.air && kA.gy > 8.8, `Metodo A: deve atterrare sul ponte superiore (gy=${kA.gy.toFixed(2)})`);
+  assert.ok(kA.s > 800 && kA.prog > 800 && kA.lap === 1, `Metodo A: salta la spirale (s=${kA.s.toFixed(1)})`);
+
+  // Metodo B: attivando le Molle sotto N7 (s ~ 596) e sterzando verso il ponte sopra
+  const kSpring = moving();
+  const rSpring = createRace({ track: t, karts: [kSpring], seed: 1, countdown: 0 });
+  rSpring.boxes.length = 0;
+  const ps = t.at(596, 0);
+  Object.assign(kSpring, { x: ps.x, z: ps.z, gy: ps.y, h: ps.a, mh: ps.a, s: 596, prog: 596, v: 32, idx: -1 });
+  give(rSpring, kSpring, 'spring');
+  const ev = [];
+  for (let step = 0; step < Math.round(2.5 / TICK); step++) {
+    const aim = kSpring.s > 790 ? t.at(kSpring.s + 18, 0) : t.at(825, 0);
+    const al = wrapAngle(Math.atan2(aim.x - kSpring.x, aim.z - kSpring.z) - kSpring.mh);
+    kSpring.dir = Math.abs(al) > 0.05 ? Math.sign(-al) : 0;
+    stepRace(rSpring);
+    ev.push(...rSpring.events);
+    rSpring.events.length = 0;
+  }
+  assert.equal(ev.some((e) => e.type === 'fall'), false, 'Metodo B: non deve cadere nel vuoto durante la scorciatoia N7');
+  assert.ok(!kSpring.air && kSpring.gy > 8.8, `Metodo B: deve atterrare sul ponte superiore (gy=${kSpring.gy.toFixed(2)})`);
+  assert.ok(kSpring.s > 800, `Metodo B: deve saltare la spirale avanzando sul ponte (s=${kSpring.s.toFixed(1)})`);
+  assert.ok(kSpring.prog > 800 && kSpring.lap === 1, 'prog avanza correttamente senza falsi giri');
+});
+
+test('Circuito Reale: curva parabolica N5, banchine progressive N4/N6, prato chiuso N1, vuoto sul ponte ed E1', () => {
+  const t = buildTrack(ROYAL);
+
+  // N5: curva parabolica alzata a destra (esterno)
+  assert.ok(t.heightAt(412, -10.5) < 0.05, 'bordo interno a raso');
+  assert.ok(t.heightAt(412, 10.5) > 4.2, 'bordo esterno rialzato > 4.2 m');
+  assert.ok(t.roadFrame(412, -1, 5).bank > 0.15, 'banking positivo a destra');
+
+  // N4 / N6: banchina sinistra si allarga progressivamente fino a 13.5 m poi torna a 7 m
+  assert.ok(Math.abs(t.shoulderAt(260).l - 7) < 0.1);
+  assert.ok(t.shoulderAt(390).l > 13.0);
+  assert.ok(Math.abs(t.shoulderAt(500).l - 7) < 0.1);
+
+  // N1: prato interno chiuso dal guardrail e cubo IB4 tagliabile sull'erba
+  const ib4 = t.boxes[0];
+  assert.ok(!t.isRoad(ib4.x, ib4.z) && t.wallDist(ib4.x, ib4.z) < -3, 'IB4 dentro il prato N1');
+  const kN1 = moving();
+  const rN1 = createRace({ track: t, karts: [kN1], seed: 1, countdown: 0 });
+  const pHair = t.at(88, -12);
+  Object.assign(kN1, { x: pHair.x, z: pHair.z, gy: 0, h: pHair.a - 1.3, mh: pHair.a - 1.3, s: 88, prog: 88, v: 30, idx: -1 });
+  run(rN1, 1.5);
+  assert.ok(t.wallDist(kN1.x, kN1.z) < 0.5, 'guardrail chiuso impedisce di uscire dal prato N1');
+
+  // Ponte sul crepaccio senza barriere: uscendo dal bordo si cade nel vuoto
+  const kVoid = moving();
+  const rVoid = createRace({ track: t, karts: [kVoid], seed: 1, countdown: 0 });
+  rVoid.boxes.length = 0;
+  const pBridge = t.at(920, 7);
+  Object.assign(kVoid, { x: pBridge.x, z: pBridge.z, gy: pBridge.y, h: pBridge.a - 0.65, mh: pBridge.a - 0.65, s: 920, prog: 920, v: 32, idx: -1 });
+  const evVoid = run(rVoid, 3.0);
+  assert.ok(evVoid.some((e) => e.type === 'fall') && evVoid.some((e) => e.type === 'respawn'), 'caduta dal ponte + respawn');
+
+  // Nemico E1 (Thwomp): si abbatte sul rettilineo e colpisce chi lo urta a terra
+  const kE1 = moving();
+  const rE1 = createRace({ track: t, karts: [kE1], seed: 1, countdown: 0 });
+  rE1.boxes.length = 0;
+  const e1 = rE1.enemies[0];
+  assert.equal(e1.kind, 'thwomp');
+  const pE = t.at(e1.s - 10, 0);
+  Object.assign(kE1, { x: pE.x, z: pE.z, gy: pE.y, h: pE.a, mh: pE.a, s: e1.s - 10, prog: e1.s - 10, v: 0, idx: -1 });
+  while (e1.phase !== 'rest') { kE1.v = 0; stepRace(rE1); rE1.events.length = 0; }
+  const pCrash = t.at(e1.s - 6, 0);
+  Object.assign(kE1, { x: pCrash.x, z: pCrash.z, gy: pCrash.y, h: pCrash.a, mh: pCrash.a, s: e1.s - 6, prog: e1.s - 6, v: 26, idx: -1 });
+  run(rE1, 0.5);
+  assert.equal(kE1.stats.hits, 1, 'urto contro Thwomp E1 causa testacoda');
 });

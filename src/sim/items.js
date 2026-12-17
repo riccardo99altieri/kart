@@ -134,15 +134,26 @@ function blueTarget(race, owner) {
 export function stepItems(race, dt) {
   const { track, karts, emit } = race;
 
-  // blocchi strumento
+  // blocchi strumento (anche mobili o sospesi in aria)
   for (const b of race.boxes) {
+    if (b.moving) {
+      const off = Math.sin(Math.max(0, race.time) * b.moveSpeed + (b.movePhase ?? 0)) * b.moveAmp;
+      b.x = b.baseX + b.nx * off;
+      b.z = b.baseZ + b.nz * off;
+    }
     if (b.cool > 0) {
       b.cool -= dt;
       continue;
     }
     for (const k of karts) {
-      if (k.y > 2.2 || k.finish || (k.x - b.x) ** 2 + (k.z - b.z) ** 2 > 5.3) continue;
-      if (b.y !== undefined && Math.abs(k.gy + k.y - b.y) > 4) continue; // un'altra strada sopra o sotto
+      if (k.finish) continue;
+      if (b.aerial) {
+        if ((k.x - b.x) ** 2 + (k.z - b.z) ** 2 > 6.5) continue;
+        if (Math.abs((k.gy + k.y) - (b.y + 1.0)) > 3.0) continue;
+      } else {
+        if (k.y > 2.2 || (k.x - b.x) ** 2 + (k.z - b.z) ** 2 > 5.3) continue;
+        if (b.y !== undefined && Math.abs(k.gy + k.y - b.y) > 4) continue; // un'altra strada sopra o sotto
+      }
       b.cool = ITEM.boxRespawn;
       emit({ type: 'box', kart: k.id, x: b.x, y: b.y ?? 0, z: b.z });
       if (!k.item && k.roulette <= 0 && k.plane <= 0) k.roulette = ITEM.roulette;
@@ -193,17 +204,19 @@ function stepLaser(race, l, dt) {
 
   l.x += Math.sin(l.a) * l.speed * dt;
   l.z += Math.cos(l.a) * l.speed * dt;
+  let loc = null;
   if (!track.flat) {
     // il laser segue la strada su e giù; sopra il vuoto si perde
-    const loc = track.locate(l.x, l.z, l.idx);
+    loc = track.locate(l.x, l.z, l.idx);
     l.idx = loc.i;
     if (track.hasVoid && !track.surface(l.x, l.z, loc.s, loc.lat, loc.cut)) return burst(race, l);
-    l.y = (loc.cut >= 0 ? track.cutAt(loc.cut).y : track.heightAt(loc.s)) + 0.6;
+    l.y = (loc.cut >= 0 ? track.cutAt(loc.cut).y : track.heightAt(loc.s, loc.lat)) + 0.6;
   }
 
   // muri e barriere
   let n = null, depth = 0;
-  if (!track.noWalls) {
+  const laserS = loc ? loc.s : (track.hasWallAt ? track.locate(l.x, l.z, l.idx).s : 0);
+  if (!track.noWalls && (!track.hasWallAt || track.hasWallAt(laserS))) {
     const d = track.wallDist(l.x, l.z);
     if (d > -0.35) {
       n = track.wallNormal(l.x, l.z);

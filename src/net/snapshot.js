@@ -7,7 +7,7 @@ const LASERS = ['green', 'red', 'blue'];
 const PHASES = ['hover', 'warn', 'slam', 'rest', 'rise'];
 
 const FLOATS = [
-  'x', 'y', 'z', 'vy', 'gy', 'h', 'mh', 'v', 'ex', 'ez', 'steer', 'omega', 'slide', 'slope', 'roadA', 'roadSlope', 'airCos',
+  'x', 'y', 'z', 'vy', 'gy', 'h', 'mh', 'v', 'ex', 'ez', 'steer', 'omega', 'slide', 'slope', 'roadA', 'roadSlope', 'roadBank', 'airCos',
   'boostMul', 's', 'lat', 'cut', 'prog', 'charge', 'trickT', 'shrinkMax', 'shieldMax', 'finish',
 ];
 /** Conti alla rovescia in secondi: bastano i millesimi. */

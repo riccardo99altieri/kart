@@ -1,6 +1,6 @@
 # Kart
 
-Gioco di kart per smartphone, installabile come app. Versione beta: cinque circuiti (Grand'8, Isola di Monza, Picco di La Thuile, Circuito Lungolargo e il circuito di prova), un kart, tredici strumenti (cinque anche in versione tripla). Il kart ha modello e texture definitivi, piste e strumenti sono ancora a colori pieni.
+Gioco di kart per smartphone, installabile come app. Versione beta: sei circuiti (Grand'8, Isola di Monza, Picco di La Thuile, Circuito Lungolargo, Circuito Reale e il circuito di prova), un kart, tredici strumenti (cinque anche in versione tripla). Il kart ha modello e texture definitivi, piste e strumenti sono ancora a colori pieni.
 
 **Per giocare:** https://riccardo99altieri.github.io/kart/
 

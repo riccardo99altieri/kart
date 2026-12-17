@@ -257,7 +257,9 @@ export class KartView {
     if (!k.air && !k.flight && !flying) {
       const ra = pose.roadA ?? k.roadA ?? pose.h;
       const rs = pose.roadSlope ?? k.roadSlope ?? k.slope ?? 0;
-      _targetUp.set(-Math.sin(ra) * Math.sin(rs), Math.cos(rs), -Math.cos(ra) * Math.sin(rs)).normalize();
+      const rb = pose.roadBank ?? k.roadBank ?? 0;
+      const ts = Math.tan(rs), tb = Math.tan(rb);
+      _targetUp.set(Math.cos(ra) * tb - Math.sin(ra) * ts, 1, -Math.sin(ra) * tb - Math.cos(ra) * ts).normalize();
     } else if (k.flight?.kind === 'cannon') {
       const sl = k.slope || 0;
       _targetUp.set(-Math.sin(pose.h) * Math.sin(sl), Math.cos(sl), -Math.cos(pose.h) * Math.sin(sl)).normalize();
@@ -468,7 +470,9 @@ export class KartView {
     const airY = Math.max(0, pose.y - gy) + hopY;
     const ra = pose.roadA ?? k.roadA ?? pose.h;
     const rs = pose.roadSlope ?? k.roadSlope ?? k.slope ?? 0;
-    _shadowUp.set(-Math.sin(ra) * Math.sin(rs), Math.cos(rs), -Math.cos(ra) * Math.sin(rs)).normalize();
+    const rb = pose.roadBank ?? k.roadBank ?? 0;
+    const ts = Math.tan(rs), tb = Math.tan(rb);
+    _shadowUp.set(Math.cos(ra) * tb - Math.sin(ra) * ts, 1, -Math.sin(ra) * tb - Math.cos(ra) * ts).normalize();
     this.shadow.position.set(pose.x + _shadowUp.x * 0.05, gy + _shadowUp.y * 0.05, pose.z + _shadowUp.z * 0.05);
     const sh = this.base * this.scale * (flying ? 1.5 : 0.98) * Math.max(0.45, 1 - airY * 0.12);
     this.shadow.scale.set(sh, 1, sh * 1.25);

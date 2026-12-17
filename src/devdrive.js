@@ -8,14 +8,19 @@ import { wrapAngle } from './sim/util.js';
 export function autoDrive(m, race) {
   const t = race.track;
   const look = 7 + m.v * 0.36;
-  const toCut = t.distAhead ? t.distAhead(m.s, t.cutFrom) : t.wrapS(t.cutFrom - m.s);
+  const toCut = t.cut ? (t.distAhead ? t.distAhead(m.s, t.cutFrom) : t.wrapS(t.cutFrom - m.s)) : Infinity;
   const boost = !!t.def.shortcut?.boost;
   // sulla rampa sospesa, una volta sopra, si va fino in fondo
-  const cutting = (globalThis.kartCut || (boost && m.cut >= 0.08)) && (m.cut >= 0 || toCut < (boost ? 26 : 14));
+  const cutting = !!t.cut && (globalThis.kartCut || (boost && m.cut >= 0.08)) && (m.cut >= 0 || toCut < (boost ? 26 : 14));
   const near = cutting ? 0 : t.turnAhead(m.s, 26);
   const side = t.def.shortcut?.boost ? t.cutSide * 4 : -5.5; // la rampa turbo si apre a destra
-  let lane = globalThis.kartCut && toCut < 45 ? side : Math.max(-5, Math.min(5, near * 4.5));
+  let lane = t.cut && globalThis.kartCut && toCut < 45 ? side : Math.max(-5, Math.min(5, near * 4.5));
   if (boost && !globalThis.kartCut && t.wrapS(m.s - t.cutFrom + 25) < 60) lane = t.cutSide > 0 ? Math.min(lane, 0) : Math.max(lane, 0);
+  for (const r of t.ramps ?? []) {
+    if (!r.launch) continue;
+    const dLaunch = t.distAhead ? t.distAhead(m.s, r.s) : t.wrapS(r.s - m.s);
+    if (dLaunch >= 0 && dLaunch < 38) lane = Math.max(-4, Math.min(4, lane));
+  }
   let a = t.at(m.s + look, lane);
   if (cutting) {
     const u = (m.cut >= 0 ? m.cut : -toCut / t.cut.length) + (t.def.shortcut.boost ? 6 + m.v * 0.24 : look) / t.cut.length;

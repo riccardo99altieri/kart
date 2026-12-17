@@ -105,7 +105,11 @@ const NO_ERR = { x: 0, y: 0, z: 0, h: 0, mh: 0 };
  */
 function placeOf(k) {
   const e = k.err ?? NO_ERR;
-  return { x: k.x + e.x, y: k.y + k.gy + e.y, z: k.z + e.z, h: k.h + e.h, mh: k.mh + e.mh, gy: k.gy + e.y, roadA: k.roadA ?? k.h, roadSlope: k.roadSlope ?? 0 };
+  return {
+    x: k.x + e.x, y: k.y + k.gy + e.y, z: k.z + e.z,
+    h: k.h + e.h, mh: k.mh + e.mh, gy: k.gy + e.y,
+    roadA: k.roadA ?? k.h, roadSlope: k.roadSlope ?? 0, roadBank: k.roadBank ?? 0,
+  };
 }
 
 /** Targhetta col nome sopra il kart di un amico. */
@@ -168,6 +172,7 @@ export class RaceView {
     this.camA = player.h;
     this.camY = player.gy ?? 0;
     this.camDrift = 0;
+    this.camBank = 0;
     this.fov = 60;
     this.shake = 0;
     this.stormT = -1; // secondi dall'ultimo fulmine usato da chiunque; -1 = nessun lampo in corso
@@ -180,21 +185,21 @@ export class RaceView {
   savePrev() {
     for (const k of this.race.karts) {
       const p = placeOf(k);
-      this.store(`k${k.id}`, p.x, p.y, p.z, p.h, p.mh, p.gy, p.roadA, p.roadSlope);
+      this.store(`k${k.id}`, p.x, p.y, p.z, p.h, p.mh, p.gy, p.roadA, p.roadSlope, p.roadBank);
     }
     for (const l of this.race.lasers) this.store(`l${l.id}`, l.x, l.y, l.z, l.a);
   }
 
-  store(key, x, y, z, h, mh = h, gy = 0, roadA = h, roadSlope = 0) {
+  store(key, x, y, z, h, mh = h, gy = 0, roadA = h, roadSlope = 0, roadBank = 0) {
     const p = this.prev.get(key);
-    if (p) Object.assign(p, { x, y, z, h, mh, gy, roadA, roadSlope });
-    else this.prev.set(key, { x, y, z, h, mh, gy, roadA, roadSlope });
+    if (p) Object.assign(p, { x, y, z, h, mh, gy, roadA, roadSlope, roadBank });
+    else this.prev.set(key, { x, y, z, h, mh, gy, roadA, roadSlope, roadBank });
   }
 
-  pose(key, o, h, mh = h, gy = 0, roadA = h, roadSlope = 0) {
+  pose(key, o, h, mh = h, gy = 0, roadA = h, roadSlope = 0, roadBank = 0) {
     const p = this.prev.get(key);
     const a = this.alpha;
-    if (!p || Math.hypot(p.x - o.x, p.y - o.y, p.z - o.z) > 12) return { x: o.x, y: o.y, z: o.z, h, mh, gy, roadA, roadSlope };
+    if (!p || Math.hypot(p.x - o.x, p.y - o.y, p.z - o.z) > 12) return { x: o.x, y: o.y, z: o.z, h, mh, gy, roadA, roadSlope, roadBank };
     return {
       x: p.x + (o.x - p.x) * a,
       y: p.y + (o.y - p.y) * a,
@@ -204,6 +209,7 @@ export class RaceView {
       gy: p.gy + (gy - p.gy) * a,
       roadA: p.roadA + wrapAngle(roadA - p.roadA) * a,
       roadSlope: p.roadSlope + (roadSlope - p.roadSlope) * a,
+      roadBank: (p.roadBank ?? 0) + (roadBank - (p.roadBank ?? 0)) * a,
     };
   }
 
@@ -220,7 +226,7 @@ export class RaceView {
 
   kartPose(k) {
     const p = placeOf(k);
-    return this.pose(`k${k.id}`, p, p.h, p.mh, p.gy, p.roadA, p.roadSlope);
+    return this.pose(`k${k.id}`, p, p.h, p.mh, p.gy, p.roadA, p.roadSlope, p.roadBank);
   }
 
   /** Traduce gli eventi della simulazione in particelle e scossoni. */
@@ -534,7 +540,10 @@ export class RaceView {
       // la telecamera segue la quota interpolata della strada, e solo in parte i salti
       const yTarget = p.gy + (p.y - p.gy) * 0.75;
       this.camY = snap ? yTarget : this.camY + (yTarget - this.camY) * Math.min(1, 10 * dt);
-      cam.up.set(0, 1, 0);
+      const wantBank = !k.air && !k.flight ? (p.roadBank ?? 0) * 0.3 : 0;
+      this.camBank = snap ? wantBank : this.camBank + (wantBank - this.camBank) * (1 - Math.exp(-6 * dt));
+      const rx = Math.cos(this.camA), rz = -Math.sin(this.camA);
+      cam.up.set(rx * Math.sin(this.camBank), Math.cos(this.camBank), rz * Math.sin(this.camBank)).normalize();
       cam.position.set(
         p.x - sx * back + outX * 0.45 + (Math.random() - 0.5) * s,
         2.75 + this.camY + (Math.random() - 0.5) * s,

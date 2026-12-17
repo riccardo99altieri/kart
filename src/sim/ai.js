@@ -136,8 +136,10 @@ export function thinkAi(race, k, dt) {
   } else {
     // traiettoria: largo prima, all'interno nella curva (su piste larghe usa tutta la carreggiata)
     const wide = track.road > 12;
-    const maxLat = wide ? track.road - 3.5 : 6.4;
-    const laneScale = wide ? 1.65 : 0.6;
+    const bridge = track.isBridge?.(k.s);
+    const localRoad = track.roadHalfAt ? track.roadHalfAt(k.s) : track.road;
+    const maxLat = bridge ? Math.max(4.5, localRoad - 3.5) : (track.road > 9.5 ? track.road - 3.0 : 6.4);
+    const laneScale = wide ? 1.65 : (track.road > 9.5 ? 0.85 : 0.6);
     let lat = m.lane * laneScale + clamp(curve * 4.5, -5, 5);
     if (m.useCut && toCut < 45) lat = track.def.shortcut.boost ? 4 * track.cutSide : -5.5;
     // la rampa sospesa si apre di fianco alla pista: chi non la vuole resta dall'altra parte
@@ -148,6 +150,12 @@ export function thinkAi(race, k, dt) {
       lat = track.shortcutRamp.lat < 0 ? Math.max(lat, -8) : Math.min(lat, 8);
     }
     lat = avoid(race, k, lat, look, wide, maxLat);
+    // davanti a una rampa di lancio sul vuoto ci si allinea dritti al centro
+    for (const r of track.ramps ?? []) {
+      if (!r.launch) continue;
+      const dLaunch = distTo(r.s);
+      if (dLaunch >= 0 && dLaunch < 38) lat = clamp(lat, -4.5, 4.5);
+    }
     aim = track.at(k.s + look, clamp(lat, -maxLat, maxLat));
   }
 
@@ -223,7 +231,7 @@ function avoid(race, k, lat, look, wide = false, maxLat = 6.4) {
     const side = -dx * fz + dz * fx; // positivo = olio a destra
     if (Math.abs(side) < 2.6 && k.ai.skill > 0.45) return k.lat + (side > 0 ? -4 : 4);
   }
-  if (wide && k.ai.skill > 0.35) {
+  if ((wide || track.road > 9.5) && k.ai.skill > 0.35) {
     for (const o of race.obstacles ?? []) {
       if (o.broken > 0) continue;
       const dx = o.x - k.x, dz = o.z - k.z;
@@ -262,17 +270,17 @@ function avoid(race, k, lat, look, wide = false, maxLat = 6.4) {
       const side = Math.abs(-dx * fz + dz * fx);
       if (side < (wide ? 11 : 7) && f + side * 2 < bd) { bd = f + side * 2; best = b; }
     }
-    if (best) return track.locate(best.x, best.z, -1).lat;
+    if (best) return clamp(track.locate(best.x, best.z, -1).lat, -maxLat, maxLat);
   }
-  if (wide && k.ai.skill > 0.5 && track.pads?.length) {
+  if ((wide || track.road > 9.5) && k.ai.skill > 0.5 && track.pads?.length) {
     let bestPad = null, bd = 44;
     for (const p of track.pads) {
-      const f = p.s - k.s;
+      const f = track.distAhead ? track.distAhead(k.s, p.s) : p.s - k.s;
       if (f < 8 || f > 42) continue;
       const dLat = Math.abs(p.lat - k.lat);
       if (dLat < 9 && f + dLat * 2 < bd) { bd = f + dLat * 2; bestPad = p; }
     }
-    if (bestPad) return bestPad.lat;
+    if (bestPad) return clamp(bestPad.lat, -maxLat, maxLat);
   }
   return lat;
 }

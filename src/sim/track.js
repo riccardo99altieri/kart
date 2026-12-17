@@ -428,6 +428,39 @@ export function buildTrack(def) {
   const resolveS = (q) => (typeof q === 'number' ? q : (project(pts, ds, q).i - startIdx) * ds);
   const jumpGaps = (def.jumpGaps ?? []).map((g) => ({ from: resolveS(g.from), to: resolveS(g.to) }));
   const inJumpGap = (s) => jumpGaps.some((g) => s > g.from + 0.5 && s < g.to - 0.5);
+  const bridgeRanges = def.bridgeRanges ?? [];
+  const inBridge = (s) => {
+    const ws = wrapIndexS(s);
+    return bridgeRanges.some((r) => ws >= r.from && ws <= r.to);
+  };
+  const hasCustomLayout = !!(bridgeRanges.length || def.widthProfile || def.shoulderProfile);
+  for (let i = 0; i < n; i++) {
+    const si = (i - startIdx) * ds;
+    pts[i].rw = def.widthProfile ? def.widthProfile(si) : road;
+    const sh = def.shoulderProfile ? def.shoulderProfile(si) : { l: def.shoulder, r: def.shoulder };
+    pts[i].sl = sh.l;
+    pts[i].sr = sh.r;
+    pts[i].voidEdge = inBridge(si);
+  }
+  const smooth01 = (t) => { const u = clamp(t, 0, 1); return u * u * (3 - 2 * u); };
+  const bankAt = (s, lat) => {
+    if (!def.bankings?.length) return { dy: 0, bank: 0 };
+    const ws = wrapIndexS(s);
+    for (const b of def.bankings) {
+      if (ws < b.from || ws > b.to) continue;
+      let f = 1;
+      if (b.fadeIn > 0 && ws < b.from + b.fadeIn) f = smooth01((ws - b.from) / b.fadeIn);
+      else if (b.fadeOut > 0 && ws > b.to - b.fadeOut) f = smooth01((b.to - ws) / b.fadeOut);
+      const rw = def.widthProfile ? def.widthProfile(ws) : road;
+      const side = b.side ?? 1;
+      const signed = lat * side;
+      const u = clamp((signed + rw) / (2 * rw), 0, 1.35);
+      const dy = f * b.height * u * u;
+      const bank = f > 0 && u > 0 ? Math.atan((f * b.height * u) / rw) * side : 0;
+      return { dy, bank };
+    }
+    return { dy: 0, bank: 0 };
+  };
 
   // ---- griglie di distanza con segno (negativo = dentro) ----
   let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
@@ -473,9 +506,32 @@ export function buildTrack(def) {
       }
     }
   };
-  for (let i = 0; i < segCount; i++) {
-    if (inJumpGap((i + 0.5 - startIdx) * ds)) continue;
-    stamp(dMain, pts[i], pts[(i + 1) % n], 0);
+  if (hasCustomLayout) {
+    for (let i = 0; i < segCount; i++) {
+      const p = pts[i], q = pts[(i + 1) % n];
+      const sMid = (i + 0.5 - startIdx) * ds;
+      const rw = (p.rw + q.rw) / 2;
+      const sl = (p.sl + q.sl) / 2;
+      const sr = (p.sr + q.sr) / 2;
+      if (!inJumpGap(sMid)) {
+        stamp(dTar, p, q, rw);
+      }
+      if (p.voidEdge || q.voidEdge) {
+        stamp(dOther, p, q, rw);
+      } else if (inJumpGap(sMid)) {
+        stamp(dOther, p, q, rw + 1.2);
+      } else {
+        const off = (sr - sl) / 2;
+        const pa = { x: p.x - Math.cos(p.a) * off, z: p.z + Math.sin(p.a) * off };
+        const qb = { x: q.x - Math.cos(q.a) * off, z: q.z + Math.sin(q.a) * off };
+        stamp(dOther, pa, qb, rw + (sl + sr) / 2);
+      }
+    }
+  } else {
+    for (let i = 0; i < segCount; i++) {
+      if (inJumpGap((i + 0.5 - startIdx) * ds)) continue;
+      stamp(dMain, pts[i], pts[(i + 1) % n], 0);
+    }
   }
   if (cut) {
     // `band`: oltre il bordo della scorciatoia c'è il vuoto prima del muro, si può cadere.
@@ -532,8 +588,8 @@ export function buildTrack(def) {
   const dWall = new Float32Array(w * h);
   const dAsphalt = new Float32Array(w * h);
   for (let c = 0; c < dWall.length; c++) {
-    dAsphalt[c] = Math.min(dMain[c] - road, dTar[c]);
-    dWall[c] = Math.min(dMain[c] - wall, dOther[c]);
+    dAsphalt[c] = hasCustomLayout ? dTar[c] : Math.min(dMain[c] - road, dTar[c]);
+    dWall[c] = hasCustomLayout ? dOther[c] : Math.min(dMain[c] - wall, dOther[c]);
   }
   spread(dWall, w, h, far - wall, cell);
 
@@ -551,6 +607,23 @@ export function buildTrack(def) {
   const track = {
     def, pts, n, ds, length, road, wall, cut, cutHalf, cannon,
     open, startIdx, finishIdx, sMin, sMax, jumpGaps, inJumpGap,
+    bridgeRanges, isBridge: inBridge, bankAt,
+    hasWallAt: (s) => !def.noWalls && !inJumpGap(s) && !inBridge(s),
+    roadHalfAt(s) {
+      if (!def.widthProfile) return road;
+      const f = open ? clamp(s / ds + startIdx, 0, n - 1.0001) : track.wrapS(s) / ds;
+      const i = Math.floor(f) % n;
+      const t = f - Math.floor(f);
+      return pts[i].rw + (pts[(i + 1) % n].rw - pts[i].rw) * t;
+    },
+    shoulderAt(s) {
+      if (!def.shoulderProfile) return { l: def.shoulder, r: def.shoulder };
+      const f = open ? clamp(s / ds + startIdx, 0, n - 1.0001) : track.wrapS(s) / ds;
+      const i = Math.floor(f) % n;
+      const t = f - Math.floor(f);
+      const p = pts[i], q = pts[(i + 1) % n];
+      return { l: p.sl + (q.sl - p.sl) * t, r: p.sr + (q.sr - p.sr) * t };
+    },
     noWalls: !!def.noWalls,
     barriers: [...(def.barriers ?? [])],
     ramps: [...(def.ramps ?? [])],
@@ -587,19 +660,52 @@ export function buildTrack(def) {
         const endPt = s <= sMin + 0.5 ? pts[0] : pts[n - 1];
         endOk = Math.hypot(x - endPt.x, z - endPt.z) <= wall + 0.6;
       }
-      if (endOk && Math.abs(lat) <= wall + 0.4 && !track.inCannon(s) && !inJumpGap(s)) {
-        const y = track.heightAt(s);
-        if (y <= top + 4.5) return { y, cut: -1, s };
+      let local = null;
+      if (endOk && !track.inCannon(s) && !inJumpGap(s)) {
+        let onLocal = false;
+        if (hasCustomLayout) {
+          const rw = track.roadHalfAt(s);
+          if (inBridge(s)) {
+            onLocal = Math.abs(lat) <= rw + 0.4;
+          } else {
+            const sh = track.shoulderAt(s);
+            onLocal = (lat >= -(rw + sh.l + 0.4) && lat <= rw + sh.r + 0.4) || sample(dWall, x, z) <= 1.2;
+          }
+        } else {
+          onLocal = Math.abs(lat) <= wall + 0.4;
+        }
+        if (onLocal) {
+          const y = track.heightAt(s, lat);
+          if (y <= top + 4.5) local = { y, cut: -1, s };
+        }
       }
-      if (top === Infinity) return null;
-      // in volo: la strada più alta tra quelle che passano sotto
-      let best = null;
+      if (top === Infinity) return local;
+      if (local && !def.overpassBridgeJump) return local;
+      // in volo: la strada più alta tra quelle che passano sotto (o ponte raggiungibile col salto)
+      let best = local;
       for (let i = 0; i < n; i++) {
         const p = pts[i];
         const si = (i - startIdx) * ds;
-        const d2 = (p.x - x) ** 2 + (p.z - z) ** 2;
-        if (d2 > (wall + 0.4) ** 2 || p.y > top + 4.5 || track.inCannon(si) || inJumpGap(si)) continue;
-        if (!best || p.y > best.y) best = { y: p.y, cut: -1, s: si, i };
+        if (track.inCannon(si) || inJumpGap(si)) continue;
+        const maxW = (hasCustomLayout ? (p.voidEdge ? p.rw : p.rw + Math.max(p.sl, p.sr)) : wall) + 0.4;
+        if (hasCustomLayout) {
+          const dx = x - p.x, dz = z - p.z;
+          const along = dx * Math.sin(p.a) + dz * Math.cos(p.a);
+          if (Math.abs(along) > ds * 1.1) continue;
+          const perp = -dx * Math.cos(p.a) + dz * Math.sin(p.a);
+          if (Math.abs(perp) > maxW) continue;
+        } else {
+          const d2 = (p.x - x) ** 2 + (p.z - z) ** 2;
+          if (d2 > maxW * maxW) continue;
+        }
+        const distS = open ? Math.abs(si - s) : Math.min(Math.abs(si - s), length - Math.abs(si - s));
+        const remote = distS > 40;
+        const candY = p.y;
+        const limit = remote && def.overpassBridgeJump ? top + 0.35 : top + 4.5;
+        if (candY > limit) continue;
+        if (!best || candY > best.y + (remote ? 0.5 : 0)) {
+          best = remote ? { y: candY, cut: -1, s: si, i } : { y: candY, cut: -1, s: si };
+        }
       }
       return best;
     },
@@ -638,22 +744,25 @@ export function buildTrack(def) {
       const t = f - Math.floor(f);
       const p = pts[i], q = pts[(i + 1) % n];
       const a = p.a + wrapAngle(q.a - p.a) * t;
+      const baseY = p.y + (q.y - p.y) * t;
+      const dy = def.bankings ? bankAt(s, lat).dy : 0;
       return {
         x: p.x + (q.x - p.x) * t - Math.cos(a) * lat,
         z: p.z + (q.z - p.z) * t + Math.sin(a) * lat,
-        y: p.y + (q.y - p.y) * t,
+        y: baseY + dy,
         a,
         k: p.k,
       };
     },
 
     /** Quota della strada a distanza s dal traguardo. */
-    heightAt(s) {
-      if (main.flat) return 0;
+    heightAt(s, lat = 0) {
+      const dy = def.bankings ? bankAt(s, lat).dy : 0;
+      if (main.flat) return dy;
       const f = open ? clamp(s / ds + startIdx, 0, n - 1.0001) : track.wrapS(s) / ds;
       const i = Math.floor(f) % n;
       const t = f - Math.floor(f);
-      return pts[i].y + (pts[(i + 1) % n].y - pts[i].y) * t;
+      return pts[i].y + (pts[(i + 1) % n].y - pts[i].y) * t + dy;
     },
 
     /** Angolo totale di curva nei prossimi `dist` metri (positivo = destra). */
@@ -770,18 +879,19 @@ export function buildTrack(def) {
     },
 
     /** Orientamento e pendenza della strada al punto (s, cutT), senza sconfinare nel cannone. */
-    roadFrame(s, cutT = -1) {
+    roadFrame(s, cutT = -1, lat = 0) {
       if (cutT >= 0 && cut) {
         const a = track.cutAt(cutT).a;
-        if (cut.flat || cut.length <= 0) return { slope: 0, a };
+        if (cut.flat || cut.length <= 0) return { slope: 0, a, bank: 0 };
         const du = 2 / cut.length;
         const t0 = clamp(cutT - du, 0, 1), t1 = clamp(cutT + du, 0, 1);
         const chord = (t1 - t0) * cut.length;
         const slope = chord > 1e-3 ? Math.atan2(track.cutAt(t1).y - track.cutAt(t0).y, chord) : 0;
-        return { slope, a };
+        return { slope, a, bank: 0 };
       }
       const a = track.at(s).a;
-      if (main.flat) return { slope: 0, a };
+      const bank = def.bankings ? bankAt(s, lat).bank : 0;
+      if (main.flat && !def.bankings) return { slope: 0, a, bank: 0 };
       let s0 = open ? Math.max(sMin, s - 2) : s - 2;
       let s1 = open ? Math.min(sMax, s + 2) : s + 2;
       if (cannon && !track.inCannon(s)) {
@@ -792,7 +902,7 @@ export function buildTrack(def) {
         else if (dFrom < 2 + pad) { s0 = cannon.to + pad; s1 = s0 + 4; }
       }
       const span = Math.max(1e-3, s1 - s0);
-      return { slope: Math.atan2(track.heightAt(s1) - track.heightAt(s0), span), a };
+      return { slope: Math.atan2(track.heightAt(s1, lat) - track.heightAt(s0, lat), span), a, bank };
     },
 
     /**
@@ -910,14 +1020,31 @@ export function buildTrack(def) {
     return { ...e, waypoints, r: e.r ?? 2.8, speed: e.speed ?? 6 };
   });
 
-  // blocchi strumento: file trasversali sulla strada e singoli nella scorciatoia
+  // blocchi strumento: file trasversali sulla strada, singoli fuori pista/in aria e nella scorciatoia
   track.boxes = [];
   for (const row of def.boxRows) {
-    const s = row.at ? sOf(row.at) + (row.ds ?? 0) : row.s;
-    for (const lat of row.lats) {
-      const p = track.at(s, lat);
-      track.boxes.push({ x: p.x, y: p.y, z: p.z });
+    if (row.x !== undefined && row.z !== undefined) {
+      track.boxes.push({ x: row.x, y: row.y ?? 0, z: row.z });
+      continue;
     }
+    const s = row.at ? sOf(row.at) + (row.ds ?? 0) : row.s;
+    const nLat = row.lats.length;
+    row.lats.forEach((lat, idx) => {
+      const p = track.at(s, lat);
+      const box = { x: p.x, y: row.y ?? p.y, z: p.z };
+      if (row.aerial) box.aerial = true;
+      if (row.moving) {
+        box.moving = true;
+        box.baseX = p.x;
+        box.baseZ = p.z;
+        box.nx = -Math.cos(p.a);
+        box.nz = Math.sin(p.a);
+        box.moveAmp = row.moveAmp ?? 2.4;
+        box.moveSpeed = row.moveSpeed ?? 2.2;
+        box.movePhase = row.movePhase ?? (idx - (nLat - 1) / 2) * 0.45;
+      }
+      track.boxes.push(box);
+    });
   }
   for (const t of def.shortcut?.boxes ?? []) {
     const p = track.cutAt(t);

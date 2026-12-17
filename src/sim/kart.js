@@ -20,7 +20,7 @@ export function createKart(id, build, extra = {}) {
     omega: 0, // velocità angolare filtrata corrente (rad/s)
     slide: 0, // quanto il kart scivola (0-1): ingresso e uscita morbidi
     slope: 0, // pendenza longitudinale della strada (rad, solo per pitch visivo)
-    roadA: 0, roadSlope: 0, airCos: 1, // orientamento reale della strada sotto le ruote e coseno in salto
+    roadA: 0, roadSlope: 0, roadBank: 0, airCos: 1, // orientamento reale della strada sotto le ruote e coseno in salto
     boostT: 0, boostMul: 1, boostSafe: false, // boostSafe: ignora il fuoristrada
     spin: 0, immune: 0, shrink: 0, shrinkMax: 1,
     energy: 0, plane: 0, plug: 0, tyres: 0, hops: 0,
@@ -218,14 +218,16 @@ export function syncGround(k, track, { allowDrop = false } = {}) {
   if (track.roadFrame) {
     const fs = g && g.s !== undefined ? g.s : s;
     const fcut = g && g.cut >= 0 ? g.cut : cut;
-    const rf = track.roadFrame(fs, fcut);
+    const rf = track.roadFrame(fs, fcut, lat);
     k.roadA = rf.a;
     k.roadSlope = rf.slope;
+    k.roadBank = rf.bank ?? 0;
     const lim = track.pitch ?? 0.35;
     k.slope = clamp(rf.slope, -lim, lim);
   } else {
     k.roadA = k.h;
     k.roadSlope = 0;
+    k.roadBank = 0;
     k.slope = 0;
   }
   return { s, lat, cut, g, overVoid };
@@ -264,6 +266,11 @@ export function stepKart(k, track, dt, emit) {
   }
   const grip = DRIFT.grip + (DRIFT.gripDrift - DRIFT.grip) * k.slide;
   k.mh = wrapAngle(k.mh + wrapAngle(k.h - k.mh) * (1 - Math.exp(-grip * dt)));
+  if (!k.air && !k.flight && Math.abs(k.roadBank) > 0.02 && k.v > 8) {
+    const assist = Math.sin(k.roadBank) * 0.28 * dt;
+    k.mh = wrapAngle(k.mh + assist);
+    k.h = wrapAngle(k.h + assist);
+  }
 
   // --- velocità ---
   k.offroad = !k.air && !track.isRoad(k.x, k.z);
@@ -359,7 +366,7 @@ export function stepKart(k, track, dt, emit) {
   useRamps(k, track, emit);
   updateTrick(k, track, dt, emit);
   if (!overSea && !gr.overVoid) {
-    collideWalls(k, track, dt, emit);
+    collideWalls(k, track, dt, emit, gr.s);
     if (!k.air && !k.flight) gr = syncGround(k, track, { allowDrop: false });
   }
   // il cannone prende chi arriva da terra sulla pista: niente volo da chi cade dalla rampa turbo
@@ -524,6 +531,7 @@ function land(k, emit) {
     emit({ type: 'shockwave', kart: k.id, x: k.x, z: k.z });
     if (k.hops > 0) jump(k, emit);
   }
+  k.safe = null;
 }
 
 /** Rampa laterale: presa in corsa nel verso giusto, manda il kart in volo. */
@@ -656,9 +664,9 @@ function updateTrick(k, track, dt, emit) {
   }
 }
 
-function collideWalls(k, track, dt, emit) {
+function collideWalls(k, track, dt, emit, s = k.s) {
   const r = k.p.radius;
-  if (!track.noWalls) {
+  if (!track.noWalls && (!track.hasWallAt || track.hasWallAt(s))) {
     const d = track.wallDist(k.x, k.z);
     if (d > -r) bounce(k, track.wallNormal(k.x, k.z), d + r, emit);
   }
@@ -762,6 +770,7 @@ function stepPlane(k, track, dt, emit) {
     emit({ type: 'planeEnd', kart: k.id });
     // l'aereo finisce sopra il tratto del cannone: si prosegue in volo fino alla vetta
     if (track.inCannon?.(k.s)) startCannon(k, track, emit, true);
+    else if (track.inJumpGap?.(k.s)) k.vy = 12;
   }
 }
 
@@ -816,7 +825,10 @@ export function respawn(k, track, emit) {
       const c = track.cannon;
       if (c && track.wrapS(s - c.from + 6) < c.len + 6) s = c.from - 14;
       for (const g of track.jumpGaps ?? []) {
-        if (s > g.from - 16 && s < g.to + 8) s = g.from - 26;
+        const dFrom = track.open ? s - g.from : track.wrapS(s - g.from);
+        const span = track.open ? g.to - g.from : track.wrapS(g.to - g.from);
+        const dBefore = track.open ? g.from - s : track.wrapS(g.from - s);
+        if (dBefore < 16 || dFrom < span + 8) s = g.from - 26;
       }
       if (track.open) s = clamp(s, 0, track.length - 10);
       rs = track.wrapS(s);
@@ -832,12 +844,13 @@ export function respawn(k, track, emit) {
   }
   Object.assign(k, {
     x: p.x, z: p.z, y: 2.5, vy: 0, air: true, airCos: 1, h: p.a, mh: p.a, v: 6, ex: 0, ez: 0,
-    steer: 0, omega: 0, driftCmd: false, slope: 0, roadA: p.a, roadSlope: 0, slide: 0, spin: 0, stuck: 0, wrong: 0, hops: 0, immune: 1.5,
+    steer: 0, omega: 0, driftCmd: false, slope: 0, roadA: p.a, roadSlope: 0, roadBank: 0, slide: 0, spin: 0, stuck: 0, wrong: 0, hops: 0, immune: 1.5,
   });
   if (track.roadFrame) {
     const rf = track.roadFrame(rs, rcut);
     k.roadA = rf.a;
     k.roadSlope = rf.slope;
+    k.roadBank = rf.bank ?? 0;
     k.slope = clamp(rf.slope, -(track.pitch ?? 0.35), track.pitch ?? 0.35);
   }
   stopDrift(k);

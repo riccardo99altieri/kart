@@ -509,5 +509,140 @@ export const LUNGOLARGO = {
   ],
 };
 
-export const TRACKS = [EIGHT, ISLAND, PEAK, LUNGOLARGO, TEST_TRACK];
+const smoothstep01 = (t) => {
+  const u = Math.max(0, Math.min(1, t));
+  return u * u * (3 - 2 * u);
+};
+
+// --- Coppa 1, pista 5: Circuito Reale --------------------------------------
+// I giardini reali del castello e il ponte a spirale sospeso sopra un crepaccio altissimo.
+//   - N1: tornante a nord-est chiuso sul prato interno con cubo oggetto IB4 tagliabile.
+//   - N2/N3: castello reale al centro del giardino e spalti panoramici lungo il rettilineo.
+//   - N4/N5/N6: banchina esterna progressivamente allargata e grande curva parabolica con B2/B3/B4.
+//   - J3 + IB3: rampa a tutta larghezza che lancia oltre il crepaccio tra #29 e #30 verso i cubi in volo.
+//   - N7: passando sotto il ponte del crepaccio, con le Molle si può saltare sulla carreggiata sopra!
+//   - J2: rampa finale che riporta giù nel giardino reale verso il traguardo.
+
+export const ROYAL = {
+  id: 'reale',
+  name: 'Circuito Reale',
+  blurb: 'Giardini del castello, curva parabolica e ponte sospeso sul crepaccio. Con le molle puoi saltare sul ponte.',
+  theme: 'reale',
+  spline: true,
+  hasVoid: true,
+  overpassBridgeJump: true,
+  laps: 3,
+  roadHalf: 10.5,
+  shoulder: 7,
+  pitch: 0.45,
+  start: { x: 93.0, z: -17.0 },
+  path: [
+    { x: -133.0, z: 141.0, y: 7.0 },  // #1 spirale interna ovest (IB1 subito dopo)
+    { x: -96.0,  z: 134.0, y: 7.8 },  // #2 spirale interna sud-est
+    { x: -84.0,  z: 98.0,  y: 8.8 },  // #3 salita verso il sovrappasso
+    { x: -112.0, z: 66.5,  y: 9.65 }, // #4 impalcato del sovrappasso sopra #31->#32
+    { x: -143.5, z: 52.5,  y: 9.45 }, // #5 uscita sovrappasso
+    { x: -192.5, z: 73.5,  y: 9.0 },  // #6 spirale esterna nord-ovest
+    { x: -199.5, z: 126.0, y: 8.5 },  // #7 spirale esterna ovest
+    { x: -157.5, z: 178.5, y: 8.0 },  // #8 spirale esterna sud-ovest
+    { x: -77.0,  z: 178.5, y: 7.5 },  // #9 rettilineo di ritorno sul ponte (B1, J1)
+    { x: 34.5,   z: 69.5,  y: 5.0 },  // #10 stacco rampa J2 (salto #2 -> #11)
+    { x: 47.5,   z: 59.5,  y: 0.0 },  // #11 atterraggio nel giardino reale (IB2)
+    { x: 78.0,   z: 36.0,  y: 0.0 },  // #12 esse destra
+    { x: 75.5,   z: 6.0,   y: 0.0 },  // #13 esse sinistra verso SF1
+    { x: 96.0,   z: -21.0, y: 0.0 },  // #14 rettilineo traguardo SF1
+    { x: 112.0,  z: -44.0, y: 0.0 },  // #15 ingresso tornante N1
+    { x: 119.0,  z: -66.0, y: 0.0 },  // #16 apice est tornante N1
+    { x: 97.0,   z: -88.0, y: 0.0 },  // #17 apice nord tornante N1
+    { x: 66.5,   z: -78.0, y: 0.0 },  // #18
+    { x: 56.0,   z: -71.0, y: 0.0 },  // #19 uscita tornante N1
+    { x: 17.5,   z: -45.5, y: 0.0 },  // #20 rettilineo davanti al castello (N2, IB5)
+    { x: -73.5,  z: -80.5, y: 0.0 },  // #21 davanti agli spalti (N3) e Thwomp (E1)
+    { x: -101.5, z: -94.5, y: 0.0 },  // #22 ingresso curva parabolica (N4)
+    { x: -133.0, z: -94.5, y: 0.0 },  // #23 inizio curva parabolica (B2)
+    { x: -157.5, z: -73.5, y: 0.0 },  // #24 curva parabolica (IB6, N5)
+    { x: -168.0, z: -38.5, y: 0.0 },  // #25 apice curva parabolica (B3)
+    { x: -150.5, z: -14.0, y: 0.0 },  // #26 uscita curva parabolica (B4)
+    { x: -119.0, z: -7.5,  y: 0.0 },  // #27 rampa J4 e chiusura banchina (N6)
+    { x: -91.0,  z: -12.0, y: 0.0 },  // #28a raccordo verso il salto
+    { x: -73.5,  z: 0.0,   y: 0.0 },  // #28b allineamento sud verso J3
+    { x: -73.5,  z: 18.0,  y: 0.0 },  // #29 stacco J3 (salto #1 -> #30)
+    { x: -77.5,  z: 34.5,  y: 5.0 },  // #30 piano allargato d'atterraggio sul ponte
+    { x: -82.0,  z: 60.5,  y: 5.5 },  // #31 approccio sotto il sovrappasso (N7 Molle!)
+    { x: -140.0, z: 98.0,  y: 7.0 },  // #32 uscita sottopasso verso la spirale
+  ],
+  jumpGaps: [
+    { from: 544.5, to: 562.0 }, // #29 -> #30: salto sul ponte del crepaccio (J3)
+    { from: 1280.5, to: 1298.5 }, // #10 -> #11: salto giù nel giardino reale (J2)
+  ],
+  bridgeRanges: [{ from: 560.5, to: 1282.5 }],
+  widthProfile(s) {
+    if (s >= 560 && s < 596) {
+      return 10.5 + 3.3 * (1 - smoothstep01((s - 562) / 34));
+    }
+    return 10.5;
+  },
+  shoulderProfile(s) {
+    if (s >= 560.5 && s <= 1282.5) return { l: 0, r: 0 };
+    // restringimento progressivo verso la testata del ponte J3 e apertura dopo J2
+    let edgeMul = 1;
+    if (s >= 526 && s <= 560.5) edgeMul = 1 - smoothstep01((s - 526) / 19) * 0.85;
+    else if (s >= 1298 && s <= 1316) edgeMul = 0.15 + smoothstep01((s - 1298) / 18) * 0.85;
+    // N4 -> N6: banchina sinistra più ampia e progressiva nella parabolica
+    let extraL = 0;
+    if (s >= 300 && s < 345) extraL = 6.5 * smoothstep01((s - 300) / 45);
+    else if (s >= 345 && s <= 445) extraL = 6.5;
+    else if (s > 445 && s <= 488) extraL = 6.5 * (1 - smoothstep01((s - 445) / 43));
+    return { l: (7 + extraL) * edgeMul, r: 7 * edgeMul };
+  },
+  areas: [
+    // N1: prato interno del tornante #14-#19, chiuso verso l'esterno da guardrail continuo
+    { poly: [{ x: 94, z: -47.5 }, { x: 109, z: -63 }, { x: 95, z: -78 }, { x: 72, z: -69 }, { x: 66, z: -56.5 }] },
+  ],
+  bankings: [
+    { from: 315, to: 470, fadeIn: 35, fadeOut: 35, side: 1, height: 4.6 },
+  ],
+  pads: [
+    { s: 374, lat: 5.2, len: 7, half: 2.5, t: 1.2, mul: 1.36 }, // B2
+    { s: 412, lat: 3.8, len: 7, half: 2.5, t: 1.2, mul: 1.36 }, // B3
+    { s: 448, lat: 4.4, len: 7, half: 2.5, t: 1.2, mul: 1.36 }, // B4
+    { s: 1160, lat: 0, len: 7, half: 2.5, t: 1.2, mul: 1.36 },  // B1
+  ],
+  jumps: [
+    { s: 468, lat: 0, len: 6, half: 4.2, vy: 9.5, height: 1.6, box: true },                          // J4
+    { s: 539, lat: 0, len: 8, half: 10.5, vy: 16.5, minV: 30, height: 2.2, box: true, launch: true }, // J3
+    { s: 1176, lat: 0, len: 6, half: 4.5, vy: 10.0, height: 1.7, box: true },                        // J1
+    { s: 1275, lat: 0, len: 8, half: 10.5, vy: 11.5, minV: 26, height: 1.8, box: true, launch: true }, // J2
+  ],
+  enemies: [
+    { kind: 'thwomp', s: 256, lat: 0, r: 3.0, hoverH: 7.5, triggerR: 20, interval: 2.5, phaseOffset: 0 }, // E1
+  ],
+  boxRows: [
+    { x: 85, z: -58, y: 0 },                                                                                // IB4 (scorciatoia N1)
+    { s: 196, lats: [-6.6, -2.2, 2.2, 6.6] },                                                               // IB5
+    { s: 392, lats: [-7.6, -3.8, 0, 3.8, 7.6] },                                                            // IB6
+    { s: 553, lats: [-6.8, -3.4, 0, 3.4, 6.8], y: 4.2, aerial: true, moving: true, moveAmp: 2.4, moveSpeed: 2.2 }, // IB3
+    { s: 722, lats: [-7.6, -3.8, 0, 3.8, 7.6] },                                                            // IB1
+    { s: 1312, lats: [-7.6, -3.8, 0, 3.8, 7.6] },                                                           // IB2
+  ],
+  landmarks: {
+    castle: { x: 0, z: -4 },
+    stands: { x: -21, z: -91, a: Math.atan2(-35, 91) },
+    gardenRim: [
+      { x: -242, z: -38 },
+      { x: -200, z: 21 },
+      { x: -133, z: 21 },
+      { x: -42, z: 10.5 },
+      { x: -3.5, z: 21 },
+      { x: 87.5, z: 94.5 },
+      { x: 175, z: -3.5 },
+      { x: 185.5, z: -122.5 },
+      { x: -28, z: -189 },
+      { x: -66.5, z: -178.5 },
+      { x: -185.5, z: -150.5 },
+    ],
+  },
+};
+
+export const TRACKS = [EIGHT, ISLAND, PEAK, LUNGOLARGO, ROYAL, TEST_TRACK];
 export const trackById = (id) => TRACKS.find((t) => t.id === id) ?? TRACKS[0];
