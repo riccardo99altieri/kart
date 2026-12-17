@@ -87,9 +87,11 @@ export const EIGHT = {
     { x: 88, z: -112, r: 28 },
     { x: 51, z: -88.3, r: 26 }, // di nuovo sul rettilineo del ponte
   ],
-  // il prato dentro al giro di sopra: si taglia, ma rallenta
   areas: [
-    { from: 700, to: 915, lat0: 12, lat1: 26 },
+    // il prato dentro al giro di sopra: si taglia, ma rallenta
+    { from: 680, to: 935, lat0: 10, lat1: 20, taper: 30 },
+    // uscita dello sterrato: lo spigolo tra i due guardrail è smussato, si rientra senza toccarlo
+    { poly: [{ x: 45, z: 126 }, { x: 52, z: 110 }, { x: 56, z: 106 }, { x: 64, z: 118 }, { x: 60, z: 127 }] },
   ],
   barriers: [
     // pareti della galleria sotto il ponte: fermano chi passa di sotto, non chi passa sopra
@@ -602,7 +604,8 @@ export const ROYAL = {
   },
   areas: [
     // N1: prato interno del tornante #14-#19, chiuso verso l'esterno da guardrail continuo
-    { poly: [{ x: 94, z: -47.5 }, { x: 109, z: -63 }, { x: 95, z: -78 }, { x: 72, z: -69 }, { x: 66, z: -56.5 }] },
+    // (gli spigoli stanno dentro la banchina, così l'imbocco si apre a cuneo e non c'è nulla da urtare)
+    { poly: [{ x: 80, z: -52.5 }, { x: 86, z: -37 }, { x: 109, z: -63 }, { x: 95, z: -78 }, { x: 72, z: -69 }, { x: 66, z: -56.5 }] },
   ],
   bankings: [
     { from: 315, to: 470, fadeIn: 35, fadeOut: 35, side: 1, height: 4.6 },

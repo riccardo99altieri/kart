@@ -361,6 +361,42 @@ function spread(grid, w, h, cap, cell = CELL) {
   }
 }
 
+/**
+ * Dove due zone percorribili si toccano (banchina e prato, pista e scorciatoia) il minimo tra le
+ * loro distanze vale quasi zero anche in mezzo all'area comune: un muro invisibile sulla cucitura.
+ * Qui la distanza interna si ricalcola dal bordo vero, quello tra dentro e fuori.
+ */
+function healSeams(grid, w, h, cell) {
+  const REACH = 6; // oltre, dal muro si è lontani comunque
+  const seam = [];
+  for (let j = 0; j < h - 1; j++) {
+    for (let i = 0; i < w - 1; i++) {
+      const c = j * w + i;
+      const q = [[i, j, grid[c]], [i + 1, j, grid[c + 1]], [i + 1, j + 1, grid[c + w + 1]], [i, j + 1, grid[c + w]]];
+      const cross = [];
+      for (let k = 0; k < 4; k++) {
+        const a = q[k], b = q[(k + 1) % 4];
+        if (a[2] < 0 === b[2] < 0) continue;
+        const t = a[2] / (a[2] - b[2]);
+        cross.push({ x: a[0] + (b[0] - a[0]) * t, z: a[1] + (b[1] - a[1]) * t });
+      }
+      for (let k = 0; k + 1 < cross.length; k += 2) seam.push([cross[k], cross[k + 1]]);
+    }
+  }
+  const R = REACH / cell;
+  const d = new Float32Array(grid.length).fill(R);
+  for (const [a, b] of seam) {
+    const i1 = Math.min(w - 1, Math.ceil(Math.max(a.x, b.x) + R)), j1 = Math.min(h - 1, Math.ceil(Math.max(a.z, b.z) + R));
+    for (let j = Math.max(0, Math.floor(Math.min(a.z, b.z) - R)); j <= j1; j++) {
+      for (let i = Math.max(0, Math.floor(Math.min(a.x, b.x) - R)); i <= i1; i++) {
+        const c = j * w + i;
+        if (grid[c] < 0) d[c] = Math.min(d[c], segDist(i, j, a, b).d);
+      }
+    }
+  }
+  for (let c = 0; c < grid.length; c++) if (grid[c] < 0) grid[c] = Math.min(grid[c], -d[c] * cell);
+}
+
 /** Punto della linea centrale più vicino (in pianta): indice, distanza s e scostamento laterale. */
 function project(pts, ds, q, from = 0, count = pts.length) {
   const n = pts.length;
@@ -400,6 +436,13 @@ function cannonArc(def, pts, ds, length) {
     if (d <= len) pts[i].y = arc(d / len);
   }
   return { from: s0, to: s1 % length, len, time: def.time ?? 3, arc, slope: (u) => (A - 2 * B * u) / len };
+}
+
+/** Larghezza di una fascia a distanza t: con `taper` si apre e si chiude a cuneo, senza muri di testa. */
+export function areaBand(a, t) {
+  const f = a.taper ? clamp(Math.min(t - a.from, a.to - t) / a.taper, 0, 1) : 1;
+  const lat1 = a.lat0 + (a.lat1 - a.lat0) * f;
+  return { lo: Math.min(a.lat0, lat1), hi: Math.max(a.lat0, lat1), mid: (a.lat0 + lat1) / 2, half: Math.abs(lat1 - a.lat0) / 2 };
 }
 
 export function buildTrack(def) {
@@ -563,11 +606,11 @@ export function buildTrack(def) {
       if (a.poly) { stampPoly(grid, a.poly, (a.half ?? 0) + pad); continue; }
       if (a.from !== undefined) {
         // fascia in coordinate di pista: da s `from` a s `to`, tra lat0 e lat1
-        const mid = (a.lat0 + a.lat1) / 2, half = Math.abs(a.lat1 - a.lat0) / 2 + pad;
-        let prev = raw(a.from, mid);
+        let prev = raw(a.from, areaBand(a, a.from).mid);
         for (let t = a.from + 3; t <= a.to + 2.9; t += 3) {
-          const q = raw(Math.min(t, a.to), mid);
-          stamp(grid, prev, q, half);
+          const band = areaBand(a, Math.min(t, a.to));
+          const q = raw(Math.min(t, a.to), band.mid);
+          stamp(grid, prev, q, band.half + pad);
           prev = q;
         }
         continue;
@@ -593,6 +636,7 @@ export function buildTrack(def) {
     dAsphalt[c] = hasCustomLayout ? dTar[c] : Math.min(dMain[c] - road, dTar[c]);
     dWall[c] = hasCustomLayout ? dOther[c] : Math.min(dMain[c] - wall, dOther[c]);
   }
+  healSeams(dWall, w, h, cell);
   spread(dWall, w, h, far - wall, cell);
 
   // fuori dalla griglia il valore del bordo continua a crescere: ci si allontana comunque

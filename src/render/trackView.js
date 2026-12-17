@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { segDist } from '../sim/track.js';
+import { areaBand, segDist } from '../sim/track.js';
 import { makeRng } from '../sim/util.js';
 import { FlatPaint, merge, part, toon } from './geo.js';
 import { buildMountainView, MOUNTAIN } from './mountainView.js';
@@ -174,7 +174,9 @@ export function buildTrackView(track) {
           strip(grass, p, q, lo > 0 ? lo : -hi - pad, lo > 0 ? hi + pad : -lo, i & 1 ? C.grass : C.grassB);
           strip(into, p, q, lo, hi, i & 1 ? C.road : C.roadB);
         } else {
-          strip(into, p, q, lo, hi, i & 1 ? C.grass : C.grassB);
+          const b0 = areaBand(a, t), b1 = areaBand(a, Math.min(t + 4, a.to));
+          const v = (o, l) => [o.x - Math.cos(o.a) * l, o.y, o.z + Math.sin(o.a) * l];
+          into.quad(v(p, b0.lo), v(q, b1.lo), v(q, b1.hi + 1), v(p, b0.hi + 1), i & 1 ? C.grass : C.grassB);
         }
       }
       continue;
