@@ -274,7 +274,8 @@ export class KartView {
       this.upVec.copy(_targetUp);
       this.hasUp = true;
     } else {
-      this.upVec.lerp(_targetUp, 1 - Math.exp(-14 * dt)).normalize();
+      // su una rampa l'assetto deve seguire subito il piano, o il muso ci entra dentro
+      this.upVec.lerp(_targetUp, 1 - Math.exp(-(!k.air && k.lift > 0 ? 120 : 14) * dt)).normalize();
     }
     this.root.quaternion.setFromUnitVectors(UP, this.upVec).multiply(_qYaw.setFromAxisAngle(UP, pose.h));
 
@@ -466,7 +467,7 @@ export class KartView {
     this.boostMat.color.set(k.boostMul > 1.35 ? '#ff6a1f' : '#3aa8ff');
     this.coreMat.color.set('#fff4c4');
 
-    const gy = pose.gy ?? 0;
+    const gy = k.air || k.flight || flying ? (pose.gy ?? 0) + (k.lift || 0) : pose.y;
     const airY = Math.max(0, pose.y - gy) + hopY;
     const ra = pose.roadA ?? k.roadA ?? pose.h;
     const rs = pose.roadSlope ?? k.roadSlope ?? k.slope ?? 0;

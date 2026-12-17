@@ -9,6 +9,7 @@ export function createKart(id, build, extra = {}) {
     name: '', color: 0, isPlayer: false, ai: null, ...extra,
     x: 0, y: 0, z: 0, vy: 0, // y = altezza SOPRA la strada; gy = quota della strada
     gy: 0,
+    lift: 0, // altezza della rampa sotto le ruote: a terra y = lift
     h: 0, // dove guarda il muso
     mh: 0, // dove sta andando davvero
     v: 0,
@@ -180,6 +181,18 @@ function updateDrift(k, dt, emit) {
   }
 }
 
+const RAMP_DROP = 0.3; // sotto questo scalino si scende senza staccare le ruote
+const RAMP_STEP = 0.5; // scalino che si riesce a salire: più in alto il fianco della rampa è un muro
+const RAMP_SIDE = 1.2; // profondità del fianco solido
+
+/** La rampa che regge il kart, o null se ci passa solo di fianco (o dietro, contromano). */
+function rampUnder(k, track, gy) {
+  const q = track.rampAt?.(k.x, k.z, gy);
+  if (!q) return null;
+  const low = k.y < q.lift - RAMP_STEP && !q.ramp.launch;
+  return low && (q.out > -RAMP_SIDE || q.along > q.ramp.len - RAMP_SIDE) ? null : q;
+}
+
 /** Quanti metri si cade nel vuoto prima di essere rimessi in pista. */
 const VOID_DROP = 24;
 
@@ -215,6 +228,10 @@ export function syncGround(k, track, { allowDrop = false } = {}) {
   if (k.air) k.y += k.gy - gy; // in volo la quota assoluta non deve saltare
   k.gy = gy;
   k.void = overVoid; // per la grafica: niente ombra sopra il vuoto
+  const ramp = overVoid || k.flight ? null : rampUnder(k, track, gy);
+  k.lift = ramp ? ramp.lift : 0;
+  // salendo si segue il piano inclinato; se invece finisce sotto le ruote, ci pensa `leaveRamp`
+  if (!k.air && !k.flight && k.plane <= 0 && k.lift >= k.y - RAMP_DROP) k.y = k.lift;
   if (track.roadFrame) {
     const fs = g && g.s !== undefined ? g.s : s;
     const fcut = g && g.cut >= 0 ? g.cut : cut;
@@ -222,8 +239,12 @@ export function syncGround(k, track, { allowDrop = false } = {}) {
     k.roadA = rf.a;
     k.roadSlope = rf.slope;
     k.roadBank = rf.bank ?? 0;
+    if (ramp) {
+      k.roadA = ramp.ramp.dir;
+      k.roadSlope = Math.atan(Math.tan(rf.slope) * Math.cos(wrapAngle(ramp.ramp.dir - rf.a)) + ramp.slope);
+    }
     const lim = track.pitch ?? 0.35;
-    k.slope = clamp(rf.slope, -lim, lim);
+    k.slope = clamp(k.roadSlope, -lim, lim);
   } else {
     k.roadA = k.h;
     k.roadSlope = 0;
@@ -273,12 +294,12 @@ export function stepKart(k, track, dt, emit) {
   }
 
   // --- velocità ---
-  k.offroad = !k.air && !track.isRoad(k.x, k.z);
+  k.offroad = !k.air && k.lift <= 0 && !track.isRoad(k.x, k.z);
   const boosting = k.boostT > 0;
   const safe = k.energy > 0 || k.tyres > 0 || (boosting && k.boostSafe);
   let target = k.p.vmax;
   target *= 1 + (DRIFT.speedMul - 1) * k.slide;
-  if (!k.air && Math.abs(k.roadSlope) > 0.02) {
+  if (!k.air && k.lift <= 0 && Math.abs(k.roadSlope) > 0.02) {
     const onBoostCut = k.cut >= 0 && !!track.def?.shortcut?.boost;
     if (!onBoostCut) {
       const eff = Math.sin(k.roadSlope) * Math.cos(wrapAngle(k.mh - k.roadA));
@@ -335,6 +356,7 @@ export function stepKart(k, track, dt, emit) {
     k.airCos = Math.cos(k.roadSlope || 0);
     k.vy = 0;
   }
+  if (!k.air && k.plane <= 0 && k.y > k.lift + RAMP_DROP) leaveRamp(k, track, gr, emit);
   if (k.air) {
     // atterrando in volo su una scorciatoia interrata aggiorna la quota di riferimento prima del contatto
     if (!overSea && !track.hasVoid && track.cut && !track.cut.flat) {
@@ -350,7 +372,7 @@ export function stepKart(k, track, dt, emit) {
     if (gr.overVoid) {
       if (k.y < -VOID_DROP) return fall(k, track, emit);
     } else {
-      const floor = overSea ? track.seaY : 0;
+      const floor = overSea ? track.seaY : k.lift;
       if (k.y <= floor) {
         if (overSea) return splash(k, track, emit);
         land(k, emit);
@@ -363,7 +385,6 @@ export function stepKart(k, track, dt, emit) {
   } else if (!k.air && track.pads?.length) {
     usePads(k, track, emit, gr.s, gr.lat, gr.cut);
   }
-  useRamps(k, track, emit);
   updateTrick(k, track, dt, emit);
   if (!overSea && !gr.overVoid) {
     collideWalls(k, track, dt, emit, gr.s);
@@ -475,7 +496,7 @@ function stepFlight(k, track, dt, emit) {
   }
   if (f.u >= 1) {
     k.flight = null;
-    k.y = 0;
+    k.lift = 0;
     k.vy = 0;
     k.safe = null;
     land(k, emit);
@@ -513,7 +534,7 @@ function splash(k, track, emit) {
 }
 
 function land(k, emit) {
-  k.y = 0;
+  k.y = k.lift;
   k.vy = 0;
   k.air = false;
   k.airCos = 1;
@@ -534,35 +555,49 @@ function land(k, emit) {
   k.safe = null;
 }
 
-/** Rampa laterale: presa in corsa nel verso giusto, manda il kart in volo. */
-function useRamps(k, track, emit) {
-  if (k.air || k.spin > 0 || !track.ramps) return;
-  for (const r of track.ramps) {
-    if (k.v < (r.launch ? 4 : 12)) continue;
-    const dx = r.b.x - r.a.x, dz = r.b.z - r.a.z;
-    const len = Math.hypot(dx, dz) || 1;
-    const a = Math.atan2(dx, dz);
-    if (r.box) {
-      const ux = dx / len, uz = dz / len;
-      const vx = k.x - r.a.x, vz = k.z - r.a.z;
-      const along = vx * ux + vz * uz;
-      const perp = Math.abs(-vx * uz + vz * ux);
-      if (along < len * 0.45 || along > len + 1.5 || perp > r.half) continue;
-    } else {
-      const q = segDist(k.x, k.z, r.a, r.b);
-      if (q.d > r.half) continue;
+/**
+ * La rampa è finita sotto le ruote. Dal bordo alto, in corsa e nel verso giusto, si parte in
+ * volo; di lato o a passo d'uomo si cade e basta.
+ */
+function leaveRamp(k, track, gr, emit) {
+  const road = track.roadFrame(gr.s, gr.g ? gr.g.cut : gr.cut, gr.lat).slope;
+  const roadVy = k.v * Math.sin(road);
+  k.air = true;
+  k.airCos = Math.cos(road);
+  k.vy = Math.min(0, roadVy) * 0.55;
+  if (k.spin > 0) return;
+  const r = track.ramps.find((q) => {
+    const dx = k.x - q.a.x, dz = k.z - q.a.z;
+    const past = dx * q.ux + dz * q.uz - q.len;
+    return past > 0 && past < 3 && Math.abs(dx * q.uz - dz * q.ux) < q.half + 1 && Math.cos(wrapAngle(k.mh - q.dir)) > 0.45;
+  });
+  if (!r || k.v < (r.launch ? 4 : 12)) return;
+  k.v = Math.max(k.v, r.minV);
+  const push = r.vy * Math.min(1.35, k.v / 26);
+  k.vy += r.launch ? Math.max(r.vy, push) : push;
+  k.trickAir = true;
+  emit({ type: 'jump', kart: k.id });
+}
+
+/** I fianchi e la testata di una rampa sono solidi per chi ci arriva da terra: ci si scivola accanto. */
+function collideRamps(k, track, emit) {
+  const r = 0.75; // mezza carreggiata del kart
+  for (const q of track.ramps ?? []) {
+    if (q.launch) continue;
+    const dx = k.x - q.a.x, dz = k.z - q.a.z;
+    const along = dx * q.ux + dz * q.uz;
+    if (along < 0 || along > q.len + r) continue;
+    const perp = dx * q.uz - dz * q.ux;
+    const out = Math.abs(perp) - q.half;
+    if (out > r || k.y >= q.slope * Math.min(along, q.len) - RAMP_STEP) continue;
+    if (Math.abs(q.a.y + ((q.b.y - q.a.y) * along) / q.len - k.gy) > 2.5) continue;
+    if (along > q.len - RAMP_SIDE && Math.cos(wrapAngle(k.mh - q.dir)) < 0 && out < -0.3) {
+      bounce(k, { x: q.ux, z: q.uz }, q.len + r - along, emit);
+    } else if (along <= q.len && out > -RAMP_SIDE) {
+      const side = Math.sign(perp) * (r - out);
+      k.x += q.uz * side;
+      k.z -= q.ux * side;
     }
-    if (Math.cos(wrapAngle(k.mh - a)) < 0.45) continue; // la si prende solo nel verso del salto
-    if (r.minV && k.v < r.minV) k.v = r.minV;
-    k.air = true;
-    k.airCos = Math.cos(k.roadSlope || 0);
-    k.trickAir = true;
-    const roadVy = k.v * Math.sin(k.roadSlope || 0);
-    const scaleVy = (r.vy ?? 7) * Math.min(1.35, k.v / 26);
-    const baseVy = r.launch ? Math.max(r.vy ?? 7, scaleVy) : scaleVy;
-    k.vy = baseVy + Math.min(0, roadVy) * 0.55;
-    emit({ type: 'jump', kart: k.id });
-    return;
   }
 }
 
@@ -597,11 +632,8 @@ function findTrickZone(k, track, useCue = false) {
 function approachingRamp(k, track) {
   if (!track?.ramps?.length) return false;
   for (const r of track.ramps) {
-    const dx = r.b.x - r.a.x, dz = r.b.z - r.a.z;
-    const len = Math.hypot(dx, dz) || 1;
-    const ux = dx / len, uz = dz / len;
-    const a = Math.atan2(dx, dz);
-    if (Math.cos(wrapAngle(k.mh - a)) < 0.35) continue;
+    const { ux, uz, len } = r;
+    if (Math.cos(wrapAngle(k.mh - r.dir)) < 0.35) continue;
     const vx = k.x - r.a.x, vz = k.z - r.a.z;
     const along = vx * ux + vz * uz;
     const perp = Math.abs(-vx * uz + vz * ux);
@@ -666,6 +698,7 @@ function updateTrick(k, track, dt, emit) {
 
 function collideWalls(k, track, dt, emit, s = k.s) {
   const r = k.p.radius;
+  collideRamps(k, track, emit);
   if (!track.noWalls && (!track.hasWallAt || track.hasWallAt(s))) {
     const d = track.wallDist(k.x, k.z);
     if (d > -r) bounce(k, track.wallNormal(k.x, k.z), d + r, emit);
@@ -751,7 +784,7 @@ function stepPlane(k, track, dt, emit) {
     k.x += vx * dt;
     k.z += vz * dt;
   }
-  k.y += (1.5 - k.y) * Math.min(1, 8 * dt);
+  k.y += (1.5 + k.lift - k.y) * Math.min(1, 8 * dt);
   const d = track.wallDist(k.x, k.z);
   if (d > -k.p.radius) {
     const n = track.wallNormal(k.x, k.z);
@@ -843,7 +876,7 @@ export function respawn(k, track, emit) {
     k.gy = p.y ?? 0;
   }
   Object.assign(k, {
-    x: p.x, z: p.z, y: 2.5, vy: 0, air: true, airCos: 1, h: p.a, mh: p.a, v: 6, ex: 0, ez: 0,
+    x: p.x, z: p.z, y: 2.5, lift: 0, vy: 0, air: true, airCos: 1, h: p.a, mh: p.a, v: 6, ex: 0, ez: 0,
     steer: 0, omega: 0, driftCmd: false, slope: 0, roadA: p.a, roadSlope: 0, roadBank: 0, slide: 0, spin: 0, stuck: 0, wrong: 0, hops: 0, immune: 1.5,
   });
   if (track.roadFrame) {

@@ -1296,3 +1296,57 @@ test('Circuito Reale: curva parabolica N5, banchine progressive N4/N6, prato chi
   run(rE1, 0.5);
   assert.equal(kE1.stats.hits, 1, 'urto contro Thwomp E1 causa testacoda');
 });
+
+test('rampe: il kart sale sul piano che si vede, stacca dal bordo e atterra in pista, su tutti i circuiti', () => {
+  for (const def of TRACKS) {
+    const t = buildTrack(def);
+    for (const r of t.ramps) {
+      for (const v of [20, 32, 43]) {
+        const k = moving();
+        const race = createRace({ track: t, karts: [k], seed: 1, countdown: 0 });
+        race.boxes.length = race.obstacles.length = race.enemies.length = 0;
+        const x = r.a.x - r.ux * 6, z = r.a.z - r.uz * 6;
+        const loc = t.locate(x, z);
+        Object.assign(k, { x, z, gy: t.heightAt(loc.s, loc.lat), h: r.dir, mh: r.dir, s: loc.s, prog: loc.s, v, idx: loc.i });
+        const tag = `${def.id}, rampa a ${Math.round(r.s)} m, ${v} m/s`;
+        let off = null, landed = false;
+        run(race, 2.5, () => {
+          const along = (k.x - r.a.x) * r.ux + (k.z - r.a.z) * r.uz;
+          if (off === null && along > 1 && along < r.len) {
+            assert.ok(!k.air, `${tag}: staccato prima del bordo`);
+            assert.ok(Math.abs(k.y - r.slope * along) < 0.02, `${tag}: a ${along.toFixed(1)} m è a ${k.y.toFixed(2)} m invece che a ${(r.slope * along).toFixed(2)}`);
+          }
+          if (off === null && k.air) off = along;
+          else if (off !== null && !k.air) landed = true;
+        });
+        assert.ok(off > r.len && off < r.len + 1.2, `${tag}: stacco a ${off}`);
+        assert.ok(landed, `${tag}: non è atterrato`);
+      }
+    }
+  }
+});
+
+test('rampe: di fianco sono solide e non frenano, da ferme o colpiti non lanciano', () => {
+  const peak = buildTrack(PEAK);
+  const r = peak.ramps[0];
+  const put = (along, perp, a, v) => {
+    const k = moving();
+    const race = createRace({ track: peak, karts: [k], seed: 1, countdown: 0 });
+    race.boxes.length = 0;
+    const x = r.a.x + r.ux * along + r.uz * perp, z = r.a.z + r.uz * along - r.ux * perp;
+    const loc = peak.locate(x, z);
+    Object.assign(k, { x, z, gy: peak.heightAt(loc.s, loc.lat), h: a, mh: a, s: loc.s, prog: loc.s, v, idx: loc.i });
+    return [race, k];
+  };
+  // striscia sul fianco alto puntando un po' verso la rampa
+  const [race, k] = put(r.len * 0.75, r.half + 0.9, r.dir + 0.2, 30);
+  run(race, 0.1, () => {
+    const along = (k.x - r.a.x) * r.ux + (k.z - r.a.z) * r.uz;
+    if (along < r.len) assert.ok(Math.abs((k.x - r.a.x) * r.uz - (k.z - r.a.z) * r.ux) > r.half + 0.7, 'non deve entrare nel fianco');
+  });
+  assert.ok(!k.air && k.v > 29, `v=${k.v}`);
+  // a passo d'uomo si cade giù dal bordo senza volo
+  const [slow, s] = put(r.len * 0.6, 0, r.dir, 4);
+  const ev = run(slow, 0.8);
+  assert.ok(!ev.some((e) => e.type === 'jump') && !s.air);
+});

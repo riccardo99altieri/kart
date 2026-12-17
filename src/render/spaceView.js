@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { makeRng } from '../sim/util.js';
 import { FlatPaint, merge, part, toon } from './geo.js';
+import { rampParts } from './rampView.js';
 
 // Tema "spazio": carreggiata d'oro fluttuante nel cosmo, senza barriere ai lati.
 // Nello sfondo: cielo stellato, bande nebulosa, pianeti ad anelli, lune e asteroidi.
@@ -334,36 +335,7 @@ export function buildSpaceView(track) {
 
   // --- rampe di lancio J1, J2, J3 ---
   for (const r of track.ramps) {
-    const len = Math.hypot(r.b.x - r.a.x, r.b.z - r.a.z);
-    const mx = (r.a.x + r.b.x) / 2, mz = (r.a.z + r.b.z) / 2;
-    const ya = r.a.y ?? 0, yb = r.b.y ?? 0;
-    const yaw = Math.atan2(r.b.x - r.a.x, r.b.z - r.a.z);
-    const pitch = Math.atan2(yb - ya, len);
-    const hw = r.half, h = r.height ?? 1.8;
-    const v = [];
-    const tri = (...q) => v.push(...q.flat());
-    const A = [-hw, 0, -len / 2], B = [hw, 0, -len / 2], D = [-hw, h, len / 2], E = [hw, h, len / 2];
-    const A2 = [-hw, 0, len / 2], B2 = [hw, 0, len / 2];
-    tri(A, D, B); tri(B, D, E);
-    tri(A2, B2, E); tri(A2, E, D);
-    tri(A, A2, D); tri(B, E, B2);
-    const wedge = new THREE.BufferGeometry();
-    wedge.setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
-    wedge.computeVertexNormals();
-    const frame = new THREE.Matrix4().compose(
-      new THREE.Vector3(mx, (ya + yb) / 2, mz),
-      new THREE.Quaternion().setFromEuler(new THREE.Euler(-pitch, yaw, 0, 'YXZ')),
-      new THREE.Vector3(1, 1, 1),
-    );
-    solid.push(part(wedge, r.launch ? '#ff8a1f' : '#ffd21f').applyMatrix4(frame));
-    const stripes = Math.max(3, Math.round(hw / 2.2));
-    for (let k = -stripes; k <= stripes; k++) {
-      const lx = (k / (stripes + 0.5)) * hw;
-      solid.push(part(new THREE.BoxGeometry(0.65, 0.08, len * 0.72), r.launch ? '#27c6f5' : '#ff5a1f', {
-        p: [lx, h * 0.54, 0.12],
-        r: [-Math.atan2(h, len), 0, 0],
-      }).applyMatrix4(frame));
-    }
+    solid.push(...rampParts(track, r, { color: r.launch ? '#ff8a1f' : '#ffd21f', accent: r.launch ? '#27c6f5' : '#ff5a1f', stripes: 2 * Math.max(3, Math.round(r.half / 2.2)) + 1 }));
   }
 
   // --- piloni faro all'atterraggio oltre il gap ---

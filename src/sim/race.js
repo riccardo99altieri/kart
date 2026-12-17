@@ -84,7 +84,7 @@ function shockwaves(race) {
     e.done = true;
     const me = race.karts[e.kart];
     for (const k of race.karts) {
-      if (k !== me && k.y < 1.5 && Math.hypot(k.x - e.x, k.z - e.z) < ITEM.spring.radius) hitKart(k, race.emit, me, 'shockwave');
+      if (k !== me && k.y - k.lift < 1.5 && Math.hypot(k.x - e.x, k.z - e.z) < ITEM.spring.radius) hitKart(k, race.emit, me, 'shockwave');
     }
     hitHazardsByShockwave(race, e);
   }

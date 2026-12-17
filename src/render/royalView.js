@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { wallLoops } from './trackView.js';
 import { makeRng } from '../sim/util.js';
 import { FlatPaint, merge, part, toon } from './geo.js';
+import { rampParts } from './rampView.js';
 
 // Tema "reale": giardino curatissimo del castello, grande curva parabolica e ponte
 // sospeso sopra un crepaccio altissimo.
@@ -436,42 +437,14 @@ function structures(track, C) {
 
   // --- 1. rampe di lancio J1..J4 ---
   for (const r of track.ramps) {
-    const len = Math.hypot(r.b.x - r.a.x, r.b.z - r.a.z);
-    const mx = (r.a.x + r.b.x) / 2, mz = (r.a.z + r.b.z) / 2;
-    const ya = r.a.y ?? 0, yb = r.b.y ?? 0;
-    const yaw = Math.atan2(r.b.x - r.a.x, r.b.z - r.a.z);
-    const pitch = Math.atan2(yb - ya, len);
-    const hw = r.half, h = r.height ?? 1.6;
-    const v = [];
-    const tri = (...q) => v.push(...q.flat());
-    const A = [-hw, 0, -len / 2], B = [hw, 0, -len / 2], D = [-hw, h, len / 2], E = [hw, h, len / 2];
-    const A2 = [-hw, 0, len / 2], B2 = [hw, 0, len / 2];
-    tri(A, D, B); tri(B, D, E);
-    tri(A2, B2, E); tri(A2, E, D);
-    tri(A, A2, D); tri(B, E, B2);
-    const wedge = new THREE.BufferGeometry();
-    wedge.setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
-    wedge.computeVertexNormals();
-    const frame = new THREE.Matrix4().compose(
-      new THREE.Vector3(mx, (ya + yb) / 2, mz),
-      new THREE.Quaternion().setFromEuler(new THREE.Euler(-pitch, yaw, 0, 'YXZ')),
-      new THREE.Vector3(1, 1, 1),
-    );
-    solid.push(part(wedge, r.launch ? '#ff8a1f' : '#ffd21f').applyMatrix4(frame));
-    const stripes = Math.max(3, Math.round(hw / 2.2));
-    for (let k = -stripes; k <= stripes; k++) {
-      const lx = (k / (stripes + 0.5)) * hw;
-      solid.push(part(new THREE.BoxGeometry(0.65, 0.08, len * 0.72), r.launch ? '#ffd21f' : '#ff5a1f', {
-        p: [lx, h * 0.54, 0.12],
-        r: [-Math.atan2(h, len), 0, 0],
-      }).applyMatrix4(frame));
-    }
-    if (r.launch) {
-      for (const sx of [-1, 1]) {
-        solid.push(part(new THREE.CylinderGeometry(0.55, 0.75, 5.5, 8), C.stone, { p: [sx * (hw + 1.1), 2.75, len * 0.3] }).applyMatrix4(frame));
-        solid.push(part(new THREE.ConeGeometry(0.95, 1.8, 8), C.crimson, { p: [sx * (hw + 1.1), 6.2, len * 0.3] }).applyMatrix4(frame));
-        solid.push(part(new THREE.SphereGeometry(0.35, 8, 6), C.gold, { p: [sx * (hw + 1.1), 7.25, len * 0.3] }).applyMatrix4(frame));
-      }
+    solid.push(...rampParts(track, r, { color: r.launch ? '#ff8a1f' : '#ffd21f', accent: r.launch ? '#ffd21f' : '#ff5a1f', stripes: 2 * Math.max(3, Math.round(r.half / 2.2)) + 1 }));
+    if (!r.launch) continue;
+    for (const sx of [-1, 1]) {
+      const along = r.len * 0.8, w = sx * (r.half + 1.1);
+      const x = r.a.x + r.ux * along + r.uz * w, z = r.a.z + r.uz * along - r.ux * w, y = r.a.y + (r.b.y - r.a.y) * 0.8;
+      solid.push(part(new THREE.CylinderGeometry(0.55, 0.75, 5.5, 8), C.stone, { p: [x, y + 2.75, z] }));
+      solid.push(part(new THREE.ConeGeometry(0.95, 1.8, 8), C.crimson, { p: [x, y + 6.2, z] }));
+      solid.push(part(new THREE.SphereGeometry(0.35, 8, 6), C.gold, { p: [x, y + 7.25, z] }));
     }
   }
 

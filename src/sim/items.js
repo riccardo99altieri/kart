@@ -211,6 +211,7 @@ function stepLaser(race, l, dt) {
     l.idx = loc.i;
     if (track.hasVoid && !track.surface(l.x, l.z, loc.s, loc.lat, loc.cut)) return burst(race, l);
     l.y = (loc.cut >= 0 ? track.cutAt(loc.cut).y : track.heightAt(loc.s, loc.lat)) + 0.6;
+    l.y += track.rampAt?.(l.x, l.z, l.y - 0.6)?.lift ?? 0; // sale sulle rampe come un kart
   }
 
   // muri e barriere
@@ -260,7 +261,7 @@ function stepLaser(race, l, dt) {
   if (hitHazardsByLaser(race, l)) return;
   for (const k of karts) {
     if (k.id === l.owner && (homing || l.t < 0.35)) continue;
-    if (k.y > 1.8 || (k.x - l.x) ** 2 + (k.z - l.z) ** 2 > (k.p.radius + 0.5) ** 2) continue;
+    if (k.y - k.lift > 1.8 || (k.x - l.x) ** 2 + (k.z - l.z) ** 2 > (k.p.radius + 0.5) ** 2) continue;
     hitKart(k, emit, karts[l.owner], l.type);
     return burst(race, l);
   }

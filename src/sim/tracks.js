@@ -98,7 +98,8 @@ export const EIGHT = {
     ...sides({ x: -9, z: 15.6 }, { x: 9, z: -15.6 }, 8.6, { r: 0.5, h: 1.4, y0: BRIDGE_Y }),
   ],
   ramps: [
-    { a: { x: -65.8, z: 101.3 }, b: { x: -62.3, z: 110.7 }, half: 3.5, vy: 7.5, height: 1.6 },
+    // all'imbocco dello sterrato, nella sua stessa direzione e larga quanto basta a non lasciare fessure
+    { a: { x: -65.4, z: 107 }, b: { x: -63.9, z: 113.8 }, half: 4.4, height: 1.5 },
   ],
   tricks: [
     // salitina iniziale che porta sul ponte
@@ -267,7 +268,7 @@ export const PEAK = {
     boxes: [0.22, 0.34, 0.46, 0.58, 0.70, 0.82],
   },
   pads: [{ at: { x: -8, z: -83 }, lat: 1.5, len: 6, half: 2.3, t: 1.2 }], // B1
-  jumps: [{ at: { x: 12, z: -82.4 }, lat: -1.0, half: 3.8, vy: 8.5, height: 1.6 }], // J2: scavalca B1
+  jumps: [{ at: { x: 12, z: -82.4 }, lat: -1.0, half: 3.8, height: 1.6 }], // J2: scavalca B1
   props: [{ kind: 'barrels', at: { x: -58, z: 62 }, lat: 4.2, r: 1.6, h: 2.2 }], // O1
   asphalt: [{ from: { x: 194, z: -72 }, to: { x: 158, z: -26 } }],
   boxRows: [
@@ -328,20 +329,20 @@ export const LUNGOLARGO = {
     boxes: [0.5], // IB7
   },
   jumps: [
-    { s: 290, lat: 0, len: 7, half: 4.8, vy: 9.5, height: 1.7, box: true },
-    { s: 605, lat: -9, len: 7, half: 4.5, vy: 10.0, height: 1.8, box: true },
-    { s: 605, lat: 9, len: 7, half: 4.5, vy: 10.0, height: 1.8, box: true },
-    { s: 940, lat: -8, len: 7, half: 4.5, vy: 9.8, height: 1.8, box: true },
-    { s: 1291, lat: 0, len: 7, half: 5.5, vy: 10.5, height: 1.9, box: true },                 // J1
-    { s: 1580, lat: 0, len: 7, half: 5.0, vy: 10.0, height: 1.8, box: true },
-    { s: 1825, lat: -9, len: 7, half: 4.5, vy: 9.5, height: 1.7, box: true },
-    { s: 1825, lat: 9, len: 7, half: 4.5, vy: 9.5, height: 1.7, box: true },
-    { s: 2300, lat: -15.5, len: 8, half: 5.0, vy: 13.5, minV: 28, height: 2.1, box: true, aimCut: true }, // J2 -> SC1
-    { s: 2795, lat: 0, len: 7, half: 5.2, vy: 10.0, height: 1.8, box: true },
-    { s: 2965, lat: 0, len: 9, half: 20, vy: 17.5, minV: 32, height: 2.6, box: true, launch: true },      // J3 (tutta larghezza)
-    { s: 3305, lat: -9, len: 7, half: 4.5, vy: 10.2, height: 1.8, box: true },
-    { s: 3305, lat: 9, len: 7, half: 4.5, vy: 10.2, height: 1.8, box: true },
-    { s: 3695, lat: 0, len: 8, half: 6.0, vy: 11.0, height: 2.0, box: true },
+    { s: 290, lat: 0, len: 7, half: 4.8, height: 1.7 },
+    { s: 605, lat: -9, len: 7, half: 4.5, height: 1.8 },
+    { s: 605, lat: 9, len: 7, half: 4.5, height: 1.8 },
+    { s: 940, lat: -8, len: 7, half: 4.5, height: 1.8 },
+    { s: 1291, lat: 0, len: 7, half: 5.5, height: 1.9 },                 // J1
+    { s: 1580, lat: 0, len: 7, half: 5.0, height: 1.8 },
+    { s: 1825, lat: -9, len: 7, half: 4.5, height: 1.7 },
+    { s: 1825, lat: 9, len: 7, half: 4.5, height: 1.7 },
+    { s: 2300, lat: -15.5, len: 8, half: 5.0, vy: 10, minV: 28, height: 2.1, aimCut: true }, // J2 -> SC1
+    { s: 2795, lat: 0, len: 7, half: 5.2, height: 1.8 },
+    { s: 2965, lat: 0, len: 9, half: 20, vy: 14, minV: 32, height: 2.6, launch: true },      // J3 (tutta larghezza)
+    { s: 3305, lat: -9, len: 7, half: 4.5, height: 1.8 },
+    { s: 3305, lat: 9, len: 7, half: 4.5, height: 1.8 },
+    { s: 3695, lat: 0, len: 8, half: 6.0, height: 2.0 },
   ],
   pads: [
     // Sezione 1
@@ -613,10 +614,10 @@ export const ROYAL = {
     { s: 1231, lat: 0, len: 7, half: 2.5, t: 1.2, mul: 1.36 },  // B1
   ],
   jumps: [
-    { s: 468, lat: 0, len: 6, half: 4.2, vy: 9.5, height: 1.6, box: true },                          // J4
-    { s: 584.5, lat: 0, len: 8, half: 10.5, vy: 16.5, minV: 30, height: 2.2, box: true, launch: true }, // J3
-    { s: 1247, lat: 0, len: 6, half: 4.5, vy: 10.0, height: 1.7, box: true },                        // J1
-    { s: 1346, lat: 0, len: 8, half: 10.5, vy: 11.5, minV: 26, height: 1.8, box: true, launch: true }, // J2
+    { s: 468, lat: 0, len: 6, half: 4.2, height: 1.6 },                          // J4
+    { s: 584.5, lat: 0, len: 8, half: 10.5, vy: 13.5, minV: 30, height: 2.2, launch: true }, // J3
+    { s: 1247, lat: 0, len: 6, half: 4.5, height: 1.7 },                        // J1
+    { s: 1346, lat: 0, len: 8, half: 10.5, vy: 8, minV: 26, height: 1.8, launch: true }, // J2
   ],
   enemies: [
     { kind: 'thwomp', s: 256, lat: 0, r: 3.0, hoverH: 7.5, triggerR: 20, interval: 2.5, phaseOffset: 0 }, // E1

@@ -5,6 +5,8 @@ import { clamp, wrapAngle } from './util.js';
 
 const CELL = 1; // passo della griglia delle distanze
 const FAR = 30;
+const RAMP_FOOT = 0.9; // mezzo passo del kart: ai piedi di una rampa il muso sale prima del centro
+const RAMP_RIM = 0.5; // si resta su anche con le ruote di un lato appena fuori dal bordo
 
 /** Trasforma una spezzata con raggi di raccordo in punti equidistanti (rettilinei + archi). */
 export function filletPath(verts, closed, step = 2) {
@@ -626,7 +628,7 @@ export function buildTrack(def) {
     },
     noWalls: !!def.noWalls,
     barriers: [...(def.barriers ?? [])],
-    ramps: [...(def.ramps ?? [])],
+    ramps: [],
     tricks: def.tricks ?? [],
     pads: [],
     gaps,
@@ -721,6 +723,28 @@ export function buildTrack(def) {
       return { x: -gx / l, z: -gz / l };
     },
     isRoad: (x, z) => sample(dAsphalt, x, z) <= 0.4,
+
+    /**
+     * La rampa sotto un punto, o null. `lift` è l'altezza del piano inclinato sopra la strada,
+     * `slope` quanto sale in quel punto, `out` quanto si è fuori dal bordo laterale (negativo = dentro).
+     * È la stessa superficie che si vede: la grafica la disegna da qui. `gy` è la quota della
+     * strada, per non confondere una rampa con un'altra carreggiata sopra o sotto.
+     */
+    rampAt(x, z, gy) {
+      for (const r of track.ramps) {
+        const dx = x - r.a.x, dz = z - r.a.z;
+        const along = dx * r.ux + dz * r.uz;
+        if (along <= -RAMP_FOOT || along > r.len) continue;
+        const out = Math.abs(dx * r.uz - dz * r.ux) - r.half;
+        if (out > RAMP_RIM) continue;
+        if (gy !== undefined && Math.abs(r.a.y + ((r.b.y - r.a.y) * along) / r.len - gy) > 2.5) continue;
+        // ai piedi il kart si inclina man mano che ci sale con le ruote davanti e poi con quelle dietro
+        const foot = along < RAMP_FOOT ? (along + RAMP_FOOT) / (2 * RAMP_FOOT) : 1;
+        const lift = r.slope * (foot < 1 ? foot * foot * RAMP_FOOT : along);
+        return { ramp: r, lift, slope: r.slope * foot, along, out };
+      }
+      return null;
+    },
 
     /** Vero dove c'è acqua invece che terreno (serve a disegnare mare e scogliera). */
     inSea(x, z, pad = 0) {
@@ -958,6 +982,18 @@ export function buildTrack(def) {
       t: p.t ?? 1.2, mul: p.mul ?? 1.36, strong: !!p.strong,
     });
   }
+  // `vy`: spinta allo stacco (a 26 m/s); di norma quella naturale di chi esce dal piano inclinato
+  const addRamp = (a, b, r, extra) => {
+    const len = Math.hypot(b.x - a.x, b.z - a.z), height = r.height ?? 1.6;
+    track.ramps.push({
+      a, b, len, height, ux: (b.x - a.x) / len, uz: (b.z - a.z) / len, dir: Math.atan2(b.x - a.x, b.z - a.z),
+      slope: height / len, half: r.half ?? 3.6, vy: r.vy ?? (26 * height) / len, minV: r.minV ?? 0, launch: !!r.launch, ...extra,
+    });
+  };
+  for (const r of def.ramps ?? []) {
+    const yOf = (p) => track.heightAt(track.locate(p.x, p.z).s);
+    addRamp({ ...r.a, y: yOf(r.a) }, { ...r.b, y: yOf(r.b) }, r, { s: sOf(r.a) });
+  }
   // rampe messe dove dice l'editor, allineate alla strada (o orientate verso scorciatoia)
   for (const r of def.jumps ?? []) {
     const q = r.s !== undefined ? { i: Math.round(r.s / ds + startIdx), lat: 0 } : project(pts, ds, r.at);
@@ -980,10 +1016,7 @@ export function buildTrack(def) {
       a = track.at(rs - len / 2, lat);
       b = track.at(rs + len / 2, lat);
     }
-    track.ramps.push({
-      a, b, half: r.half ?? 3.6, vy: r.vy ?? 8, height: r.height ?? 1.6,
-      box: !!r.box, minV: r.minV ?? 0, launch: !!r.launch, s: rs, lat,
-    });
+    addRamp(a, b, r, { s: rs, lat });
   }
   // ostacoli fissi (pile di barili): barriere puntiformi alla quota della strada
   for (const o of def.props ?? []) {

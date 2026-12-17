@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { makeRng } from '../sim/util.js';
 import { FlatPaint, merge, part, toon } from './geo.js';
+import { rampParts } from './rampView.js';
 
 // Tema "montagna": la pista corre su cenge e creste di roccia sospese sopra un mare di
 // nuvole. Tutto è ricavato dalla geometria del circuito: il terreno si adatta alle strade
@@ -547,27 +548,7 @@ export function buildMountainView(track) {
   group.add(pm);
 
   // --- rampe di salto, inclinate come la strada ---
-  for (const r of track.ramps) {
-    const len = Math.hypot(r.b.x - r.a.x, r.b.z - r.a.z);
-    const mx = (r.a.x + r.b.x) / 2, mz = (r.a.z + r.b.z) / 2;
-    const ya = r.a.y ?? 0, yb = r.b.y ?? 0;
-    const yaw = Math.atan2(r.b.x - r.a.x, r.b.z - r.a.z);
-    const pitch = Math.atan2(yb - ya, len);
-    const hw = r.half, h = r.height ?? 1.5;
-    const v = [];
-    const tri = (...q) => v.push(...q.flat());
-    const A = [-hw, 0, -len / 2], B = [hw, 0, -len / 2], D = [-hw, h, len / 2], E = [hw, h, len / 2];
-    const A2 = [-hw, 0, len / 2], B2 = [hw, 0, len / 2];
-    tri(A, D, B); tri(B, D, E); tri(A2, B2, E); tri(A2, E, D); tri(A, A2, D); tri(B, E, B2);
-    const wedge = new THREE.BufferGeometry();
-    wedge.setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
-    wedge.computeVertexNormals();
-    const frame = new THREE.Matrix4().compose(new THREE.Vector3(mx, (ya + yb) / 2, mz), new THREE.Quaternion().setFromEuler(new THREE.Euler(-pitch, yaw, 0, 'YXZ')), new THREE.Vector3(1, 1, 1));
-    solid.push(part(wedge, '#ffd21f').applyMatrix4(frame));
-    for (let k = -1; k <= 1; k++) {
-      solid.push(part(new THREE.BoxGeometry(0.5, 0.06, len * 0.7), '#ff7a1f', { p: [k * hw * 0.55, h * 0.55, 0.15], r: [-Math.atan2(h, len), 0, 0] }).applyMatrix4(frame));
-    }
-  }
+  for (const r of track.ramps) solid.push(...rampParts(track, r, { color: '#ffd21f', accent: '#ff7a1f', stripes: 3 }));
 
   // --- ostacoli: pile di barili ---
   for (const b of track.barriers) {

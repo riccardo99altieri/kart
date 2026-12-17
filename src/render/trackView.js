@@ -3,6 +3,7 @@ import { segDist } from '../sim/track.js';
 import { makeRng } from '../sim/util.js';
 import { FlatPaint, merge, part, toon } from './geo.js';
 import { buildMountainView, MOUNTAIN } from './mountainView.js';
+import { rampParts } from './rampView.js';
 import { buildRoyalView, ROYAL_THEME } from './royalView.js';
 import { buildSpaceView, SPACE } from './spaceView.js';
 
@@ -280,34 +281,10 @@ export function buildTrackView(track) {
 
   // --- rampe laterali ---
   for (const r of track.ramps) {
-    const len = Math.hypot(r.b.x - r.a.x, r.b.z - r.a.z);
-    const a = Math.atan2(r.b.x - r.a.x, r.b.z - r.a.z);
-    const mx = (r.a.x + r.b.x) / 2, mz = (r.a.z + r.b.z) / 2;
-    const y = track.heightAt(track.locate(mx, mz).s);
-    const wedge = new THREE.BufferGeometry();
-    const hw = r.half, h = r.height ?? 1.5;
-    const v = [];
-    const tri = (...q) => v.push(...q.flat());
-    const A = [-hw, 0, -len / 2], B = [hw, 0, -len / 2], D = [-hw, h, len / 2], E = [hw, h, len / 2];
-    const A2 = [-hw, 0, len / 2], B2 = [hw, 0, len / 2];
-    tri(A, D, B); tri(B, D, E); // piano inclinato
-    tri(A2, B2, E); tri(A2, E, D); // testata
-    tri(A, A2, D); tri(B, E, B2); // fianchi
-    wedge.setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
-    wedge.computeVertexNormals();
-    solid.push(part(wedge, '#ffd21f', { p: [mx, y, mz], r: [0, a, 0] }));
-    const accent = new THREE.BufferGeometry();
-    const av = [];
-    const sw = hw * 0.32;
-    const al = len * 0.42;
-    const ah0 = h * ((0.5 - 0.42)), ah1 = h * ((0.5 + 0.42));
-    const S0 = [-sw, ah0 + 0.03, -al], S1 = [sw, ah0 + 0.03, -al], S2 = [-sw, ah1 + 0.03, al], S3 = [sw, ah1 + 0.03, al];
-    av.push(...S0, ...S2, ...S1, ...S1, ...S2, ...S3);
-    accent.setAttribute('position', new THREE.Float32BufferAttribute(av, 3));
-    accent.computeVertexNormals();
-    solid.push(part(accent, '#ff7a1f', { p: [mx, y, mz], r: [0, a, 0] }));
+    solid.push(...rampParts(track, r, { color: '#ffd21f', accent: '#ff7a1f', stripes: 1, stripe: r.half * 0.32 }));
     for (const sx of [-1, 1]) {
-      solid.push(part(new THREE.ConeGeometry(0.55, 1.1, 4), C.wallTop, { p: [mx + Math.cos(a) * sx * (hw + 0.9), y + 0.55, mz - Math.sin(a) * sx * (hw + 0.9)] }));
+      const w = sx * (r.half + 0.9);
+      solid.push(part(new THREE.ConeGeometry(0.55, 1.1, 4), C.wallTop, { p: [(r.a.x + r.b.x) / 2 + r.uz * w, (r.a.y + r.b.y) / 2 + 0.55, (r.a.z + r.b.z) / 2 - r.ux * w] }));
     }
   }
 
