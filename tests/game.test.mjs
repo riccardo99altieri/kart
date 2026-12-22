@@ -10,7 +10,7 @@ import { rivalBuild } from '../src/net/room.js';
 import { makeRng, wrapAngle } from '../src/sim/util.js';
 import { checkCollection, checkKart } from '../tools/check-kart.mjs';
 import { runRace, track } from '../tools/sim.mjs';
-import { buildTrack } from '../src/sim/track.js';
+import { buildTrack, segDist } from '../src/sim/track.js';
 import { BAGNO, EIGHT, ISLAND, LUNGOLARGO, PEAK, ROYAL, TRACKS } from '../src/sim/tracks.js';
 import { createAi } from '../src/sim/ai.js';
 import { autoDrive } from '../src/devdrive.js';
@@ -1777,4 +1777,35 @@ test('Bagno: la paperella di gomma respinge senza testacoda, e si può distrugge
   assert.ok(!ev.some((e) => e.type === 'hit') && k.spin <= 0, 'niente testacoda');
   assert.ok(Math.hypot(k.x - duck.x, k.z - duck.z) > duck.r, 'non la attraversa');
   assert.ok(duck.destructible);
+});
+
+test('Bagno: ogni muro ha il suo guardrail, e dove il guardrail manca si cade', async () => {
+  await import('../src/render/trackView.js'); // prima di bathroomView: i due si importano a vicenda
+  const { railSegments } = await import('../src/render/bathroomView.js');
+  const segs = railSegments(bagno);
+  const railAt = (p, y) => segs.some((g) => segDist(p.x, p.z, g.a, g.b).d < 2.2 && Math.abs((g.a.y + g.b.y) / 2 - y) < 3);
+  for (let s = 0; s < bagno.length; s += 2) {
+    if (bagno.inBasin(s)) continue;
+    for (const side of [1, -1]) {
+      const p = bagno.at(s, side * bagno.road);
+      if (bagno.hasWallAt(s, side * bagno.road) && bagno.wallDist(p.x, p.z) > -1.5) assert.ok(railAt(p, p.y), `muro invisibile a s=${s}, lato ${side}`);
+    }
+  }
+  for (const e of BAGNO.layers.openEdges.filter((o) => !o.beyond && o.from !== 686)) {
+    const s = (e.from + e.to) / 2, edge = bagno.at(s, e.side * bagno.road);
+    assert.ok(!railAt(edge, edge.y), `guardrail nel tratto aperto a s=${s}`);
+    const k = createKart(0, EVEN);
+    const race = createRace({ track: bagno, karts: [k], seed: 1, countdown: 0 });
+    race.boxes.length = 0;
+    const p = bagno.at(s, e.side * 7), h = p.a - e.side * 1.2; // puntato verso il bordo aperto
+    Object.assign(k, { x: p.x, z: p.z, gy: p.y, h, mh: h, s, prog: s, v: 30, idx: -1 });
+    let fell = false, out = false;
+    for (let T = 0; T < 3 && !fell && !out; T += TICK) {
+      stepRace(race);
+      fell = race.events.some((ev) => ev.type === 'fall');
+      out = k.cut >= 0; // nel water non c'è il vuoto: si finisce nello scarico
+      race.events.length = 0;
+    }
+    assert.ok(fell || out, `a s=${s} non si cade`);
+  }
 });

@@ -758,14 +758,19 @@ export const BAGNO = {
   layers: {
     basin: TUB,
     bowl: { from: 1384, to: 1674, rise: 14, slopeW: 18, slide: 20, flow: 9, mouth: 13, mouthFrom: 30, mouthTo: 58 },
+    // dove non c'è guardrail non c'è muro: si cade. Tutto il resto del bordo è protetto
     openEdges: [
-      { from: 1609, to: 1673, side: 1 }, // #17 -> #18 (N3)
+      { from: 896, to: 944, side: 1 },   // l'esterno del curvone dopo J2
+      { from: 1450, to: 1530, side: -1 }, // l'esterno della tavoletta: giù fino al pavimento
+      { from: 1609, to: 1673, side: 1 }, // #17 -> #18 (N3): di qui si cade nel water
+      { from: 2050, to: 2110, side: 1 }, // l'esterno del primo tornante
+      { from: 2212, to: 2262, side: -1 }, // l'esterno del secondo tornante
       { from: 686, to: 752, side: 1 },   // J2: sotto il salto c'è il vuoto, chiuso dai parapetti bassi qui sotto
       { from: 752, to: 850, side: 1, beyond: 19 }, // la rampa d'atterraggio di J2: niente sponde, tranne dove si innesta nella strada
     ],
     rails: [
       // la strada che sale al water passa sopra quella che ne scende
-      ...[-12.3, 12.3].flatMap((lat) => [{ from: 1342, to: 1390, lat, h: 1.4 }, { from: 1716, to: 1768, lat, h: 9, kind: 'low' }]),
+      ...[-12.3, 12.3].flatMap((lat) => [{ from: 1336, to: 1398, lat, h: 1.4 }, { from: 1710, to: 1716, lat, h: 1.4 }, { from: 1716, to: 1774, lat, h: 9, kind: 'low' }]),
       // interno della curva di J2: basso, così chi salta ci passa sopra; l'unico varco è la rampa
       { from: 684, to: 698, lat: 12.8, h: 1.1 }, { from: 709, to: 753, lat: 12.8, h: 1.1 },
       { from: 698, lat: 12.8, end: j2(7.4, -5.4), h: 1.1 }, { from: 709, lat: 12.8, end: j2(7.4, 5.4), h: 1.1 },

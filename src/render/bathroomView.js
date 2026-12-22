@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { wallLoops } from './trackView.js';
+import { segDist } from '../sim/track.js';
 import { makeRng } from '../sim/util.js';
 import { FlatPaint, merge, part, toon } from './geo.js';
 import { rampParts } from './rampView.js';
@@ -13,7 +14,7 @@ export const BATH_THEME = {
   far: 2800,
   tile: '#eef4f6', tileB: '#dde9ee', grout: '#b4c3ca',
   wallTile: '#cdebee', wallTileB: '#bfe2e7', band: '#3aa6b9', plaster: '#f6f1e7',
-  road: '#5c6070', roadB: '#555969', line: '#ffffff', kerbA: '#ff4d5e', kerbB: '#ffffff',
+  road: '#5c6070', roadB: '#555969', line: '#ffffff', kerbA: '#ff4d5e', kerbB: '#ffffff', railB: '#ffc21f', railTop: '#3b2f63',
   side: '#ff8a2a', sideDark: '#d9661a',
   ceramic: '#fbfbf7', ceramicB: '#eef0ec', chrome: '#c7d2db',
   water: '#62c6ee', foam: '#ffffff',
@@ -350,42 +351,81 @@ function toiletOutline(track) {
   return out;
 }
 
-/** Guardrail lungo i muri della pista, alla quota della strada. */
-function rails(track, C) {
-  const paint = new FlatPaint();
-  const H = 1.4, W = 0.7;
+const RAIL_H = 1.4;
+
+/**
+ * Dove sta il guardrail: un pezzo per ogni muro che ferma davvero i kart, e nessuno dove
+ * si cade. `a` e `b` sono i capi alla quota della strada, `out` lo spessore verso fuori.
+ */
+export function railSegments(track) {
   const basin = track.basin;
   const cross = { x: -409.7, z: -164.7 };
+  const W = 0.7;
+  const out = [];
   for (const loop of wallLoops(track)) {
     const meta = loop.map(([x, z]) => {
       const loc = track.locate(x, z, -1, false);
       const n = track.wallNormal(x, z);
       const q = basin.local(x, z);
       const tub = q.u > -8 && q.u < basin.len + 8 && Math.abs(q.v) > 14 && Math.abs(q.v) < basin.half + 8; // le pareti della vasca, non le strade che le passano accanto
+      // all'incrocio il contorno in pianta mescola i due piani: lì valgono i parapetti a quota
       const skip = tub || !track.hasWallAt(loc.s, loc.lat) || Math.hypot(x - cross.x, z - cross.z) < 34;
-      return { x, z, y: track.heightAt(loc.s, 0), s: loc.s, ox: x - n.x * W, oz: z - n.z * W, skip, seat: loc.s > track.bowl.from && loc.s < track.bowl.to };
+      return { x, y: track.heightAt(loc.s, 0), z, ox: -n.x * W, oz: -n.z * W, skip };
     });
-    let run = 0;
     for (let i = 0; i < meta.length; i++) {
       const a = meta[i], b = meta[(i + 1) % meta.length];
       if (a.skip || b.skip || Math.abs(a.y - b.y) > 3) continue;
-      run += Math.hypot(b.x - a.x, b.z - a.z);
-      const col = Math.floor(run / 5) & 1 ? (a.seat ? '#9fd3ff' : C.kerbA) : '#ffffff';
-      paint.quad([a.x, a.y, a.z], [b.x, b.y, b.z], [b.x, b.y + H, b.z], [a.x, a.y + H, a.z], col);
-      paint.quad([a.x, a.y + H, a.z], [b.x, b.y + H, b.z], [b.ox, b.y + H, b.oz], [a.ox, a.y + H, a.oz], '#e8ecf2');
-      paint.quad([a.ox, a.y, a.oz], [b.ox, b.y, b.oz], [b.ox, b.y + H, b.oz], [a.ox, a.y + H, a.oz], col);
+      out.push({ a, b, h: RAIL_H });
     }
   }
   // parapetti a quota dove due strade si incrociano, e il muretto basso accanto a J2
-  for (const b of track.barriers) {
-    if (b.kind !== 'rail' && b.kind !== 'low') continue;
-    const h = b.kind === 'low' ? b.h : H;
-    const y1 = b.y1 ?? b.y0;
-    const col = b.kind === 'low' ? '#d7dbe4' : '#ffffff';
-    paint.quad([b.a.x, b.y0, b.a.z], [b.b.x, y1, b.b.z], [b.b.x, y1 + h, b.b.z], [b.a.x, b.y0 + h, b.a.z], col);
-    paint.quad([b.a.x, b.y0 + h - 0.3, b.a.z], [b.b.x, y1 + h - 0.3, b.b.z], [b.b.x, y1 + h, b.b.z], [b.a.x, b.y0 + h, b.a.z], C.kerbA);
+  for (const r of track.barriers) {
+    if (r.kind !== 'rail' && r.kind !== 'low') continue;
+    const len = Math.hypot(r.b.x - r.a.x, r.b.z - r.a.z);
+    const mid = track.locate((r.a.x + r.b.x) / 2, (r.a.z + r.b.z) / 2, -1, false, (r.y0 + (r.y1 ?? r.y0)) / 2);
+    const n = Math.max(1, Math.round(len / 1.5));
+    // lo spessore va dalla parte opposta alla strada
+    let ox = -(r.b.z - r.a.z) / len, oz = (r.b.x - r.a.x) / len;
+    const c = track.at(mid.s, 0);
+    if (ox * (r.a.x - c.x) + oz * (r.a.z - c.z) < 0) { ox = -ox; oz = -oz; }
+    const at = (u) => ({ x: r.a.x + (r.b.x - r.a.x) * u, y: r.y0 + ((r.y1 ?? r.y0) - r.y0) * u, z: r.a.z + (r.b.z - r.a.z) * u, ox: ox * W, oz: oz * W });
+    // `screen`: la paratia alta sotto il ponte, con il solito guardrail ai suoi piedi
+    for (let i = 0; i < n; i++) out.push({ a: at(i / n), b: at((i + 1) / n), h: r.kind === 'low' ? RAIL_H : r.h, screen: r.kind === 'low' ? r.h : 0 });
+  }
+  return out;
+}
+
+/** Guardrail: lo stesso ovunque, a blocchi rossi e gialli che si vedono su pavimento, teli e tavoletta. */
+function rails(track, C) {
+  const paint = new FlatPaint();
+  let run = 0;
+  for (const { a, b, h, screen } of railSegments(track)) {
+    run += Math.hypot(b.x - a.x, b.z - a.z);
+    const col = Math.floor(run / 5) & 1 ? C.railB : C.kerbA;
+    const A = (p, dy, o = 0) => [p.x + p.ox * o, p.y + dy, p.z + p.oz * o];
+    paint.quad(A(a, 0), A(b, 0), A(b, h), A(a, h), col);
+    paint.quad(A(a, h), A(b, h), A(b, h, 1), A(a, h, 1), C.railTop);
+    paint.quad(A(a, 0, 1), A(b, 0, 1), A(b, h, 1), A(a, h, 1), col);
+    if (screen) paint.quad(A(a, h, 1), A(b, h, 1), A(b, screen, 1), A(a, screen, 1), '#d7dbe4');
   }
   return solidMesh(paint);
+}
+
+/** Bordo senza guardrail: strisce gialle e nere sull'asfalto, da qui si cade. */
+function dropEdges(track) {
+  const marks = new FlatPaint();
+  const guarded = (x, z) => track.barriers.some((r) => (r.kind === 'rail' || r.kind === 'low') && segDist(x, z, r.a, r.b).d < 2);
+  for (const e of track.layers.openEdges) {
+    if (e.beyond) continue; // la rampa di J2 ha già i suoi cordoli
+    for (let s = e.from; s < e.to; s += 2) {
+      const P = (at, lat) => { const p = track.at(at, lat * e.side); return [p.x, p.y + 0.06, p.z]; };
+      const [x, , z] = P(s + 1, track.road);
+      if (guarded(x, z)) continue;
+      const to = Math.min(s + 2, e.to);
+      marks.quad(P(s, track.road - 1.6), P(to, track.road - 1.6), P(to, track.road + 0.2), P(s, track.road + 0.2), (s - e.from) % 4 < 2 ? '#ffd21f' : '#241b3d');
+    }
+  }
+  return flatMesh(marks, 4);
 }
 
 /** La vasca: fondo con il raccordo curvo, pareti, bordo, acqua, rubinetti e flaconi. */
@@ -810,7 +850,7 @@ export function buildBathroomView(track) {
   const axis = pipeAxis(track);
   group.add(room(track, C, axis));
   group.add(roads(track, C, axis));
-  group.add(rails(track, C));
+  group.add(rails(track, C), dropEdges(track));
   group.add(bathtub(track, C, axis));
   group.add(toilet(track, C, axis));
   group.add(drainPipe(track, C, axis));
