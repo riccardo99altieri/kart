@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { DRIFT, ITEM, STAT_POINTS, STEER, TICK, TRICK } from '../src/sim/config.js';
+import { DRIFT, ITEM, STAT_KEYS, STAT_POINTS, STEER, TICK, TRICK } from '../src/sim/config.js';
 import { ITEMS, rollItem, useItem } from '../src/sim/items.js';
 import { canCueTrick, collideKarts, createKart, hitKart, jump, raiseShield, requestTrick, stepKart, steerFor, boost } from '../src/sim/kart.js';
 import { createRace, stepRace } from '../src/sim/race.js';
-import { buildLook, buildParams, pointsUsed, sanitizeBuild } from '../src/sim/stats.js';
+import { DRIVERS, KARTS } from '../src/sim/roster.js';
+import { buildLook, buildParams, pointsUsed, sanitizeBuild, sanitizePoints, totalStats } from '../src/sim/stats.js';
+import { rivalBuild } from '../src/net/room.js';
 import { makeRng, wrapAngle } from '../src/sim/util.js';
-import { checkKart } from '../tools/check-kart.mjs';
+import { checkCollection, checkKart } from '../tools/check-kart.mjs';
 import { runRace, track } from '../tools/sim.mjs';
 import { buildTrack } from '../src/sim/track.js';
 import { BAGNO, EIGHT, ISLAND, LUNGOLARGO, PEAK, ROYAL, TRACKS } from '../src/sim/tracks.js';
@@ -488,7 +490,55 @@ test('aereo e fulmine solo a chi è indietro; il primo non trova laser blu o ros
 test('build: 20 punti, da 0 a 10, anche se il salvataggio è rovinato', () => {
   assert.equal(pointsUsed(sanitizeBuild({ weight: 99, speed: 10, accel: 10, drift: 'x' })), STAT_POINTS);
   assert.equal(pointsUsed(sanitizeBuild(null)), 0);
-  assert.deepEqual(sanitizeBuild(EVEN), EVEN);
+  assert.deepEqual(sanitizePoints(EVEN), EVEN);
+  assert.deepEqual(sanitizeBuild(EVEN), { ...EVEN, driver: 'pilota', kart: 'basico' });
+  assert.deepEqual(sanitizeBuild({ ...EVEN, driver: 'rana', kart: 'nuvola' }), { ...EVEN, driver: 'rana', kart: 'nuvola' });
+  assert.deepEqual(sanitizeBuild({ ...EVEN, driver: 'toString', kart: 7 }), { ...EVEN, driver: 'pilota', kart: 'basico' });
+});
+
+test('piloti e kart: ognuno sposta punti a somma zero, senza esagerare', () => {
+  for (const [list, max] of [[DRIVERS, 3], [KARTS, 4]]) {
+    assert.equal(list.length, 6);
+    assert.equal(new Set(list.map((x) => x.id)).size, 6);
+    assert.deepEqual(list[0].mods, {}, 'il primo è quello di sempre');
+    for (const { id, mods } of list) {
+      assert.ok(Object.keys(mods).every((k) => STAT_KEYS.includes(k)), id);
+      assert.equal(Object.values(mods).reduce((a, b) => a + b, 0), 0, `${id}: la somma deve fare 0`);
+      assert.ok(Object.values(mods).every((v) => Number.isInteger(v) && Math.abs(v) <= max), id);
+    }
+  }
+  assert.deepEqual(KARTS.find((k) => k.id === 'nuvola').mods, { weight: -4, accel: 4 });
+});
+
+test('pilota e kart portano le statistiche oltre 10 e sotto 0, e la fisica continua a rispondere', () => {
+  const max = totalStats({ weight: 0, speed: 10, accel: 10, drift: 0, driver: 'nonna', kart: 'razzo' });
+  assert.equal(max.speed, 15);
+  assert.equal(totalStats({ ...EVEN, weight: 0, driver: 'fantasma', kart: 'nuvola' }).weight, -7);
+  // stessa build, un punto in più per volta su tutto l'intervallo: ogni punto conta, sempre nello stesso verso
+  const kart = (id) => ({ driver: 'pilota', kart: id });
+  const nuvola = buildParams({ ...EVEN, ...kart('nuvola') }), base = buildParams(EVEN), vasca = buildParams({ ...EVEN, ...kart('vasca') });
+  assert.ok(nuvola.mass < base.mass && nuvola.tau < base.tau && vasca.mass > base.mass && vasca.vmax < base.vmax);
+  const top = (driver, id, stat) => buildParams({ weight: 0, speed: 0, accel: 0, drift: 0, [stat]: 10, driver, kart: id });
+  const plainTop = (stat) => top('pilota', 'basico', stat);
+  assert.ok(top('nonna', 'razzo', 'speed').vmax > plainTop('speed').vmax + 0.1);
+  assert.ok(top('rana', 'nuvola', 'accel').tau < plainTop('accel').tau - 0.1);
+  assert.ok(top('polpo', 'ciabatta', 'drift').boostPower > plainTop('drift').boostPower + 0.03);
+  assert.ok(top('robot', 'vasca', 'weight').mass > plainTop('weight').mass + 0.1);
+  for (const d of DRIVERS) for (const k of KARTS) for (const s of STAT_KEYS) for (const v of [0, 10]) {
+    const b = { weight: 0, speed: 0, accel: 0, drift: 0, [s]: v, driver: d.id, kart: k.id };
+    const p = buildParams(b), look = buildLook(b);
+    assert.ok(p.mass > 0.25 && p.mass < 2.3 && p.tau > 0.4 && p.tau < 2.6 && p.vmax > 31 && p.vmax < 34 && p.chargeTime > 0.7 && p.boostPower > 0.6, `${d.id} ${k.id} ${s} ${v}: ${JSON.stringify(p)}`);
+    assert.ok(p.offroadKeep < 0.71, 'le scorciatoie non devono convenire da sole');
+    assert.ok(look.size > 0.75 && look.size < 1.25 && look.noseWidth > 0.4, `${d.id} ${k.id}: ${JSON.stringify(look)}`);
+  }
+});
+
+test('CPU: ognuna ha pilota, kart e 20 punti validi', () => {
+  const rng = makeRng(4);
+  const all = Array.from({ length: 300 }, () => rivalBuild(rng));
+  for (const b of all) { assert.deepEqual(sanitizeBuild(b), b); assert.equal(pointsUsed(b), STAT_POINTS); }
+  assert.equal(new Set(all.map((b) => b.driver)).size, DRIVERS.length);
+  assert.equal(new Set(all.map((b) => b.kart)).size, KARTS.length);
 });
 
 test('le statistiche cambiano fisica e aspetto nel verso giusto', () => {
@@ -514,7 +564,8 @@ test('gara intera: tutti arrivano, stesso seme stesso risultato', () => {
 
 test('100 gare: nessuno resta incastrato o esce dal mondo', () => {
   const rng = makeRng(3);
-  const any = () => sanitizeBuild({ weight: rng() * 11, speed: rng() * 11, accel: rng() * 11, drift: 20 });
+  const one = (list) => list[Math.floor(rng() * list.length)].id;
+  const any = () => sanitizeBuild({ weight: rng() * 11, speed: rng() * 11, accel: rng() * 11, drift: 20, driver: one(DRIVERS), kart: one(KARTS) });
   for (let s = 1; s <= 100; s++) {
     const race = runRace(Array.from({ length: 8 }, any), { seed: s, skill: s % 2 ? 0.3 : 0.9, onStep: (r) => {
       for (const k of r.karts) if (!(track.wallDist(k.x, k.z) < 0.5)) assert.fail(`kart fuori dal muro, seme ${s}`);
@@ -525,6 +576,7 @@ test('100 gare: nessuno resta incastrato o esce dal mondo', () => {
 
 test('il modello del kart rispetta le specifiche', () => {
   assert.deepEqual(checkKart('assets/kart-basico.glb').problems, []);
+  assert.deepEqual(checkCollection().problems, []);
 });
 
 test('ogni circuito si costruisce e si corre: nessuno resta fuori dal mondo', () => {

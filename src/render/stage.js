@@ -6,6 +6,7 @@ import { part, merge, toon } from './geo.js';
 import { ITEM_COLOR } from './itemModels.js';
 import { DroneView } from './droneView.js';
 import { FLAME, KartView } from './kartView.js';
+import { takePortraits } from './portraits.js';
 import { STORM_LENGTH, STRIKE_DELAY, stormDark } from './lightning.js';
 import { buildTrackView, themeOf } from './trackView.js';
 
@@ -63,12 +64,19 @@ export class GarageView {
       part(new THREE.CylinderGeometry(1.6, 1.6, 0.06, 48), '#4a3586', { p: [0, 0, 0] }),
       part(new THREE.CylinderGeometry(9, 9, 0.1, 40), '#35256a', { p: [0, -0.36, 0] }),
     ]);
-    this.scene.add(new THREE.Mesh(stand, toon()));
+    this.stand = new THREE.Mesh(stand, toon());
+    this.scene.add(this.stand);
     this.view = new KartView(build, color);
     this.view.addTo(this.scene);
     this.idle = { steer: 0, v: 0, plane: 0, drifting: false, driftDir: 0, slide: 0, air: false, vy: 0, slope: 0, spin: 0, shrink: 0, energy: 0, plug: 0, tyres: 0, shield: 0, shieldMax: 1, shieldHits: 0, immune: 0, boostT: 0, boostMul: 1, finish: 0, level: 0, tricking: false, trickT: 0, trickStyle: 0, trickDir: 1 };
     this.angle = 0.7;
     this.drag = 0;
+    this.close = this.wantClose = 0; // 1 = inquadratura stretta sul pilota
+  }
+
+  /** Mentre si sceglie il personaggio ci si avvicina a lui; per il resto si vede tutto il kart. */
+  focus(onDriver) {
+    this.wantClose = onDriver ? 1 : 0;
   }
 
   setBuild(build) {
@@ -76,8 +84,15 @@ export class GarageView {
   }
 
   update(dt) {
-    this.angle += dt * 0.35 + this.drag;
-    this.drag *= Math.exp(-6 * dt);
+    this.close += (this.wantClose - this.close) * (1 - Math.exp(-7 * dt));
+    // da vicino il pilota si gira solo un po' di qua e di là, per farsi vedere in faccia
+    this.time = (this.time ?? 0) + dt;
+    this.angle += dt * 0.35 * (1 - this.close) + this.drag;
+    if (this.wantClose && !this.drag) {
+      const want = Math.sin(this.time * 0.6) * 0.5 - 0.1;
+      this.angle += Math.atan2(Math.sin(want - this.angle), Math.cos(want - this.angle)) * (1 - Math.exp(-3 * dt));
+    }
+    this.drag = Math.abs(this.drag) < 1e-4 ? 0 : this.drag * Math.exp(-6 * dt);
     this.idle.steer = Math.sin(this.angle * 1.3) * 0.5;
     this.view.update(this.idle, { x: 0, y: 0.03, z: 0, h: this.angle, gy: 0 }, dt);
     const cam = this.stage.camera;
@@ -87,10 +102,17 @@ export class GarageView {
     cam.setViewOffset(w, h, w * 0.25, -h * 0.02, w, h);
     const far = Math.max(1, 2.6 / (w / h)); // schermi meno larghi: la pedana deve stare nella sua metà
     cam.up.set(0, 1, 0);
-    cam.position.set(0, 0.55 + 1.6 * far, 5.8 * far);
-    cam.lookAt(0, 0.55, 0);
+    const c = this.close, y = 0.55 + 0.33 * c;
+    this.stand.scale.set(1 - 0.26 * c, 1, 1 - 0.26 * c); // da vicino la pedana non deve finire sotto al pannello
+    cam.position.set(0, y + (1.6 - 1.1 * c) * far, (5.8 - 2.5 * c) * far);
+    cam.lookAt(0, y, 0);
     cam.updateProjectionMatrix();
     this.stage.render(this.scene);
+  }
+
+  /** Foto di tutti i piloti e i kart, per le schede. */
+  portraits() {
+    return takePortraits(this.stage, this.view.color, lights);
   }
 
   dispose() {

@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 import { HIT, TRICK } from '../sim/config.js';
-import { buildLook } from '../sim/stats.js';
+import { buildLook, sanitizeBuild } from '../sim/stats.js';
 import { wrapAngle } from '../sim/util.js';
 import { loft, merge, part, toon } from './geo.js';
-import { kartPart, paintMat, SHOULDER_R, trimMat } from './kartModel.js';
+import { bodyPart, driverParts, KART_LOOK, kartPart, paintMats, SHOULDER_R, trimMats } from './kartModel.js';
 import { createItemMesh, ITEM_USE_STYLE } from './itemModels.js';
 import { ShieldBubble } from './shieldBubble.js';
 
@@ -78,10 +78,10 @@ export class KartView {
     this.tilt = new THREE.Group(); // rollio, testacoda, scala
     this.tilt.rotation.order = 'YXZ';
     this.root.add(this.tilt);
-    this.paint = paintMat(color);
-    this.trim = trimMat();
-    this.frontMat = trimMat();
-    this.rearMat = trimMat();
+    this.paint = paintMats(color);
+    this.trim = trimMats();
+    this.frontMat = trimMats();
+    this.rearMat = trimMats();
     this.planeMat = toon();
     this.kart = new THREE.Group();
     this.stunt = new THREE.Group();
@@ -91,8 +91,8 @@ export class KartView {
     this.stunt.add(this.kart);
     this.chassis = new THREE.Group();
     this.kart.add(this.chassis);
-    this.driver = kartPart('Pilota', this.paint, this.trim);
-    this.rightArm = kartPart('BraccioDestro', this.paint, this.trim);
+    this.driver = new THREE.Group();
+    this.rightArm = new THREE.Group();
     this.rightArm.position.set(...SHOULDER_R);
     this.rightArm.rotation.order = 'YXZ';
     this.driver.add(this.rightArm);
@@ -100,20 +100,18 @@ export class KartView {
     this.handMount.position.set(...HAND_R_LOCAL);
     this.handMount.quaternion.copy(HOLD_INV_Q);
     this.rightArm.add(this.handMount);
-    this.body = kartPart('Scocca', this.paint, this.trim);
-    this.chassis.add(this.body, this.driver);
+    this.chassis.add(this.driver);
 
     this.wheels = [0, 1, 2, 3].map((i) => {
       const pivot = new THREE.Group();
       const mesh = new THREE.Group(); // gira e si scala
-      const road = kartPart('Ruota', this.paint, i < 2 ? this.frontMat : this.rearMat);
       const knobs = kartPart('RuotaTassellata', this.paint, i < 2 ? this.frontMat : this.rearMat);
       knobs.visible = false;
-      if (i % 2) road.rotation.y = knobs.rotation.y = Math.PI; // il lato bello sempre verso fuori
-      mesh.add(road, knobs);
+      if (i % 2) knobs.rotation.y = Math.PI; // il lato bello sempre verso fuori
+      mesh.add(knobs);
       pivot.add(mesh);
       this.kart.add(pivot);
-      return { pivot, mesh, road, knobs };
+      return { pivot, mesh, road: null, knobs };
     });
 
     // fiamme della derapata dietro le ruote posteriori, fiammate dagli scarichi
@@ -163,16 +161,44 @@ export class KartView {
     this.setBuild(build);
   }
 
-  /** Adatta le proporzioni: chiamato anche a ogni tocco nel garage. */
+  /** Monta pilota e kart scelti; le geometrie sono condivise, quindi cambiare nel garage è immediato. */
+  setSkin(driver, kart) {
+    if (this.driverId !== driver) {
+      this.driverId = driver;
+      const [torso, arm] = driverParts(driver);
+      this.torso?.removeFromParent();
+      this.arm?.removeFromParent();
+      this.driver.add((this.torso = kartPart(torso, this.paint, this.trim)));
+      this.rightArm.add((this.arm = kartPart(arm, this.paint, this.trim)));
+    }
+    if (this.kartId !== kart) {
+      this.kartId = kart;
+      this.skin = KART_LOOK[kart];
+      this.body?.removeFromParent();
+      this.chassis.add((this.body = kartPart(bodyPart(kart), this.paint, this.trim)));
+      this.wheels.forEach((w, i) => {
+        w.road?.removeFromParent();
+        w.road = kartPart(this.skin.wheel[0], this.paint, i < 2 ? this.frontMat : this.rearMat);
+        if (i % 2) w.road.rotation.y = Math.PI;
+        w.road.visible = !this.knobs;
+        w.mesh.add(w.road);
+      });
+    }
+  }
+
+  /** Adatta kart, pilota e proporzioni: chiamato anche a ogni tocco nel garage. */
   setBuild(build) {
+    const { driver, kart } = sanitizeBuild(build);
+    this.setSkin(driver, kart);
     const look = (this.look = buildLook(build));
     // muso_stretto = 1 dimezza la punta; sotto zero la allarga
     for (const m of this.body.children) if (m.morphTargetInfluences) m.morphTargetInfluences[0] = (1 - look.noseWidth) / 0.5;
-    const rf = WHEEL * look.frontWheel;
-    const rr = WHEEL * look.rearWheel;
+    const [, front, rear, wide] = this.skin.wheel;
+    const rf = WHEEL * look.frontWheel * front;
+    const rr = WHEEL * look.rearWheel * rear;
     this.radii = [rf, rf, rr, rr];
-    const wf = 0.24 * (0.7 + 0.3 * look.frontWheel);
-    const wr = 0.26 * (0.55 + 0.45 * look.rearWheel);
+    const wf = 0.24 * wide * (0.7 + 0.3 * look.frontWheel);
+    const wr = 0.26 * wide * (0.55 + 0.45 * look.rearWheel);
     this.wheels.forEach(({ pivot, mesh }, i) => {
       const front = i < 2;
       const w = front ? wf : wr;
@@ -428,20 +454,22 @@ export class KartView {
     // energy drink: tutto il kart brilla e cambia colore
     const glow = k.energy > 0;
     const blink = k.energy > 0 && k.energy < 1.6 ? 0.5 + 0.5 * Math.sin(this.t * 26) : 1;
-    for (const m of [this.paint, this.trim, this.frontMat, this.planeMat]) {
+    for (const m of [...this.paint, ...this.trim, ...this.frontMat, this.planeMat]) {
       if (glow) m.emissive.setHSL((this.t * 1.7) % 1, 1, 0.27 * blink);
       else m.emissive.setHex(0);
     }
-    if (glow) this.rearMat.emissive.copy(this.paint.emissive);
-    else if (k.plug > 0) this.rearMat.emissive.setRGB(0.45 + 0.25 * Math.sin(this.t * 22), 0.02, 0.8);
-    else this.rearMat.emissive.setHex(0);
+    for (const m of this.rearMat) {
+      if (glow) m.emissive.copy(this.paint[0].emissive);
+      else if (k.plug > 0) m.emissive.setRGB(0.45 + 0.25 * Math.sin(this.t * 22), 0.02, 0.8);
+      else m.emissive.setHex(0);
+    }
 
     // scossa del fulmine: il kart lampeggia bianco e giallo e trema; poi, finché è piccolo, ogni tanto scintilla
     const zapU = this.zapClock / 0.8;
     const jolt = zapU >= 0 && zapU < 1 ? (1 - zapU) * (Math.sin(this.zapClock * 80) > 0 ? 0.95 : 0.3) : 0;
     const blip = k.shrink > 0 && this.zapClock >= 0.8 && Math.sin(this.t * 37) * Math.sin(this.t * 23 + 1) > 0.8 ? 0.3 : 0;
     const flash = Math.max(jolt, blip);
-    if (flash > 0) for (const m of [this.paint, this.trim, this.frontMat, this.rearMat, this.planeMat]) m.emissive.setRGB(flash, flash * 0.94, flash * (jolt ? 0.55 : 0.9));
+    if (flash > 0) for (const m of [...this.paint, ...this.trim, ...this.frontMat, ...this.rearMat, this.planeMat]) m.emissive.setRGB(flash, flash * 0.94, flash * (jolt ? 0.55 : 0.9));
     const shake = jolt > 0 ? 0.13 * (1 - zapU) : 0;
     this.tilt.position.set((Math.random() - 0.5) * shake, 0, (Math.random() - 0.5) * shake);
 
@@ -462,9 +490,11 @@ export class KartView {
     const on = k.boostT > 0 || k.energy > 0;
     const power = on ? Math.min(1, 0.35 + k.boostT * 1.4) * (k.boostMul > 1.35 ? 1.35 : 1) : 0;
     [this.boostFlames, this.coreFlames].forEach((set, c) => set.forEach((f, i) => {
-      f.visible = on && !flying;
-      f.position.set(i ? -0.24 : 0.24, 0.44, -1.2);
-      const s = (c ? 0.24 : 0.42) * power;
+      const from = this.skin.flames[i];
+      f.visible = on && !flying && !!from;
+      if (!from) return;
+      f.position.set(from[0], from[1], -1.2);
+      const s = (c ? 0.24 : 0.42) * power * (this.skin.power ?? 1);
       f.scale.set(s, s, (c ? 0.8 : 1.6) * power * flick);
     }));
     this.boostMat.color.set(k.boostMul > 1.35 ? '#ff6a1f' : '#3aa8ff');
@@ -494,6 +524,6 @@ export class KartView {
     this.shadow.removeFromParent();
     this.bubble.dispose();
     this.plane.geometry.dispose();
-    for (const m of [this.paint, this.trim, this.frontMat, this.rearMat, this.planeMat, this.driftMat, this.boostMat, this.coreMat, this.shadow.material]) m.dispose();
+    for (const m of [...this.paint, ...this.trim, ...this.frontMat, ...this.rearMat, this.planeMat, this.driftMat, this.boostMat, this.coreMat, this.shadow.material]) m.dispose();
   }
 }

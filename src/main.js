@@ -72,11 +72,26 @@ for (const [id, icon] of [
 ]) $(id).innerHTML = icon;
 
 // nel Multiplayer il garage serve solo a scegliere il kart: il suo pulsante riporta alla stanza
-const garage = new Garage({ onChange: (b) => showroom?.setBuild(b), onStart: () => (mode === 'online' ? openOnline() : startRace()) });
+const garage = new Garage({
+  onChange: (b) => showroom?.setBuild(b),
+  onStart: () => (mode === 'online' ? openOnline() : startRace()),
+  onStep: (step) => {
+    showroom?.focus(step === 'driver');
+    $('#back').textContent = step !== 'driver' ? '‹ Indietro' : mode === 'online' ? '‹ Stanza' : '‹ Menu';
+  },
+  portraits: () => portraitsOf(online.color),
+});
 const online = new Online({ getBuild: () => garage.build, onStart: startOnline, onLobby: () => { if (game) openOnline(); }, onLeave: openOnline, onColor: repaintKart });
 
 function show(name) {
   document.body.dataset.screen = name;
+}
+
+/** Le foto delle schede si scattano una volta per colore. */
+const portraits = new Map();
+function portraitsOf(color) {
+  if (!portraits.has(color)) portraits.set(color, showroom.portraits());
+  return portraits.get(color);
 }
 
 /** Il kart sulla pedana è lo stesso per home e garage: si cambia solo schermata. */
@@ -84,9 +99,9 @@ function openScreen(name) {
   endRace();
   showroom ??= new GarageView(stage, garage.build, online.color);
   document.body.dataset.mode = mode;
+  showroom.focus(false);
   $('#garage-title').textContent = { time: 'Prova a tempo', online: 'Il mio kart' }[mode] ?? 'Garage';
   $('#start').textContent = mode === 'online' ? 'Fatto' : 'Corri';
-  $('#back').textContent = mode === 'online' ? '‹ Stanza' : '‹ Menu';
   show(name);
 }
 function openHome() {
@@ -101,12 +116,18 @@ function openOnline() {
 /** Nella stanza ognuno ha il suo colore: il kart sulla pedana si vede già com'è in gara. */
 function repaintKart(color) {
   if (!showroom) return;
-  const { angle } = showroom;
+  const { angle, wantClose } = showroom;
   showroom.dispose();
   showroom = new GarageView(stage, garage.build, color);
   showroom.angle = angle;
+  showroom.focus(wantClose);
+  if (document.body.dataset.screen === 'garage') garage.goTo(garage.step); // anche le schede cambiano colore
 }
-const openGarage = () => openScreen('garage');
+/** `step`: da quale scelta si parte. Dopo una gara si torna direttamente all'assetto. */
+function openGarage(step = 'driver') {
+  openScreen('garage');
+  garage.goTo(step);
+}
 
 // il Gran premio non è ancora pronto: avvisa che arriverà
 const MODES = {
@@ -382,11 +403,11 @@ $('#resume').addEventListener('click', () => pause(false));
 for (const b of document.querySelectorAll('[data-go=restart]')) b.addEventListener('click', () => (mode === 'online' ? rematch() : startRace()));
 for (const b of document.querySelectorAll('[data-go=leave]')) b.addEventListener('click', () => { online.leave(); openOnline(); });
 for (const b of document.querySelectorAll('[data-go=lobby]')) b.addEventListener('click', backToRoom);
-for (const b of document.querySelectorAll('[data-go=garage]')) b.addEventListener('click', openGarage);
+for (const b of document.querySelectorAll('[data-go=garage]')) b.addEventListener('click', () => openGarage('setup'));
 for (const b of document.querySelectorAll('[data-go=home]')) b.addEventListener('click', openHome);
-$('#back').addEventListener('click', () => (mode === 'online' ? openOnline() : openHome()));
+$('#back').addEventListener('click', () => garage.back() || (mode === 'online' ? openOnline() : openHome()));
 $('#online-back').addEventListener('click', openHome);
-$('#my-kart').addEventListener('click', openGarage);
+$('#my-kart').addEventListener('click', () => openGarage());
 for (const b of document.querySelectorAll('.mode')) {
   b.addEventListener('click', () => {
     if (b.classList.contains('soon')) {

@@ -2,6 +2,7 @@
 // Non sa come viaggiano i messaggi: riceve dei collegamenti (`link`) già aperti, così si prova anche senza rete.
 //   link = { send(oggetto o testo), sendFast(buffer), close(), onMessage(oggetto), onFast(buffer), onClose() }
 import { RACERS, STAT_POINTS } from '../sim/config.js';
+import { DRIVERS, KARTS } from '../sim/roster.js';
 import { sanitizeBuild } from '../sim/stats.js';
 import { TRACKS } from '../sim/tracks.js';
 import { makeRng } from '../sim/util.js';
@@ -20,7 +21,7 @@ const RETRY_FOR = 45_000;
 
 export const cleanName = (raw) => String(raw ?? '').replace(/\s+/g, ' ').trim().slice(0, 12) || 'Pilota';
 
-/** Build casuale da 20 punti per un pilota della CPU. */
+/** Build casuale per un pilota della CPU: chi guida, su cosa, e 20 punti di assetto. */
 export function rivalBuild(rng) {
   const b = { weight: 2, speed: 2, accel: 2, drift: 2 };
   const keys = Object.keys(b);
@@ -28,7 +29,8 @@ export function rivalBuild(rng) {
     const k = keys[Math.floor(rng() * 4)];
     if (b[k] < 10) { b[k]++; left--; }
   }
-  return b;
+  const pick = (list) => list[Math.floor(rng() * list.length)].id;
+  return { ...b, driver: pick(DRIVERS), kart: pick(KARTS) };
 }
 
 /** Griglia di una gara: umani e CPU mescolati. È tutto ciò che serve per costruire la stessa gara su ogni telefono. */

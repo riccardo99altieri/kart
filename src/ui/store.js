@@ -1,4 +1,4 @@
-import { DEFAULT_BUILD, sanitizeBuild } from '../sim/stats.js';
+import { DEFAULT_BUILD, sanitizeBuild, sanitizePoints } from '../sim/stats.js';
 import { TRACKS } from '../sim/tracks.js';
 
 // Salvataggi sul telefono. Se la memoria è bloccata (navigazione privata) il gioco va avanti lo stesso.
@@ -26,9 +26,10 @@ export const store = {
   },
   set current(b) { write('current', b); },
 
+  /** Gli assetti salvati: solo i 20 punti, valgono con qualunque pilota e kart. */
   get builds() {
     const raw = read('builds', []);
-    return Array.isArray(raw) ? raw.filter((b) => b?.name).map((b) => ({ name: String(b.name).slice(0, 16), stats: sanitizeBuild(b.stats) })) : [];
+    return Array.isArray(raw) ? raw.filter((b) => b?.name).map((b) => ({ name: String(b.name).slice(0, 16), stats: sanitizePoints(b.stats) })) : [];
   },
   /** Restituisce false se il telefono non permette di salvare. */
   saveBuilds: (list) => write('builds', list),

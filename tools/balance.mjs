@@ -1,14 +1,16 @@
 // Torneo tra build diverse per verificare che nessuna statistica domini.
-//   node tools/balance.mjs [gare] [bravura 0-1]
+//   node tools/balance.mjs [gare] [bravura 0-1] [build|piloti|kart|estremi]
 // Posizione media ideale: 4.50 per tutte.
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { availableParallelism } from 'node:os';
 import { runRace } from './sim.mjs';
 import { makeRng } from '../src/sim/util.js';
+import { DRIVERS, KARTS } from '../src/sim/roster.js';
+import { totalStats } from '../src/sim/stats.js';
 
 const K = ['weight', 'speed', 'accel', 'drift'];
 const B = (...v) => Object.fromEntries(K.map((k, i) => [k, v[i]]));
-export const POOL = [
+const BUILDS = [
   ['equilibrata', B(5, 5, 5, 5)],
   ['PESO+velocità', B(10, 10, 0, 0)],
   ['PESO+accel', B(10, 0, 10, 0)],
@@ -26,8 +28,28 @@ export const POOL = [
   ['zero derapata', B(7, 7, 6, 0)],
   ['equilibrata bis', B(5, 5, 5, 5)],
 ];
+const EVEN = B(5, 5, 5, 5);
+const POOLS = {
+  build: BUILDS,
+  // stesso assetto per tutti: conta solo chi guida, o su cosa (sedici posti: i sei più dieci di riempimento)
+  piloti: Array.from({ length: 16 }, (_, i) => DRIVERS[i % 6]).map((d, i) => [`${d.name} ${1 + Math.floor(i / 6)}`, { ...EVEN, driver: d.id }]),
+  kart: Array.from({ length: 16 }, (_, i) => KARTS[i % 6]).map((k, i) => [`${k.name} ${1 + Math.floor(i / 6)}`, { ...EVEN, kart: k.id }]),
+  // tutto spinto dalla stessa parte, contro build normali
+  estremi: [
+    ['velocità 15', { ...B(0, 10, 5, 5), driver: 'nonna', kart: 'razzo' }],
+    ['accel 16', { ...B(5, 0, 10, 5), driver: 'rana', kart: 'nuvola' }],
+    ['derapata 15', { ...B(5, 5, 0, 10), driver: 'polpo', kart: 'ciabatta' }],
+    ['peso 15', { ...B(10, 5, 5, 0), driver: 'robot', kart: 'vasca' }],
+    ['peso -7', { ...B(0, 7, 7, 6), driver: 'fantasma', kart: 'nuvola' }],
+    ['peso -7, accel 15', { ...B(0, 5, 10, 5), driver: 'fantasma', kart: 'nuvola' }],
+    ['ciabatta senza peso', { ...B(0, 7, 6, 7), driver: 'fantasma', kart: 'ciabatta' }],
+    ['tutto compensato', { ...B(8, 5, 2, 5), driver: 'rana', kart: 'nuvola' }],
+    ...BUILDS.slice(0, 1), ...BUILDS.slice(4, 7), ...BUILDS.slice(11, 15),
+  ],
+};
 
-function play(from, to, skill) {
+function play(from, to, skill, pool) {
+  const POOL = POOLS[pool];
   const rows = [];
   for (let r = from; r < to; r++) {
     const rng = makeRng(r * 31 + 5);
@@ -48,11 +70,13 @@ if (!isMainThread) {
 } else {
   const races = Number(process.argv[2] ?? 320);
   const skill = Number(process.argv[3] ?? 0.85);
+  const pool = process.argv[4] ?? 'build';
+  const POOL = POOLS[pool];
   const cores = Math.max(1, Math.min(12, availableParallelism() - 1));
   const per = Math.ceil(races / 2 / cores);
   const parts = await Promise.all(
     Array.from({ length: cores }, (_, i) => new Promise((ok, ko) => {
-      const w = new Worker(new URL(import.meta.url), { workerData: [i * per, (i + 1) * per, skill] });
+      const w = new Worker(new URL(import.meta.url), { workerData: [i * per, (i + 1) * per, skill, pool] });
       w.on('message', ok).on('error', ko);
     })),
   );
@@ -65,10 +89,10 @@ if (!isMainThread) {
   });
   out.sort((a, b) => a.posizione - b.posizione);
   console.table(Object.fromEntries(out.map(({ build, ...v }) => [build, Object.fromEntries(Object.entries(v).map(([k, x]) => [k, +x.toFixed(2)]))])));
-  // effetto di 1 punto di ogni statistica sul distacco (regressione lineare, somma fissa a 20)
+  // effetto di 1 punto di ogni statistica sul distacco (regressione lineare)
   const eff = K.map((k) => {
     let sxy = 0, sxx = 0;
-    for (const r of rows) { const x = POOL[r[0]][1][k] - 5; sxy += x * r[2]; sxx += x * x; }
+    for (const r of rows) { const x = totalStats(POOL[r[0]][1])[k] - 5; sxy += x * r[2]; sxx += x * x; }
     return [k, +(sxy / sxx).toFixed(3)];
   });
   console.log('secondi per punto (negativo = aiuta):', Object.fromEntries(eff), ' errore posizione ±', (2.3 / Math.sqrt(rows.length / 16)).toFixed(2));

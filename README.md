@@ -1,6 +1,6 @@
 # Kart
 
-Gioco di kart per smartphone, installabile come app. Versione beta: sette circuiti (Grand'8, Isola di Monza, Picco di La Thuile, Circuito Lungolargo, Circuito Reale, Bagno e il circuito di prova), un kart, tredici strumenti (cinque anche in versione tripla). Il kart ha modello e texture definitivi, piste e strumenti sono ancora a colori pieni.
+Gioco di kart per smartphone, installabile come app. Versione beta: sette circuiti (Grand'8, Isola di Monza, Picco di La Thuile, Circuito Lungolargo, Circuito Reale, Bagno e il circuito di prova), sei personaggi, sei kart, tredici strumenti (cinque anche in versione tripla). Personaggi e kart hanno modello e texture definitivi, piste e strumenti sono ancora a colori pieni.
 
 **Per giocare:** https://riccardo99altieri.github.io/kart/
 
@@ -19,6 +19,17 @@ Dal telefono si installa col pulsante "Installa" nella schermata iniziale (su iP
 
 Il pulsante dello strumento si tocca per usarlo; i laser (verde e rosso) si possono anche lanciare all'indietro trascinando il pulsante verso il basso e rilasciando: il rosso, lanciato così, non insegue nessuno e va dritto come un verde. Lo scudo è una bolla che dura 30 secondi e para un colpo (olio, laser, fulmine, ostacoli); lo scudo forte, più raro, dura 60 secondi e ne para due.
 
+**Prima di correre** si sceglie in tre passi: il personaggio, il kart e l'assetto (20 punti da distribuire, anche partendo da un assetto salvato). Personaggi e kart spostano qualche punto da una statistica all'altra, sempre a somma zero; così una statistica può superare 10 o scendere sotto 0.
+
+| Personaggio | Peso | Vel. | Acc. | Der. | | Kart | Peso | Vel. | Acc. | Der. |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Pilota | | | | | | Basico | | | | |
+| Bullone | +2 | −1 | −1 | | | Nuvoletta | −4 | | +4 | |
+| Nonna Turbo | | +2 | −1 | −1 | | Razzo | −1 | +3 | −2 | |
+| Cra Cra | −1 | −1 | +2 | | | Vasca | +3 | −2 | −2 | +1 |
+| Tentacolo | −1 | | −1 | +2 | | Ciabatta | −2 | −1 | | +3 |
+| Bu | −3 | +1 | +1 | +1 | | Moka | +1 | | +2 | −3 |
+
 **Modalità:** "Partita veloce" (contro 7 piloti della CPU) e "Prova a tempo". Nella prova a tempo sei solo in pista contro il cronometro: i cubi strumento non ci sono e si parte sempre con tre scatti nitro in mano (come i tre funghi di Mario Kart), da usare dove servono. Il cronometro è in alto a destra, a ogni giro appare il tempo parziale, e il miglior tempo di ogni circuito resta salvato sul telefono. Il Gran premio arriverà.
 
 **Multiplayer (tra amici):** uno crea la stanza e manda il codice di cinque lettere (o il link d'invito), gli altri entrano: fino a 8 piloti, coi posti liberi riempiti dalla CPU se si vuole. Chi ospita sceglie il circuito e dà il via. Non c'è un server del gioco: i telefoni si collegano direttamente tra loro e la gara vera corre sul telefono di chi ospita, quindi se lui esce la stanza si chiude. Per incontrarsi (e, se le reti non si parlano, per fare da ponte) si usa il servizio pubblico e gratuito di PeerJS. Serve a tutti la stessa versione del gioco.
@@ -29,8 +40,8 @@ Ogni push su `main` fa girare i test e ripubblica il gioco da solo. Per provarlo
 | --- | --- |
 | `npm run dev` | sviluppo, con aggiornamento immediato |
 | `npm test` | controlla le regole del gioco e fa correre 100 gare |
-| `node tools/check-kart.mjs` | controlla misure, nomi e peso del modello del kart |
-| `npm run balance` | torneo tra 16 build: la posizione media ideale è 4,50 per tutte |
+| `node tools/check-kart.mjs` | controlla misure, nomi e peso dei modelli di kart e personaggi |
+| `npm run balance` | torneo tra 16 build: la posizione media ideale è 4,50 per tutte. `node tools/balance.mjs 320 0.85 piloti` (o `kart`, o `estremi`) confronta personaggi, kart e statistiche spinte oltre 10 |
 | `node tools/snake.mjs` | quanto rende lo zigzag continuo in rettilineo |
 | `node tools/plot-track.mjs <id\|all>` | disegna un circuito in SVG e avvisa se i raccordi non ci stanno |
 | `node tools/check-online.mjs` | prova il Multiplayer con due Chrome e una gara vera in rete (`--ponte`: passando dal server ponte) |
@@ -39,6 +50,7 @@ Ogni push su `main` fa girare i test e ripubblica il gioco da solo. Per provarlo
 ## Dove mettere le mani
 
 - `src/sim/config.js`: tutti i numeri (sterzo, derapata, velocità, durate, effetto delle statistiche). Dopo ogni modifica alle statistiche rilancia `npm run balance`.
+- `src/sim/roster.js`: personaggi e kart, con i punti che spostano. `src/sim/stats.js` li somma all'assetto e decide cosa succede oltre 10 e sotto 0.
 - `src/sim/items.js`: strumenti e probabilità in base alla posizione (`odds`: primo, metà gruppo, ultimo).
 - `src/sim/tracks.js`: i circuiti, descritti da vertici con un raggio di curva (`r`) e, dove serve, una quota (`y`). Un circuito può avere una scorciatoia (`shortcut`), rampe (`ramps`), fasce di terreno diverso (`areas`), barriere a quote diverse (`barriers`) e zone d'acqua dove si vola (`gaps`). Il Bagno è a più piani (`layers`, in `src/sim/layers.js`): una vasca larga dove si guida dove si vuole, terreni che rallentano (acqua, dentifricio) e uno scarico che passa sotto il pavimento, con muri e quote suoi. Dopo ogni modifica lancia `node tools/plot-track.mjs all`.
 - Le piste disegnate nell'editor (come il Picco di La Thuile, istruzioni in `Istruzioni piste/`) usano `spline: true`: i vertici sono i nodi della curva, con la quota di ognuno. Hanno in più il cannone che spara i kart in quota (`cannon`), i burroni dove si cade e si riparte dall'ultimo punto sicuro (`voids`), il ponte che scavalca la strada (`overpass`), il guardrail che si sfonda con un turbo forte e fa cadere sulla strada di sotto (`fragile`), pannelli turbo (`pads`), trampolini (`jumps`), ostacoli (`props`) e file di casse messe per punto (`boxRows` con `at`). La grafica di montagna è in `src/render/mountainView.js`.
@@ -48,6 +60,8 @@ Ogni push su `main` fa girare i test e ripubblica il gioco da solo. Per provarlo
 ## Modelli (Blender)
 
 Il kart sta in `assets/kart-basico.glb`, generato da Gemini in Antigravity con lo script `assets/sorgenti/crea_kart.py`, che gira in Blender senza interfaccia. Le regole che un modello deve seguire sono in `assets/SPECIFICHE-KART.md`: pezzi separati e nomi fissi, perché il gioco lo deforma in base alle statistiche (`buildLook()` in `src/sim/stats.js`, `src/render/kartView.js`). Una skin nuova deve seguire le stesse regole.
+
+Gli altri cinque kart (con le loro ruote) e i cinque personaggi stanno tutti in `assets/collezione.glb`, generato da `assets/sorgenti/crea_collezione.py`, che riusa attrezzi e texture del Basico e salva due fogli di controllo in `assets/controllo/`. Per aggiungerne uno: una funzione nello script, una riga in `src/sim/roster.js` e, per i kart, ruote e fiammate in `KART_LOOK` (`src/render/kartModel.js`). Le foto delle schede le scatta il gioco.
 
 ## Font
 

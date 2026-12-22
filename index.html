@@ -50,14 +50,28 @@
     <header>
       <button id="back" class="ghost" aria-label="Torna al menu">‹ Menu</button>
       <h1 id="garage-title">Garage</h1>
+      <nav id="steps" aria-label="Scelte">
+        <button data-step="driver"><b>1</b><span>Personaggio</span></button>
+        <button data-step="kart"><b>2</b><span>Kart</span></button>
+        <button data-step="setup"><b>3</b><span>Assetto</span></button>
+      </nav>
     </header>
     <div id="tracks" role="radiogroup" aria-label="Circuito"></div>
-    <div id="builds" aria-label="Build salvate"></div>
-    <div class="panel">
+    <div id="builds" aria-label="Assetti salvati"></div>
+    <dl id="totals" aria-label="Statistiche"></dl>
+    <div class="panel pick">
+      <div id="cards" role="radiogroup"></div>
+      <p id="pick-info"><strong></strong> <span></span></p>
+      <footer>
+        <p id="pick-mods"></p>
+        <button id="next" class="main">Avanti</button>
+      </footer>
+    </div>
+    <div class="panel setup">
       <p id="points"><b id="points-left">0</b> <span id="points-word">punti da spendere</span></p>
       <div id="stats"></div>
       <footer>
-        <button id="save" class="plain">Salva build</button>
+        <button id="save" class="plain" aria-label="Salva assetto">Salva</button>
         <div id="level" role="group" aria-label="Avversari">
           <button value="easy">Facile</button><button value="normal">Normale</button><button value="hard">Difficile</button>
         </div>
@@ -157,7 +171,7 @@
 
   <dialog id="name-dialog">
     <form method="dialog" id="name-form">
-      <label for="name">Nome della build</label>
+      <label for="name">Nome dell'assetto</label>
       <input id="name" maxlength="16" autocomplete="off" required>
       <div class="sheet-row">
         <button type="button" class="plain" onclick="this.closest('dialog').close()">Annulla</button>

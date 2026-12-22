@@ -46,8 +46,14 @@ try {
   console.log('parte dalla home:', await js('document.body.dataset.screen === "home"'));
   await js('document.querySelector(".mode.soon").click()'); await wait(300);
   console.log('modalità non pronta:', await js('document.querySelector("#toast").textContent'), '| resto in home:', await js('document.body.dataset.screen === "home"'));
-  await js('document.querySelector(".mode.go").click()'); await wait(300);
-  await shot('garage.png');
+  await js('document.querySelector(".mode.go").click()'); await wait(700);
+  await shot('garage-1-personaggio.png');
+  await js('document.querySelector("[data-id=nonna]").click(); document.querySelector("#next").click()'); await wait(700);
+  await js('document.querySelector("[data-id=nuvola]").click()'); await wait(200);
+  await shot('garage-2-kart.png');
+  await js('document.querySelector("#next").click()'); await wait(700);
+  await shot('garage-3-assetto.png');
+  console.log('scelti:', await js('(() => { const b = JSON.parse(localStorage.getItem("kart.current")); return b.driver + " su " + b.kart; })()'));
 
   // gara vera, con tocchi veri
   const b = await js('(() => { const r = document.querySelector("#start").getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()');
@@ -67,7 +73,7 @@ try {
 
   // altri formati: telefono piccolo nel browser, in verticale, schermo largo
   const size = (width, height, mobile = true) => cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1.5, mobile });
-  const outside = `(() => [...document.querySelectorAll('button, .stat, #points, #place, #lap, #steer, .arrow, #map')].filter((e) => { const r = e.getBoundingClientRect(); return r.width && (r.left < -1 || r.top < -1 || r.right > innerWidth + 1 || r.bottom > innerHeight + 1) && !e.closest('#builds'); }).map((e) => e.id || e.className))()`;
+  const outside = `(() => [...document.querySelectorAll('button, .stat, #points, #place, #lap, #steer, .arrow, #map')].filter((e) => { const r = e.getBoundingClientRect(); return r.width && (r.left < -1 || r.top < -1 || r.right > innerWidth + 1 || r.bottom > innerHeight + 1) && !e.closest('#builds, #tracks'); }).map((e) => e.id || e.className))()`;
   for (const [w, h] of [[667, 331], [750, 342], [932, 430], [1280, 720], [1024, 768]]) {
     await size(w, h, w < 1000); await wait(350);
     const race = await js(outside);
@@ -75,6 +81,12 @@ try {
     await js('document.querySelector("#paused [data-go=garage]").click()'); await wait(350);
     console.log(`${w}x${h} fuori schermo: gara`, JSON.stringify(race), 'garage', JSON.stringify(await js(outside)));
     await shot(`garage-${w}.png`);
+    for (const step of ['driver', 'kart']) {
+      await js(`document.querySelector("[data-step=${step}]").click()`); await wait(700);
+      const out = await js(outside);
+      if (out.length) console.log(`  ${step}: fuori schermo`, JSON.stringify(out));
+      await shot(`garage-${w}-${step}.png`);
+    }
     await js('document.querySelector("#start").click()');
   }
   await size(390, 844); await wait(300); await shot('verticale.png');

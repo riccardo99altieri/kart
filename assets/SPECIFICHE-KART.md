@@ -67,3 +67,16 @@ In gara ci sono otto kart insieme su un telefono, quindi questi limiti sono rigi
 ## Controlli prima di consegnare
 
 Riaprire il GLB in Blender e verificare: nomi, misure, orientamento, triangoli, shape key, due materiali, un'immagine sola, peso del file. Guardare i render di controllo e correggere ciò che non va: pezzi staccati, compenetrazioni, texture stirate, parti piatte o senza dettaglio.
+
+## La collezione (`assets/collezione.glb`)
+
+Cinque kart e cinque personaggi in un file solo (massimo 1,6 MB), con un secondo atlante 1024x1024 condiviso e gli stessi due materiali. Orientamento, assali, posto di guida e volante sono quelli del Basico, così ogni personaggio entra in ogni kart. `<id>` è quello di `src/sim/roster.js`.
+
+| Oggetto | Regole | Triangoli massimi |
+| --- | --- | --- |
+| `Scocca_<id>` | come `Scocca`, con `muso_stretto` | 4500 |
+| `Ruota_<id>` | come `Ruota`: raggio 1, larghezza 1, lato bello verso +X; le misure vere sono in `KART_LOOK` | 950 |
+| `Pilota_<id>` | come `Pilota`, ma senza il braccio destro | 2800 |
+| `Braccio_<id>` | braccio destro (X negativa), origine nella spalla: (-0,205, 0,695, -0,105) | 250 |
+
+Ogni scocca e ogni personaggio deve avere qualcosa in `Vernice`: è così che in gara si riconosce il giocatore.

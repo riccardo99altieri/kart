@@ -1,8 +1,10 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import url from '../../assets/kart-basico.glb?url';
+import basicUrl from '../../assets/kart-basico.glb?url';
+import collectionUrl from '../../assets/collezione.glb?url';
 
-// Skin "Basico": modello e texture arrivano da assets/ (misure e nomi in assets/SPECIFICHE-KART.md).
+// Modelli e texture arrivano da assets/ (misure e nomi in assets/SPECIFICHE-KART.md): il Basico col suo pilota,
+// e la collezione con gli altri cinque kart e cinque piloti.
 const PARTS = ['Scocca', 'Pilota', 'Ruota', 'RuotaTassellata'];
 export const SHOULDER_R = [-0.205, 0.695, -0.105];
 let model = null;
@@ -97,35 +99,51 @@ function splitRightArm(geo, shoulder) {
 
 /** Da completare prima di creare il primo KartView. */
 export async function loadKartModel() {
-  const { scene } = await new GLTFLoader().loadAsync(url);
-  const parts = { BraccioDestro: [] };
-  let map = null;
-  for (const name of PARTS) {
-    parts[name] = [];
-    scene.getObjectByName(name).traverse((o) => {
-      if (!o.isMesh) return;
-      map ??= o.material.map;
-      const paint = o.material.name === 'Vernice';
-      if (name === 'Pilota' && !paint) {
-        const { body, arm } = splitRightArm(o.geometry, SHOULDER_R);
-        parts[name].push({ geometry: body, paint: false });
-        if (arm) parts.BraccioDestro.push({ geometry: arm, paint: false });
-      } else {
-        parts[name].push({ geometry: o.geometry, paint });
-      }
-    });
-  }
-  map.anisotropy = 4;
-  model = { parts, map };
+  const loader = new GLTFLoader();
+  const files = await Promise.all([basicUrl, collectionUrl].map((url) => loader.loadAsync(url)));
+  const parts = {};
+  const maps = files.map(({ scene }, atlas) => {
+    let map = null;
+    for (const node of atlas === 0 ? PARTS.map((name) => scene.getObjectByName(name)) : [...scene.children]) {
+      const list = (parts[node.name] = []);
+      node.traverse((o) => {
+        if (!o.isMesh) return;
+        map ??= o.material.map;
+        const paint = o.material.name.startsWith('Vernice');
+        if (node.name === 'Pilota' && !paint) {
+          const { body, arm } = splitRightArm(o.geometry, SHOULDER_R);
+          list.push({ geometry: body, paint, atlas });
+          parts.BraccioDestro = arm ? [{ geometry: arm, paint, atlas }] : [];
+        } else list.push({ geometry: o.geometry, paint, atlas });
+      });
+    }
+    map.anisotropy = 4;
+    return map;
+  });
+  model = { parts, maps };
 }
 
+// Un materiale per ognuno dei due atlanti (Basico e collezione): pilota e kart si mescolano liberamente.
 /** Vernice lucida: la texture è chiara e prende il colore del giocatore. */
-export const paintMat = (color) => new THREE.MeshPhongMaterial({ map: model.map, color, specular: '#8a8494', shininess: 45 });
-export const trimMat = () => new THREE.MeshPhongMaterial({ map: model.map, specular: '#2c2836', shininess: 18 });
+export const paintMats = (color) => model.maps.map((map) => new THREE.MeshPhongMaterial({ map, color, specular: '#8a8494', shininess: 45 }));
+export const trimMats = () => model.maps.map((map) => new THREE.MeshPhongMaterial({ map, specular: '#2c2836', shininess: 18 }));
 
 /** Un pezzo del modello, coi materiali di questo kart; la geometria è condivisa da tutti. */
 export function kartPart(name, paint, trim) {
   const group = new THREE.Group();
-  for (const p of model.parts[name]) group.add(new THREE.Mesh(p.geometry, p.paint ? paint : trim));
+  for (const p of model.parts[name]) group.add(new THREE.Mesh(p.geometry, (p.paint ? paint : trim)[p.atlas]));
   return group;
 }
+
+// Gli `id` sono quelli di src/sim/roster.js.
+export const driverParts = (id) => (id === 'pilota' ? ['Pilota', 'BraccioDestro'] : [`Pilota_${id}`, `Braccio_${id}`]);
+export const bodyPart = (id) => (id === 'basico' ? 'Scocca' : `Scocca_${id}`);
+/** `wheel`: la ruota e quanto è grande rispetto a quella solita, [davanti, dietro, larghezza]. `flames`: da dove escono le fiammate, [x, altezza], e quanto sono grosse. */
+export const KART_LOOK = {
+  basico: { flames: [[0.24, 0.44], [-0.24, 0.44]], wheel: ['Ruota', 1, 1, 1] },
+  nuvola: { flames: [[0.2, 0.36], [-0.2, 0.36]], wheel: ['Ruota_nuvola', 1, 1, 1] },
+  razzo: { flames: [[0, 0.42]], power: 1.6, wheel: ['Ruota_razzo', 0.9, 1.12, 0.95] },
+  vasca: { flames: [[0.24, 0.41], [-0.24, 0.41]], wheel: ['Ruota_vasca', 0.94, 0.94, 0.8] },
+  ciabatta: { flames: [[0.27, 0.31], [-0.27, 0.31]], power: 0.9, wheel: ['Ruota_ciabatta', 0.95, 1, 1.12] },
+  moka: { flames: [[0.24, 0.39], [-0.24, 0.39]], wheel: ['Ruota_moka', 0.92, 1.04, 1.08] },
+};

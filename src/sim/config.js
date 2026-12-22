@@ -10,6 +10,7 @@ export const STAT_POINTS = 20;
 export const STAT_CURVE = 0.25; // rendimenti decrescenti: 0 = lineare
 
 // Effetto di ogni statistica: [valore a 0 punti, valore a 10 punti].
+// Pilota e kart (roster.js) possono portarla sotto 0 o sopra 10: la curva prosegue (`ease` in stats.js).
 // Tarati con `npm run balance`: rilancialo dopo ogni modifica.
 export const STAT_EFFECT = {
   mass: [0.7, 1.8], // peso: chi viene sbalzato negli scontri
@@ -19,6 +20,9 @@ export const STAT_EFFECT = {
   chargeTime: [1.18, 0.84], // derapata: moltiplicatore del tempo di carica
   boostPower: [0.82, 1.19], // derapata: moltiplicatore del mini turbo
 };
+
+// Fuori da 0-10 il peso non tocca più la tenuta sullo sterrato: oltre 0.71 le scorciatoie converrebbero anche senza strumenti.
+export const OFFROAD_RANGE = [0.6, 0.7];
 
 export const STEER = {
   pressRate: 9.5,    // reattività immediata al tocco (1/s, esponenziale)
