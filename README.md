@@ -6,6 +6,17 @@ Gioco di kart per smartphone, installabile come app. Versione beta: sette circui
 
 Dal telefono si installa col pulsante "Installa" nella schermata iniziale (su iPhone: Condividi, poi Aggiungi alla schermata Home). Dopo la prima apertura funziona anche senza rete. Su PC si usano frecce (o A/D) per sterzare, Q/E o Shift/↓ per derapare, spazio per lo strumento, B per lanciarlo all'indietro, Esc per la pausa.
 
+**Controller** (Xbox, PlayStation, Switch…, collegato al PC o al telefono): si comporta come i pulsanti sullo schermo, quindi i kart vanno allo stesso modo. Basta premere un tasto perché il gioco lo riconosca.
+
+| Controller | Sullo schermo |
+| --- | --- |
+| levetta sinistra (o croce) | frecce normali |
+| grilletto destro tenuto + levetta | frecce DRIFT |
+| grilletto sinistro | strumento (con una levetta in giù: lancio all'indietro) |
+| uno qualsiasi tra A B X Y | acrobazia |
+| Start | pausa |
+| nei menu: levetta o croce, A, B | spostarsi, scegliere, tornare indietro |
+
 Il pulsante dello strumento si tocca per usarlo; i laser (verde e rosso) si possono anche lanciare all'indietro trascinando il pulsante verso il basso e rilasciando: il rosso, lanciato così, non insegue nessuno e va dritto come un verde. Lo scudo è una bolla che dura 30 secondi e para un colpo (olio, laser, fulmine, ostacoli); lo scudo forte, più raro, dura 60 secondi e ne para due.
 
 **Modalità:** "Partita veloce" (contro 7 piloti della CPU) e "Prova a tempo". Nella prova a tempo sei solo in pista contro il cronometro: i cubi strumento non ci sono e si parte sempre con tre scatti nitro in mano (come i tre funghi di Mario Kart), da usare dove servono. Il cronometro è in alto a destra, a ogni giro appare il tempo parziale, e il miglior tempo di ogni circuito resta salvato sul telefono. Il Gran premio arriverà.
@@ -32,7 +43,7 @@ Ogni push su `main` fa girare i test e ripubblica il gioco da solo. Per provarlo
 - `src/sim/tracks.js`: i circuiti, descritti da vertici con un raggio di curva (`r`) e, dove serve, una quota (`y`). Un circuito può avere una scorciatoia (`shortcut`), rampe (`ramps`), fasce di terreno diverso (`areas`), barriere a quote diverse (`barriers`) e zone d'acqua dove si vola (`gaps`). Il Bagno è a più piani (`layers`, in `src/sim/layers.js`): una vasca larga dove si guida dove si vuole, terreni che rallentano (acqua, dentifricio) e uno scarico che passa sotto il pavimento, con muri e quote suoi. Dopo ogni modifica lancia `node tools/plot-track.mjs all`.
 - Le piste disegnate nell'editor (come il Picco di La Thuile, istruzioni in `Istruzioni piste/`) usano `spline: true`: i vertici sono i nodi della curva, con la quota di ognuno. Hanno in più il cannone che spara i kart in quota (`cannon`), i burroni dove si cade e si riparte dall'ultimo punto sicuro (`voids`), il ponte che scavalca la strada (`overpass`), il guardrail che si sfonda con un turbo forte e fa cadere sulla strada di sotto (`fragile`), pannelli turbo (`pads`), trampolini (`jumps`), ostacoli (`props`) e file di casse messe per punto (`boxRows` con `at`). La grafica di montagna è in `src/render/mountainView.js`.
 - `src/net/`: il Multiplayer. `room.js` è la stanza, `netplay.js` la gara in rete (chi ospita comanda, gli amici prevedono in anticipo e si correggono), `snapshot.js` la fotografia della gara che viaggia, `peer.js` il collegamento tra i telefoni. Se aggiungi un campo ai kart o agli strumenti che cambia la fisica, va messo anche in `snapshot.js`.
-- `src/sim/`: le regole, senza grafica. `src/render/`: il 3D. `src/ui/`: garage, comandi e schermata di gara.
+- `src/sim/`: le regole, senza grafica. `src/render/`: il 3D. `src/ui/`: garage, comandi (`input.js` dita e tastiera, `gamepad.js` controller) e schermata di gara.
 
 ## Modelli (Blender)
 

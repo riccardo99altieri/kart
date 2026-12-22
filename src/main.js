@@ -14,6 +14,7 @@ import { cleanName, COLORS, LEVEL, rivalBuild } from './net/room.js';
 import { loadKartModel } from './render/kartModel.js';
 import { GarageView, RaceView, Stage } from './render/stage.js';
 import { Garage, toast } from './ui/garage.js';
+import { GamepadControls } from './ui/gamepad.js';
 import { formatTime, Hud } from './ui/hud.js';
 import { UI } from './ui/icons.js';
 import { bindItemButton, Input } from './ui/input.js';
@@ -44,6 +45,18 @@ const input = new Input($('#pad'), {
   zones: { turnL: $('#arrow-l'), driftL: $('#drift-l'), turnR: $('#arrow-r'), driftR: $('#drift-r') },
 });
 let game = null; // gara in corso, null = home o garage
+const pad = new GamepadControls({
+  input,
+  racing: () => !!game && !game.paused && !game.over,
+  onItem: fire,
+  onTrick: doTrick,
+  onPause: () => pause(true),
+  onConnect: () => toast('Controller collegato'),
+  onLost: () => {
+    toast('Controller scollegato');
+    if (game && !game.net) pause(true); // in rete la gara non si ferma: si può continuare con le dita
+  },
+});
 let showroom = null;
 let mode = 'race'; // 'race' = partita veloce, 'time' = prova a tempo, 'online' = stanza con gli amici: lo sceglie la home, lo seguono garage e gara
 
@@ -254,6 +267,7 @@ function frame(now) {
 
 function tick(raw) {
   const dt = Math.min(0.1, raw);
+  pad.poll(performance.now());
   if (!game) return showroom?.update(dt);
 
   const { race, me, view, hud, net } = game;

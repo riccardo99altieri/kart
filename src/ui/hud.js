@@ -13,6 +13,9 @@ export const formatTime = (t) => {
   return `${m}:${(t - m * 60).toFixed(2).padStart(5, '0')}`;
 };
 
+/** Il suggerimento giusto per chi gioca con le dita o col controller. */
+const byHand = (touch, pad) => ('pad' in document.body.dataset ? pad : touch);
+
 /** Scrive nel DOM solo quando il valore cambia: la HUD gira a ogni fotogramma. */
 const cache = new WeakMap();
 function set(el, key, value) {
@@ -46,14 +49,14 @@ export class Hud {
     this.el.big.textContent = '';
     this.el.steer.style.setProperty('--zone', DRIFT.straightZone);
     this.prepareMap();
-    if (tutorial) this.hint('Usa le frecce in basso per sterzare, quelle sopra per derapare', 60);
+    if (tutorial) this.hint(byHand('Usa le frecce in basso per sterzare, quelle sopra per derapare', 'Sterza con la levetta; col grilletto destro premuto derapi'), 60);
     // prova a tempo: il cronometro prende il posto del piazzamento
     this.trial = race.trial;
     cache.delete(this.el.place); // il posto si scrive sia come testo che come html: la memoria non deve restare con la gara prima
     set(this.el.place, '.first', false);
     set(this.el.place, '.clock', this.trial);
     set(this.el.best, 'text', this.trial && best ? `Record ${formatTime(best)}` : '');
-    if (this.trial) this.hint('Hai tre scatti: tocca il pulsante a destra per usarli', 4);
+    if (this.trial) this.hint(byHand('Hai tre scatti: tocca il pulsante a destra per usarli', 'Hai tre scatti: premi il grilletto sinistro per usarli'), 4);
   }
 
   /** Tempo del giro (o della sezione) numero `i + 1`, contando da 0; null se non è ancora finito. */
@@ -154,7 +157,7 @@ export class Hud {
   teach(e) {
     if (this.lesson > 4) return;
     const mine = e.kart === this.me.id;
-    if (e.type === 'go' && this.lesson === 0) { this.lesson = 1; this.hint('Tocca la freccia derapata sopra quella normale per entrare in derapata', 12); }
+    if (e.type === 'go' && this.lesson === 0) { this.lesson = 1; this.hint(byHand('Tocca la freccia derapata sopra quella normale per entrare in derapata', 'Tieni premuto il grilletto destro mentre sterzi per entrare in derapata'), 12); }
     else if (mine && e.type === 'drift' && this.lesson === 1) { this.lesson = 2; this.hint('Resta in derapata o fai zigzag: azzurro, giallo, viola', 9); }
     else if (mine && e.type === 'level' && this.lesson === 2) { this.lesson = 3; this.hint('Raddrizza le ruote al centro e rilascia: parte il mini turbo', 9); }
     else if (mine && e.type === 'miniturbo' && this.lesson <= 3) { this.lesson = 4; this.hint('Perfetto! Più la fiamma è accesa, più il turbo è forte', 4); }
@@ -178,9 +181,9 @@ export class Hud {
     else if (mine && e.type === 'got' && !this.toldItem && this.lesson < 90) {
       this.toldItem = true;
       const t = this.me.item?.type;
-      if (canThrowBack(this.me.item)) this.hint('Tocca il pulsante per lanciare avanti, trascinalo in basso per lanciare indietro', 6);
-      else if (t === 'shield' || t === 'shield2') this.hint('Tocca il pulsante: la bolla ti protegge finché non vieni colpito', 5);
-      else this.hint('Tocca il pulsante a destra per usare lo strumento', 4);
+      if (canThrowBack(this.me.item)) this.hint(byHand('Tocca il pulsante per lanciare avanti, trascinalo in basso per lanciare indietro', 'Grilletto sinistro per lanciare avanti; con la levetta in giù lanci indietro'), 6);
+      else if (t === 'shield' || t === 'shield2') this.hint(byHand('Tocca il pulsante: la bolla ti protegge finché non vieni colpito', 'Premi il grilletto sinistro: la bolla ti protegge finché non vieni colpito'), 5);
+      else this.hint(byHand('Tocca il pulsante a destra per usare lo strumento', 'Premi il grilletto sinistro per usare lo strumento'), 4);
     } else if (mine && e.type === 'trick' && !this.toldTrick && this.lesson < 90 && this.hintT <= 0) {
       this.toldTrick = true;
       this.hint("Bella acrobazia! Mini turbo all'atterraggio", 3);

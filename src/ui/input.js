@@ -116,6 +116,14 @@ export class Input {
     this.fingers.push({ id, dir, drift, key });
   }
 
+  /** Levetta del controller: vale come un dito che sta sulla freccia corrispondente finché resta inclinata. */
+  stick(dir, drift = false) {
+    const f = this.fingers.find((x) => x.id === 'stick');
+    if (!dir) { if (f) this.release('stick'); }
+    else if (f) Object.assign(f, { dir, drift });
+    else this.press('stick', dir, drift);
+  }
+
   release(id) {
     this.fingers = this.fingers.filter((f) => f.id !== id);
   }
