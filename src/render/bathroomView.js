@@ -197,6 +197,9 @@ function roads(track, C, axis) {
     return 'road';
   };
   const V = (p, s, l, dy = 0) => [p.x - Math.cos(p.a) * l, track.heightAt(s, 0) + dy, p.z + Math.sin(p.a) * l];
+  // dove dalla pista si stacca altro asfalto (`areas`): lì il bordo non è un bordo
+  const lobes = (track.def.areas ?? []).filter((a) => a.road);
+  const joins = (s) => { const p = track.at(s, road + 0.5); return lobes.some((a) => inPoly(p.x, p.z, a.poly)); };
   const pillars = [];
   for (let i = 0; i < n; i++) {
     const sp = i * ds, sq = (i + 1) * ds, sm = (i + 0.5) * ds;
@@ -217,7 +220,8 @@ function roads(track, C, axis) {
       const edge = bend ? ((i & 1) ? C.kerbA : C.kerbB) : C.line;
       const w = bend ? 1.0 : 0.45;
       mq(-L, -L + w, edge);
-      mq(L - w, L, edge);
+      if (!joins(sm)) mq(L - w, L, edge);
+      else if (i % 3 === 0) mq(L - 0.45, L, C.line); // dove l'asfalto continua, solo un tratteggio
       if (i % 5 < 2) mq(-0.2, 0.2, C.line);
     } else if (k === 'seat') {
       if (i % 5 < 2) mq(-0.25, 0.25, C.seatLine);
@@ -230,6 +234,7 @@ function roads(track, C, axis) {
     const thick = k === 'towel' ? y - FLOOR : k === 'seat' ? 3 : y - FLOOR < 12 ? y - FLOOR : 2.5;
     const sideCol = k === 'towel' ? C.towel : k === 'seat' ? '#c9d8ee' : band ? C.side : C.sideDark;
     for (const sg of [-1, 1]) {
+      if (sg > 0 && joins(sm)) continue; // di qui l'asfalto continua
       const a = V(p, sp, sg * L), b = V(q, sq, sg * L);
       sides.quad(a, b, [b[0], b[1] - thick, b[2]], [a[0], a[1] - thick, a[2]], sideCol);
     }
@@ -241,6 +246,63 @@ function roads(track, C, axis) {
     if (k === 'road' && thick === 2.5 && i % 18 === 0) pillars.push({ s: sm, y: y - thick });
   }
 
+  // la pedana di J2 e la sua rampa d'atterraggio: asfalto a strisce lungo il verso di marcia, bordi e fianchi fino a terra
+  const L = road + 0.2, under = new FlatPaint();
+  for (const { poly, axis: ax, lift } of lobes) {
+    const o = poly[0];
+    const loc = (p) => ({ u: (p.x - o.x) * ax.ux + (p.z - o.z) * ax.uz, v: (p.x - o.x) * ax.uz - (p.z - o.z) * ax.ux });
+    const P = (u, v, dy = 0) => {
+      const x = o.x + ax.ux * u + ax.uz * v, z = o.z + ax.uz * u - ax.ux * v;
+      const q = track.locate(x, z, -1, false);
+      return [x, track.heightAt(q.s, q.lat) + dy, z];
+    };
+    const q = poly.map(loc);
+    /** Da dove a dove arriva l'asfalto, di traverso, a `u` metri dalla testa. */
+    const across = (u) => {
+      let lo = Infinity, hi = -Infinity;
+      q.forEach((b, i) => {
+        const a = q[(i || q.length) - 1];
+        if (Math.min(a.u, b.u) > u || Math.max(a.u, b.u) < u) return;
+        for (const v of Math.abs(b.u - a.u) < 1e-6 ? [a.v, b.v] : [a.v + ((b.v - a.v) * (u - a.u)) / (b.u - a.u)]) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
+      });
+      return [lo, hi];
+    };
+    const u0 = Math.min(...q.map((p) => p.u)), u1 = Math.max(...q.map((p) => p.u));
+    const cuts = [...new Set([...q.map((p) => p.u), ...Array.from({ length: Math.ceil((u1 - u0) / 0.75) }, (_, i) => u0 + i * 0.75)])].sort((a, b) => a - b);
+    for (let i = 0; i + 1 < cuts.length; i++) {
+      const [a, b] = [cuts[i] + 1e-5, cuts[i + 1] - 1e-5];
+      if (b <= a) continue;
+      const [l0, h0] = across(a), [l1, h1] = across(b), N = 6;
+      for (let j = 0; j < N; j++) {
+        const f = j / N, g = (j + 1) / N, m = (lo, hi, t) => lo + (hi - lo) * t;
+        under.quad(P(a, m(l0, h0, f)), P(b, m(l1, h1, f)), P(b, m(l1, h1, g)), P(a, m(l0, h0, g)), Math.floor((a - u0) / 4) & 1 ? C.road : C.roadB);
+      }
+    }
+    // bordi e fianchi, tranne dove l'asfalto entra nella strada
+    q.forEach((b, i) => {
+      const a = q[(i || q.length) - 1], len = Math.hypot(b.u - a.u, b.v - a.v), n = Math.ceil(len);
+      const iu = -(b.v - a.v) / len, iv = (b.u - a.u) / len; // un lato...
+      const mid = { x: (a.u + b.u) / 2 + iu * 0.3, z: (a.v + b.v) / 2 + iv * 0.3 };
+      const sg = inPoly(mid.x, mid.z, q.map((p) => ({ x: p.u, z: p.v }))) ? 1 : -1; // ...o l'altro: quello verso l'interno
+      for (let k = 0; k < n; k++) {
+        const at = (t, w = 0, dy = 0) => P(a.u + (b.u - a.u) * t + iu * sg * w, a.v + (b.v - a.v) * t + iv * sg * w, dy);
+        const A = at(k / n), B = at((k + 1) / n);
+        if ([A, B].some(([x, , z]) => track.locate(x, z, -1, false).lat <= L + 0.05)) continue;
+        marks.quad(A.map((c, j) => c + (j === 1 ? 0.03 : 0)), B.map((c, j) => c + (j === 1 ? 0.03 : 0)), at((k + 1) / n, 0.8, 0.03), at(k / n, 0.8, 0.03), (k >> 1) & 1 ? C.kerbA : C.kerbB);
+        sides.quad(A, B, [B[0], FLOOR, B[2]], [A[0], FLOOR, A[2]], (k >> 2) & 1 ? C.side : C.sideDark);
+      }
+    });
+    if (!lift) continue;
+    // frecce gialle sulla rampa: da che parte si va, e dove mirare dal salto
+    const head = q[1].v / 2;
+    for (let c = 0; c < 4; c++) {
+      const u = 2.5 + c * 3.6;
+      for (const side of [-1, 1]) {
+        marks.quad(P(u + 2, head, 0.03), P(u + 3.2, head, 0.03), P(u + 1.2, head + side * 3, 0.03), P(u, head + side * 3, 0.03), '#ffd21f');
+      }
+    }
+  }
+
   // partenza: scacchi sull'acqua della vasca
   for (let r = 0; r < 2; r++) {
     for (let c = 0; c < 16; c++) {
@@ -250,7 +312,7 @@ function roads(track, C, axis) {
       marks.quad(P(s0, l0), P(s1b, l0), P(s1b, l1), P(s0, l1), (r + c) & 1 ? '#241b3d' : '#ffffff');
     }
   }
-  g.add(flatMesh(tar, 2), flatMesh(marks, 3), solidMesh(sides));
+  g.add(flatMesh(under, 1), flatMesh(tar, 2), flatMesh(marks, 3), solidMesh(sides));
 
   // piloni: solo dove sotto non passa un'altra strada, il tubo o il water
   const rng = makeRng(7);
@@ -299,7 +361,7 @@ function rails(track, C) {
       const loc = track.locate(x, z, -1, false);
       const n = track.wallNormal(x, z);
       const q = basin.local(x, z);
-      const tub = q.u > -8 && q.u < basin.len + 8 && Math.abs(q.v) > 14;
+      const tub = q.u > -8 && q.u < basin.len + 8 && Math.abs(q.v) > 14 && Math.abs(q.v) < basin.half + 8; // le pareti della vasca, non le strade che le passano accanto
       const skip = tub || !track.hasWallAt(loc.s, loc.lat) || Math.hypot(x - cross.x, z - cross.z) < 34;
       return { x, z, y: track.heightAt(loc.s, 0), s: loc.s, ox: x - n.x * W, oz: z - n.z * W, skip, seat: loc.s > track.bowl.from && loc.s < track.bowl.to };
     });

@@ -17,10 +17,12 @@ const TIMERS = [
 ];
 const SMALL = ['dir', 'driftDir', 'level', 'hops', 'shieldHits', 'trickStyle', 'trickDir', 'rank', 'lap', 'section'];
 const FLAGS = ['driftCmd', 'drifting', 'boostSafe', 'trickAir', 'tricking', 'offroad', 'air', 'void'];
-const AI = 1 << 8, SAFE = 1 << 9, CANNON = 1 << 10, DROP = 1 << 11;
+const AI = 1 << 8, SAFE = 1 << 9, CANNON = 1 << 10, DROP = 1 << 11, DRONE = 1 << 12;
+const KIND = { cannon: CANNON, drop: DROP, drone: DRONE };
 const FLIGHT = {
   cannon: ['u', 'lat0', 'v'],
   drop: ['u', 'T', 'v', 'x0', 'z0', 'Y0', 'gy0', 'vx0', 'vz0', 'dh', 'x1', 'z1', 'Y1', 'vx1', 'vz1', 'a1', 'i1'],
+  drone: ['t', 'T', 'x0', 'z0', 'Y0', 'a0', 'x1', 'z1', 'Y1', 'a1', 's1', 'cut1'],
 };
 const THWOMP = ['dropY', 'timer', 'bobT', 'stun'];
 const PATROL = ['x', 'y', 'z', 'a', 'walkT', 'stun'];
@@ -68,7 +70,7 @@ export function writeSnapshot(race, raceId, tick) {
     FLAGS.forEach((f, i) => { if (k[f]) flags |= 1 << i; });
     if (k.ai) flags |= AI;
     if (k.safe) flags |= SAFE;
-    if (k.flight) flags |= k.flight.kind === 'cannon' ? CANNON : DROP;
+    if (k.flight) flags |= KIND[k.flight.kind];
     w.u16(flags);
     for (const f of FLOATS) w.f32(k[f]);
     for (const f of TIMERS) w.ms(k[f]);
@@ -142,7 +144,7 @@ export function applySnapshot(race, buf) {
     k.item = type === 255 ? null : { type: TYPES[type], count };
     k.safe = flags & SAFE ? { s: r.f32(), cut: r.f32() } : null;
     k.flight = null;
-    const kind = flags & CANNON ? 'cannon' : flags & DROP ? 'drop' : null;
+    const kind = Object.keys(KIND).find((q) => flags & KIND[q]);
     if (kind) {
       k.flight = { kind };
       for (const f of FLIGHT[kind]) k.flight[f] = r.f32();

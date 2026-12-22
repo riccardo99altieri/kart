@@ -65,10 +65,27 @@ export function addLayers(track, def, { sampleMain, sampleCut, polyDist }) {
     if (inner < 0.6) y += bowl.rise * (1 - clamp(-inner / bowl.slopeW, 0, 1)) ** 2 * ease((c.dist - track.cutHalf) / 9);
     return { t: c.t, dist: c.dist, y, bowl: inner <= 0.6 };
   };
-  const openAt = (s, lat) => L.openEdges.some((e) => lat * e.side > 0 && s >= e.from && s <= e.to);
+  const openAt = (s, lat) => L.openEdges.some((e) => lat * e.side > (e.beyond ?? 0) && s >= e.from && s <= e.to);
   /** Vero se quel punto sta sulla pista vera e propria, o su un'area unita ad essa. */
   const joined = (def.areas ?? []).map((a) => a.poly);
   const onMain = (x, z, s, lat) => Math.abs(lat) <= road + 0.4 || joined.some((p) => polyDist(x, z, p) < 0.4);
+  // Un'area con `span` sta di fianco a un tratto preciso di pista: progresso e quota vengono da lì,
+  // anche dove in pianta sarebbe più vicino l'altro ramo della curva (se no in mezzo c'è uno scalino)
+  const spans = (def.areas ?? []).filter((a) => a.span).map((a) => {
+    const xs = a.poly.map((p) => p.x), zs = a.poly.map((p) => p.z);
+    return { ...a, x0: Math.min(...xs) - 1, x1: Math.max(...xs) + 1, z0: Math.min(...zs) - 1, z1: Math.max(...zs) + 1 };
+  });
+  const spanAt = (x, z) => spans.find((a) => x > a.x0 && x < a.x1 && z > a.z0 && z < a.z1 && polyDist(x, z, a.poly) < 0.5)?.span;
+  /** Quanto si alza la strada in un punto: le aree con `lift` sono rampe che salgono contro il verso di marcia. */
+  const liftAt = (x, z, s) => {
+    for (const a of spans) {
+      if (!a.lift || s < a.span.from || s > a.span.to || x < a.x0 || x > a.x1 || z < a.z0 || z > a.z1) continue;
+      const u = (a.lift.x - x) * a.axis.ux + (a.lift.z - z) * a.axis.uz, { foot, slope } = a.lift;
+      if (u <= 0 || polyDist(x, z, a.poly) > 0.5) continue;
+      return slope * (u < foot ? (u * u) / (2 * foot) : u - foot / 2);
+    }
+    return 0;
+  };
   // strade alternative per i piloti della CPU: linee da seguire a vista
   const routes = L.routes.map((r) => {
     const line = [...r.path, ...(r.pipe ? cut.pts.slice(Math.ceil(bowl.mouthT * (cut.pts.length - 1))) : [])];
@@ -106,7 +123,10 @@ export function addLayers(track, def, { sampleMain, sampleCut, polyDist }) {
         const y0 = base.heightAt(sA - LIP);
         return y0 + (basin.rim - y0) * (1 + u / LIP);
       }
-      return base.heightAt(s);
+      const y = base.heightAt(s);
+      if (lat <= road) return y;
+      const p = base.at(s, lat);
+      return y + liftAt(p.x, p.z, s);
     },
     at(s, lat = 0) {
       const p = base.at(s, lat);
@@ -125,7 +145,9 @@ export function addLayers(track, def, { sampleMain, sampleCut, polyDist }) {
         const s = cutS(c.t);
         return { i: Math.floor(s / ds) % pts.length, s, lat: 0, cut: c.t };
       }
-      const m = base.locate(x, z, hint, false, yHint);
+      let m = base.locate(x, z, hint, false, yHint);
+      const span = spanAt(x, z);
+      if (span && (m.s < span.from || m.s > span.to)) m = base.locate(x, z, -1, false, undefined, span);
       if (!c) return m;
       if (onMain(x, z, m.s, m.lat) && (yHint === undefined || Math.abs(track.heightAt(m.s, m.lat) - yHint) <= Math.abs(c.y - yHint))) return m;
       return { i: m.i, s: cutS(c.t), lat: m.lat, cut: c.t };
@@ -148,6 +170,12 @@ export function addLayers(track, def, { sampleMain, sampleCut, polyDist }) {
         if (!g) return f;
         const sx = Math.sin(f.a), cz = Math.cos(f.a);
         return { a: f.a, slope: Math.atan(g.x * sx + g.z * cz), bank: Math.atan(-g.x * cz + g.z * sx) };
+      }
+      if (x !== undefined && liftAt(x, z, s) > 0) { // rampa d'atterraggio: la pendenza è la sua, non quella della strada accanto
+        const a = base.at(s).a, e = 0.4, sx = Math.sin(a), cz = Math.cos(a);
+        const gx = (liftAt(x + e, z, s) - liftAt(x - e, z, s)) / (2 * e), gz = (liftAt(x, z + e, s) - liftAt(x, z - e, s)) / (2 * e);
+        const along = (base.heightAt(s + 2) - base.heightAt(s - 2)) / 4;
+        return { a, slope: Math.atan(along + gx * sx + gz * cz), bank: Math.atan(-gx * cz + gz * sx) };
       }
       const u = near(s);
       const lo = u > 0 && u < 2 ? s - u + 0.01 : s - 2;
@@ -201,6 +229,11 @@ export function addLayers(track, def, { sampleMain, sampleCut, polyDist }) {
 
   // parapetti alla quota della loro strada: dove due piani si incrociano i muri in pianta non bastano
   for (const r of L.rails) {
+    if (r.end) { // un pezzo solo, dal bordo della pista a un punto qualsiasi
+      const a = track.at(r.from, r.lat);
+      track.barriers.push({ a: { x: a.x, z: a.z }, b: r.end, y0: a.y, r: 0.3, h: r.h, kind: r.kind ?? 'rail' });
+      continue;
+    }
     for (let s = r.from; s < r.to - 0.1; s += 5) {
       const a = track.at(s, r.lat), b = track.at(Math.min(s + 5, r.to), r.lat);
       track.barriers.push({ a: { x: a.x, z: a.z }, b: { x: b.x, z: b.z }, y0: a.y, y1: b.y, r: 0.3, h: r.h, kind: r.kind ?? 'rail' });

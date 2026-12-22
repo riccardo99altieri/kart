@@ -92,6 +92,7 @@ function shockwaves(race) {
 
 function updateProgress(race, k, dt) {
   const { track } = race;
+  if (k.flight?.kind === 'drone') return; // appesi al drone non si avanza: il posto in gara è già quello del ritorno
   // sparati dal cannone si vola sopra la linea centrale, anche dove la rampa turbo le passa accanto
   const loc = track.locate(k.x, k.z, k.idx, k.flight?.kind !== 'cannon', k.gy + k.y);
   k.idx = loc.i;

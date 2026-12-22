@@ -9,7 +9,7 @@ import { makeRng, wrapAngle } from '../src/sim/util.js';
 import { checkKart } from '../tools/check-kart.mjs';
 import { runRace, track } from '../tools/sim.mjs';
 import { buildTrack } from '../src/sim/track.js';
-import { BAGNO, EIGHT, LUNGOLARGO, PEAK, ROYAL, TRACKS } from '../src/sim/tracks.js';
+import { BAGNO, EIGHT, ISLAND, LUNGOLARGO, PEAK, ROYAL, TRACKS } from '../src/sim/tracks.js';
 import { createAi } from '../src/sim/ai.js';
 import { autoDrive } from '../src/devdrive.js';
 
@@ -892,7 +892,7 @@ test('Circuito Lungolargo: senza barriere si cade nello spazio e si fa respawn i
   const race = createRace({ track: t, karts: [k], seed: 1, countdown: 0 });
   const p = t.at(500, 18);
   Object.assign(k, { x: p.x, z: p.z, gy: p.y, h: p.a - 0.65, mh: p.a - 0.65, s: 500, prog: 500, v: 32, idx: -1 });
-  const ev = run(race, 3.0);
+  const ev = run(race, 5.0);
   const fell = ev.some((e) => e.type === 'fall');
   const respawned = ev.some((e) => e.type === 'respawn');
   assert.ok(fell && respawned, 'uscendo dal bordo aperto si cade e si fa respawn');
@@ -1279,7 +1279,7 @@ test('Circuito Reale: curva parabolica N5, banchine progressive N4/N6, prato chi
   rVoid.boxes.length = 0;
   const pBridge = t.at(920, 7);
   Object.assign(kVoid, { x: pBridge.x, z: pBridge.z, gy: pBridge.y, h: pBridge.a - 0.65, mh: pBridge.a - 0.65, s: 920, prog: 920, v: 32, idx: -1 });
-  const evVoid = run(rVoid, 3.0);
+  const evVoid = run(rVoid, 5.0);
   assert.ok(evVoid.some((e) => e.type === 'fall') && evVoid.some((e) => e.type === 'respawn'), 'caduta dal ponte + respawn');
 
   // Nemico E1 (Thwomp): si abbatte sul rettilineo e colpisce chi lo urta a terra
@@ -1511,6 +1511,129 @@ test('Bagno: dalla tavoletta si cade nel water e lo scarico riporta nella vasca,
   assert.ok(!viaPipe.ev.some((e) => e.type === 'respawn' || e.type === 'fall'), 'cadere nel water non è morire');
   const gain = normal.T - viaPipe.T;
   assert.ok(gain > 0.8 && gain < 3, `lo scarico fa guadagnare ${gain.toFixed(2)} s`);
+});
+
+/** Dentro un poligono, in pianta. */
+const inArea = (x, z, poly) => poly.reduce((c, b, i) => {
+  const a = poly[(i || poly.length) - 1];
+  return (a.z > z) !== (b.z > z) && x < a.x + ((z - a.z) / (b.z - a.z)) * (b.x - a.x) ? !c : c;
+}, false);
+
+test('Bagno: niente piattaforme invisibili, fuori dalla strada regge solo quello che si disegna', () => {
+  const drawn = BAGNO.areas.filter((a, i) => i === 0 || a.road); // il dentifricio e gli allargamenti in asfalto
+  assert.equal(drawn.length, BAGNO.areas.length, 'ogni area percorribile va anche disegnata (bathroomView)');
+  const holds = (x, z) => { const l = bagno.locate(x, z, -1, false); return bagno.surface(x, z, l.s, l.lat, -1); };
+  for (let x = -640; x <= -510; x += 1) {
+    for (let z = 90; z <= 180; z += 1) {
+      const l = bagno.locate(x, z, -1, false);
+      if (Math.abs(l.lat) <= bagno.road + 0.5) continue;
+      const near = drawn.some((a) => [[0, 0], [0.6, 0], [-0.6, 0], [0, 0.6], [0, -0.6]].some(([i, j]) => inArea(x + i, z + j, a.poly)));
+      if (!near) assert.equal(holds(x, z), null, `regge nel vuoto a ${x}, ${z}`);
+    }
+  }
+  // tra la rampa e la piazzola c'è davvero il vuoto
+  const r = bagno.ramps.find((q) => !q.launch);
+  assert.equal(holds(r.b.x + r.ux * 9, r.b.z + r.uz * 9), null);
+  // e la rampa d'atterraggio scende fino alla strada senza scalini, con la testa più alta
+  const lobe = BAGNO.areas[2];
+  assert.ok(holds(-575.5, 125).y > holds(-560, 110).y + 1.5, 'la testa della rampa è rialzata');
+  for (let x = -600; x <= -530; x += 1) {
+    for (let z = 100; z <= 134; z += 1) {
+      if (!inArea(x, z, lobe.poly) || !inArea(x + 1, z, lobe.poly)) continue;
+      assert.ok(Math.abs(holds(x, z).y - holds(x + 1, z).y) < 0.25, `scalino a ${x}, ${z}`);
+    }
+  }
+});
+
+test('Bagno: J2 atterra sulla sua rampa se l\'inclinazione è giusta, se no si cade e si riparte da prima', () => {
+  const r = bagno.ramps.find((q) => !q.launch);
+  const hop = (v, off, da, maxT = 3) => {
+    const k = createKart(0, EVEN);
+    const race = createRace({ track: bagno, karts: [k], seed: 1, countdown: 0 });
+    race.boxes.length = 0;
+    const a = r.dir + da;
+    const x = r.a.x - Math.sin(a) * 3 + r.uz * off, z = r.a.z - Math.cos(a) * 3 - r.ux * off;
+    const l = bagno.locate(x, z, -1, false);
+    Object.assign(k, { x, z, gy: bagno.heightAt(l.s), h: a, mh: a, s: l.s, prog: l.s, v, idx: -1 });
+    const ev = [];
+    let flew = false;
+    for (let T = 0; T < maxT && !(flew && !k.air); T += TICK) {
+      stepRace(race);
+      ev.push(...race.events.map((e) => e.type));
+      race.events.length = 0;
+      flew ||= k.air;
+    }
+    return { k, ev };
+  };
+  for (const v of [15, 28, 32, 38, 45]) {
+    for (const da of [-0.35, -0.6]) assert.ok(hop(v, 0, da).ev.includes('fall'), `v ${v}, angolo ${da}: doveva cadere`);
+    for (const [off, da] of [[0, 0], [0, -0.1], [0, 0.1], [-2, 0], [2, 0]]) {
+      const { k, ev } = hop(v, off, da);
+      const id = `v ${v}, di fianco ${off}, angolo ${da}`;
+      assert.ok(ev.includes('jump') && !ev.includes('fall'), `${id}: ${ev}`);
+      assert.ok(!k.air && k.s > 760 && k.s < 830, `${id}: atterra a s ${k.s}`);
+      assert.ok(bagno.isRoad(k.x, k.z), `${id}: non è asfalto`);
+    }
+  }
+  // lasciato cadere nel buco: si ferma al pavimento e torna in pista prima della rampa
+  const k = createKart(0, EVEN);
+  const race = createRace({ track: bagno, karts: [k], seed: 1, countdown: 0 });
+  Object.assign(k, { x: r.b.x + r.ux * 9, z: r.b.z + r.uz * 9, gy: r.b.y, y: 1, air: true, void: true, h: r.dir, mh: r.dir, s: 706, prog: 706, v: 0, idx: -1, safe: { s: 700, cut: -1 } });
+  let low = 0, fell = false;
+  for (let T = 0; T < 2 && !fell; T += TICK) {
+    stepRace(race);
+    fell = race.events.some((e) => e.type === 'fall');
+    if (!fell) low = Math.min(low, k.gy + k.y);
+    race.events.length = 0;
+  }
+  assert.ok(fell && low >= BAGNO.floorY - 0.01, `caduto ${fell}, fino a ${low}`);
+  assert.ok(Math.abs(k.s - 697) < 6, `riparte da ${k.s}`);
+});
+
+test('cadute: il drone riporta in pista su ogni circuito dove si cade, senza regalare strada', () => {
+  // dove uscire: circuito, da che punto, verso che lato, con che angolo
+  const spots = [[LUNGOLARGO, 500, 1, 0.65], [ROYAL, 920, 1, 0.65], [BAGNO, 0, 0, 0], [PEAK, 0, 0, 0], [ISLAND, 0, 0, 0]];
+  for (const [def, s0, side, ang] of spots) {
+    const t = buildTrack(def);
+    const k = moving();
+    const race = createRace({ track: t, karts: [k], seed: 1, countdown: 0 });
+    race.boxes.length = race.obstacles.length = race.enemies.length = 0;
+    if (side) {
+      const p = t.at(s0, side * 7);
+      Object.assign(k, { x: p.x, z: p.z, gy: p.y, h: p.a - side * ang, mh: p.a - side * ang, s: s0, prog: s0, v: 32, idx: -1 });
+    } else if (t.hasVoid) { // già nel vuoto, di fianco alla pista
+      const s = def === BAGNO ? 706 : 300, p = t.at(s, 0);
+      Object.assign(k, { x: p.x, z: p.z, gy: p.y, s, prog: s, lat: 0, h: p.a, mh: p.a, idx: -1, air: true, void: true, vy: -30, safe: { s, cut: -1 } });
+      const out = [20, -20, 26, -26].map((l) => t.at(s, l)).find((q) => { const l = t.locate(q.x, q.z, -1); return !t.surface(q.x, q.z, l.s, l.lat, l.cut, p.y); });
+      assert.ok(out, `${def.id}: di fianco non c'è vuoto`);
+      Object.assign(k, { x: out.x, z: out.z, y: -10 });
+    } else { // sull'acqua
+      const g = t.gaps[0];
+      Object.assign(k, { x: (g.a.x + g.b.x) / 2, z: (g.a.z + g.b.z) / 2, y: 0.5, air: true, vy: -5 });
+      const l = t.locate(k.x, k.z, -1);
+      Object.assign(k, { s: l.s, prog: l.s, idx: l.i, lat: l.lat });
+    }
+    let start = null, back = null, prog = 0, T = 0, y = 0, x = 0, z = 0, step = 0;
+    for (; T < 8 && back === null; T += TICK) {
+      const before = k.prog;
+      stepRace(race);
+      const Y = k.gy + k.y;
+      for (const e of race.events) {
+        if ((e.type === 'fall' || e.type === 'splash') && start === null) { start = T; prog = before; assert.equal(k.flight?.kind, 'drone', `${def.id}: niente drone`); }
+        if (e.type === 'respawn') back = T;
+      }
+      if (start !== null && T > start) step = Math.max(step, Math.hypot(k.x - x, Y - y, k.z - z));
+      [x, y, z] = [k.x, Y, k.z];
+      race.events.length = 0;
+    }
+    assert.ok(start !== null && back !== null, `${def.id}: caduto a ${start}, tornato a ${back}`);
+    assert.ok(back - start > 1.8 && back - start < 3, `${def.id}: il drone ci mette ${(back - start).toFixed(2)} s`);
+    assert.ok(step < 3, `${def.id}: scatto di ${step.toFixed(1)} m mentre lo porta`);
+    assert.ok(k.prog <= prog + 3 && k.prog > prog - 90, `${def.id}: da ${prog.toFixed(0)} a ${k.prog.toFixed(0)}`);
+    k.dir = 0;
+    run(race, 0.8);
+    assert.ok(!k.air && !k.flight && Math.abs(k.lat) < t.roadHalfAt(k.s) + 1, `${def.id}: non è tornato in pista`);
+  }
 });
 
 test('Bagno: il dentifricio (Z3) senza turbo fa perdere tempo, col turbo è la via più svelta', () => {

@@ -675,6 +675,9 @@ const tub = (u, v = 0) => {
   return { x: TUB.a.x + ux * u - uz * v, z: TUB.a.z + uz * u + ux * v };
 };
 const tubS = (u) => u - TUB_START; // la linea centrale nella vasca è dritta: s e u vanno insieme
+// J2: il punto da cui parte la rampa e la sua direzione, per la pedana che la regge
+const J2 = { x: -597.34, z: 143.23, ux: 0.755, uz: -0.656 };
+const j2 = (along, perp) => ({ x: J2.x + J2.ux * along + J2.uz * perp, z: J2.z + J2.uz * along - J2.ux * perp });
 const row5 = (c, gap = 4.6) => [-2, -1, 0, 1, 2].map((i) => c + i * gap);
 
 export const BAGNO = {
@@ -684,6 +687,7 @@ export const BAGNO = {
   theme: 'bagno',
   spline: true,
   hasVoid: true,
+  floorY: -14, // il pavimento della stanza: chi cade di sotto si ferma lì
   laps: 3,
   roadHalf: 12.5,
   shoulder: 0,
@@ -744,12 +748,17 @@ export const BAGNO = {
   layers: {
     basin: TUB,
     bowl: { from: 1384, to: 1674, rise: 14, slopeW: 18, slide: 20, flow: 9, mouth: 13, mouthFrom: 30, mouthTo: 58 },
-    openEdges: [{ from: 1609, to: 1673, side: 1 }], // #17 -> #18 (N3)
+    openEdges: [
+      { from: 1609, to: 1673, side: 1 }, // #17 -> #18 (N3)
+      { from: 686, to: 752, side: 1 },   // J2: sotto il salto c'è il vuoto, chiuso dai parapetti bassi qui sotto
+      { from: 752, to: 850, side: 1, beyond: 19 }, // la rampa d'atterraggio di J2: niente sponde, tranne dove si innesta nella strada
+    ],
     rails: [
       // la strada che sale al water passa sopra quella che ne scende
       ...[-12.3, 12.3].flatMap((lat) => [{ from: 1342, to: 1390, lat, h: 1.4 }, { from: 1716, to: 1768, lat, h: 9, kind: 'low' }]),
-      // interno della curva di J2: basso, così chi salta ci passa sopra; il varco è largo quanto la rampa
-      { from: 686, to: 699, lat: 12.8, h: 1.1 }, { from: 713, to: 746, lat: 12.8, h: 1.1 },
+      // interno della curva di J2: basso, così chi salta ci passa sopra; l'unico varco è la rampa
+      { from: 684, to: 698, lat: 12.8, h: 1.1 }, { from: 709, to: 753, lat: 12.8, h: 1.1 },
+      { from: 698, lat: 12.8, end: j2(7.4, -5.4), h: 1.1 }, { from: 709, lat: 12.8, end: j2(7.4, 5.4), h: 1.1 },
     ],
     slow: { poly: [{ x: -725.1, z: -108.9 }, { x: -747.9, z: -56.1 }, { x: -733, z: -38 }, { x: -672.5, z: -52.5 }, { x: -643.6, z: -82.3 }, { x: -662.1, z: -111.1 }] },
     routes: [
@@ -766,8 +775,17 @@ export const BAGNO = {
   areas: [
     // Z3: il varco tra i due rami del tornante, dove manca il guardrail (#26-#27 e #30-#31)
     { poly: [{ x: -688, z: -93.5 }, { x: -670, z: -77.5 }, { x: -704.5, z: -61 }, { x: -713.5, z: -82 }] },
-    // l'interno della curva che J2 fa saltare
-    { poly: [{ x: -598, z: 155 }, { x: -588, z: 150 }, { x: -578, z: 139 }, { x: -556, z: 116 }, { x: -552, z: 104 }, { x: -580, z: 103 }, { x: -597, z: 106 }, { x: -604, z: 114 }, { x: -604, z: 128 }, { x: -601, z: 140 }] },
+    // J2, in asfalto e disegnate da bathroomView: la pedana sotto la rampa e, oltre il vuoto, la rampa su cui
+    // si atterra, stretta e senza sponde. `span`: il tratto di pista a cui appartengono; `axis`: il verso di marcia
+    { road: true, span: { from: 690, to: 720 }, axis: J2, poly: [j2(-1, -5.6), j2(7.4, -5.6), j2(7.4, 5.6), j2(-1, 5.6)] },
+    {
+      road: true, span: { from: 750, to: 850 }, axis: { ux: 0.848, uz: -0.53 },
+      lift: { x: -566, z: 109, slope: 0.17, foot: 5 }, // sale verso la testa, a filo della strada dove ci si innesta
+      poly: [
+        { x: -579.7, z: 120.5 }, { x: -572.5, z: 130.6 }, { x: -564.5, z: 125.6 }, { x: -557.2, z: 121.2 }, { x: -551, z: 118.6 }, { x: -543.5, z: 117.8 },
+        { x: -540, z: 114 }, { x: -548, z: 108 }, { x: -558, z: 105 }, { x: -567.5, z: 104.5 }, { x: -567, z: 109 }, { x: -569.8, z: 111.4 }, { x: -574, z: 115 },
+      ],
+    },
   ],
   pads: [
     { s: tubS(51.7), lat: 4.5, half: 2.25 },    // B1 dove atterra chi si tuffa senza rampa
@@ -779,7 +797,7 @@ export const BAGNO = {
   ],
   jumps: [
     { s: tubS(-4.3), lat: 0, len: 8, half: 3.8, height: 3.2, minV: 26, launch: true }, // J1 il tuffo nella vasca
-    { s: 706, lat: 8.6, len: 7, half: 3.8, height: 2.8, vy: 12.5, minV: 28, aim: { x: -574.3, z: 116.5 } }, // J2 taglia la curva
+    { s: 706, lat: 8.6, len: 7, half: 3.8, height: 2.8, vy: 12.5, minV: 28, aim: j2(40, 0) }, // J2 taglia la curva
   ],
   obstacles: [
     { ...tub(137.5, 3), y: TUB.water, r: 5.5, h: 9, kind: 'duck', effect: 'bounce', a: 2.2 },  // O1

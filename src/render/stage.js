@@ -4,6 +4,7 @@ import { wrapAngle } from '../sim/util.js';
 import { Effects, LASER_COLOR } from './effects.js';
 import { part, merge, toon } from './geo.js';
 import { ITEM_COLOR } from './itemModels.js';
+import { DroneView } from './droneView.js';
 import { FLAME, KartView } from './kartView.js';
 import { STORM_LENGTH, STRIKE_DELAY, stormDark } from './lightning.js';
 import { buildTrackView, themeOf } from './trackView.js';
@@ -161,6 +162,7 @@ export class RaceView {
       v.addTo(this.scene);
       return v;
     });
+    this.drones = race.karts.map(() => null); // il drone di recupero si costruisce alla prima caduta
     this.tags = race.karts.map((k) => {
       if (!k.human || k === player) return null;
       const tag = nameTag(k.name, k.color);
@@ -173,6 +175,7 @@ export class RaceView {
     this.camY = player.gy ?? 0;
     this.camDrift = 0;
     this.camBank = 0;
+    this.camBack = 0; // col drone la camera si allarga: si deve vedere chi ti porta
     this.fov = 60;
     this.shake = 0;
     this.stormT = -1; // secondi dall'ultimo fulmine usato da chiunque; -1 = nessun lampo in corso
@@ -349,7 +352,8 @@ export class RaceView {
         if (mine) fx.explode(k.x, k.gy + 0.3, k.z, '#ff7a1f', 6, 4, k);
         break;
       case 'respawn':
-        if (mine) this.snap = true; // rimessi in pista: la camera si riallinea subito
+        // chi arriva appeso al drone è già inquadrato; rimessi in pista di colpo, la camera si riallinea subito
+        if (mine && !e.drone) this.snap = true;
         fx.puff(k.x, k.y + k.gy, k.z, 10, '#ffffff', 5);
         break;
       case 'planeEnd':
@@ -447,6 +451,8 @@ export class RaceView {
       const v = this.karts[i];
       const pose = this.kartPose(k);
       v.update(k, pose, step);
+      if (k.flight?.kind === 'drone') this.drones[i] ??= new DroneView(this.scene);
+      this.drones[i]?.update(k, pose, step);
       if (this.tags[i]) this.placeTag(this.tags[i], pose);
       if (step) this.trails(k, v, step);
     });
@@ -463,6 +469,7 @@ export class RaceView {
   /** Pendenza ideale della camera: fonde strada sotto al kart e tratto 16m davanti. */
   wantCamPitch(k) {
     const track = this.race.track;
+    if (k.flight?.kind === 'drone') return 0;
     if (k.flight?.kind === 'cannon') return Math.max(-0.45, Math.min(0.92, (k.slope || 0) * 0.72));
     if (k.flight?.kind === 'drop') return Math.max(-0.55, Math.min(0.25, Math.atan2(k.vy || 0, Math.max(15, k.v || 15)) * 0.65));
     const rf = track.roadFrame(k.s, k.cut);
@@ -507,7 +514,8 @@ export class RaceView {
     this.fov += (60 + Math.min(20, rush * 55) - this.fov) * Math.min(1, 6 * dt);
     this.shake = Math.max(0, this.shake - dt * 2.4);
     const s = this.shake ** 2 * 0.35;
-    const back = 5.7 + (k.plane > 0 ? 1.6 : 0) + (k.flight?.kind === 'cannon' ? 3 : 0);
+    const back = 5.7 + this.camBack + (k.plane > 0 ? 1.6 : 0) + (k.flight?.kind === 'cannon' ? 3 : 0);
+    this.camBack = snap ? 0 : this.camBack + ((k.flight?.kind === 'drone' ? 2.6 : 0) - this.camBack) * (1 - Math.exp(-5 * dt));
     const sx = Math.sin(this.camA), cz = Math.cos(this.camA);
     // in derapata sposta leggermente la camera verso l'esterno e guarda verso l'interno curva
     const outX = cz * this.camDrift, outZ = -sx * this.camDrift;
@@ -519,6 +527,8 @@ export class RaceView {
       const follow = k.flight ? 1 : this.race.track.layers ? 0.75 + 0.25 * Math.min(1, Math.max(0, (p.y - p.gy - 4) / 8)) : 0.75;
       const jumpTarget = (p.y - p.gy) * follow;
       this.camJump = snap ? jumpTarget : this.camJump + (jumpTarget - this.camJump) * (1 - Math.exp(-(k.flight ? 16 : 10) * dt));
+      // appesi al drone non c'è una strada sotto a cui riferirsi: si insegue la quota del kart
+      if (k.flight?.kind === 'drone') this.camJump = this.camY + (p.y + 0.8 - this.camY) * (1 - Math.exp(-22 * dt)) - p.gy;
       this.camY = p.gy + this.camJump;
       const want = this.wantCamPitch(k);
       this.camPitch = snap ? want : this.camPitch + (want - this.camPitch) * (1 - Math.exp(-7.5 * dt));
@@ -556,8 +566,9 @@ export class RaceView {
       cam.lookAt(p.x + l[0] - outX * 0.9, this.camY + l[1], p.z + l[2] - outZ * 0.9);
     } else {
       // la telecamera segue la quota interpolata della strada, e solo in parte i salti
-      const yTarget = p.gy + (p.y - p.gy) * 0.75;
-      this.camY = snap ? yTarget : this.camY + (yTarget - this.camY) * Math.min(1, 10 * dt);
+      const drone = k.flight?.kind === 'drone'; // sale in fretta: la camera gli sta dietro e lo inquadra tutto
+      const yTarget = drone ? p.y + 0.8 : p.gy + (p.y - p.gy) * 0.75;
+      this.camY = snap ? yTarget : this.camY + (yTarget - this.camY) * Math.min(1, (drone ? 22 : 10) * dt);
       const wantBank = !k.air && !k.flight ? (p.roadBank ?? 0) * 0.3 : 0;
       this.camBank = snap ? wantBank : this.camBank + (wantBank - this.camBank) * (1 - Math.exp(-6 * dt));
       const rx = Math.cos(this.camA), rz = -Math.sin(this.camA);

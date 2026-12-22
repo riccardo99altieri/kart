@@ -1,4 +1,4 @@
-import { BUMP, DRIFT, GRAVITY, HIT, ITEM, SPEED, STEER, TRICK } from './config.js';
+import { BUMP, DRIFT, GRAVITY, HIT, ITEM, RESCUE, SPEED, STEER, TRICK } from './config.js';
 import { buildParams } from './stats.js';
 import { segDist } from './track.js';
 import { clamp, wrapAngle } from './util.js';
@@ -388,7 +388,7 @@ export function stepKart(k, track, dt, emit) {
         k.x += deck.nx * deck.out;
         k.z += deck.nz * deck.out;
       }
-      if (k.y < -VOID_DROP) return fall(k, track, emit);
+      if (k.y < -VOID_DROP || (k.gy > track.floorY && k.gy + k.y < track.floorY)) return fall(k, track, emit);
     } else {
       const floor = overSea ? track.seaY : k.lift;
       if (k.y <= floor) {
@@ -481,6 +481,7 @@ const smooth01 = (t) => { const u = clamp(t, 0, 1); return u * u * (3 - 2 * u); 
 /** Volo guidato: niente sterzo, ma l'acrobazia si può fare e vale all'atterraggio. */
 function stepFlight(k, track, dt, emit) {
   const f = k.flight;
+  if (f.kind === 'drone') return stepRescue(k, track, dt, emit);
   if (k.tricking) k.trickT += dt;
   else if (k.trickBuf > 0 && k.trickCool <= 0 && k.spin <= 0) beginTrick(k, emit);
   if (f.kind === 'cannon') {
@@ -527,10 +528,43 @@ function stepFlight(k, track, dt, emit) {
   }
 }
 
-/** Caduto nel vuoto: rimesso in pista dove si era a terra l'ultima volta. */
+/** Caduto nel vuoto: il drone lo riporta dove era a terra l'ultima volta. */
 function fall(k, track, emit) {
   emit({ type: 'fall', kart: k.id, x: k.x, y: k.gy + k.y, z: k.z });
-  respawn(k, track, emit);
+  startRescue(k, track);
+}
+
+/** Il drone aggancia il kart dov'è caduto; posizione in gara e progresso sono già quelli del punto di ritorno. */
+function startRescue(k, track) {
+  const { p, s, cut } = respawnSpot(k, track);
+  const T = clamp(1.8 + Math.hypot(p.x - k.x, p.z - k.z) / 70, RESCUE.min, RESCUE.max);
+  stopDrift(k);
+  clearTrick(k);
+  let ds = s - k.s;
+  if (!track.open) ds -= Math.round(ds / track.length) * track.length;
+  Object.assign(k, {
+    s, prog: k.prog + ds, cut, lat: 0,
+    flight: { kind: 'drone', t: 0, T, x0: k.x, z0: k.z, Y0: k.gy + k.y, a0: k.h, x1: p.x, z1: p.z, Y1: p.y ?? 0, a1: p.a, s1: s, cut1: cut },
+    air: true, airCos: 1, void: false, lift: 0, v: 0, vy: 0, ex: 0, ez: 0, steer: 0, omega: 0, driftCmd: false, slide: 0,
+    spin: 0, hops: 0, plane: 0, boostT: 0, wrong: 0, stuck: 0, slope: 0, roadSlope: 0, roadBank: 0,
+  });
+}
+
+/** Appeso al drone: su in verticale, di traverso fino alla pista, giù piano; poi il drone molla e si riparte. */
+function stepRescue(k, track, dt, emit) {
+  const f = k.flight;
+  f.t = Math.min(f.T, f.t + dt);
+  k.trickBuf = 0;
+  const { grab, lower, over, drop } = RESCUE;
+  const top = Math.max(f.Y0, f.Y1) + over;
+  const up = smooth01((f.t - grab * 0.8) / clamp((top - f.Y0) / 25, 0.7, 1.1)), down = smooth01((f.t - f.T + lower) / lower);
+  const go = smooth01((f.t - grab - 0.15) / (f.T - lower * 0.7 - grab - 0.15));
+  k.x = f.x0 + (f.x1 - f.x0) * go;
+  k.z = f.z0 + (f.z1 - f.z0) * go;
+  k.gy = f.Y0 + (top - f.Y0) * up + (f.Y1 + drop - top) * down;
+  k.y = 0;
+  k.h = k.mh = k.roadA = wrapAngle(f.a0 + wrapAngle(f.a1 - f.a0) * go);
+  if (f.t >= f.T) respawn(k, track, emit, { p: { x: f.x1, z: f.z1, y: f.Y1, a: f.a1 }, s: f.s1, cut: f.cut1 }, drop);
 }
 
 function tickTimers(k, dt, emit) {
@@ -550,10 +584,10 @@ export function jump(k, emit) {
   emit({ type: 'jump', kart: k.id });
 }
 
-/** Finito in acqua: si viene ripescati e rimessi in pista, con tutto il tempo perso. */
+/** Finito in acqua: il drone lo ripesca e lo rimette in pista, con tutto il tempo perso. */
 function splash(k, track, emit) {
   emit({ type: 'splash', kart: k.id, x: k.x, y: track.seaY, z: k.z });
-  respawn(k, track, emit);
+  startRescue(k, track);
 }
 
 function land(k, emit) {
@@ -868,7 +902,8 @@ export function collideKarts(a, b, emit) {
 const scaleOf = (k) => (k.shrink > 0 ? 0.65 : 1);
 const massOf = (k) => k.p.mass * (k.shrink > 0 ? 0.5 : 1) * (isDangerous(k) ? 6 : 1);
 
-export function respawn(k, track, emit) {
+/** Dove si torna in pista: il punto, la sua posizione lungo il giro e sulla scorciatoia (-1 = sulla pista). */
+function respawnSpot(k, track) {
   let p = null;
   let rs = k.s, rcut = -1;
   if (track.hasVoid) {
@@ -892,17 +927,23 @@ export function respawn(k, track, emit) {
       rs = track.wrapS(s);
       p = track.at(rs, 0);
     }
-    k.gy = p.y;
+  } else p = track.at(k.s, 0);
+  return { p, s: rs, cut: rcut };
+}
+
+/** Rimette il kart in pista e lo lascia cadere da `y` metri. `spot`: dove, se è già deciso. */
+export function respawn(k, track, emit, spot = respawnSpot(k, track), y = 2.5) {
+  const { p, s: rs, cut: rcut } = spot;
+  const drone = k.flight?.kind === 'drone';
+  k.gy = p.y ?? 0;
+  k.flight = null;
+  if (track.hasVoid) {
     k.idx = -1; // cadendo si era finiti accanto ad altri tratti: la posizione si cerca da capo
-    k.flight = null;
     k.safe = null;
     k.void = false;
-  } else {
-    p = track.at(k.s, 0);
-    k.gy = p.y ?? 0;
   }
   Object.assign(k, {
-    x: p.x, z: p.z, y: 2.5, lift: 0, vy: 0, air: true, airCos: 1, h: p.a, mh: p.a, v: 6, ex: 0, ez: 0,
+    x: p.x, z: p.z, y, lift: 0, vy: 0, air: true, airCos: 1, h: p.a, mh: p.a, v: 6, ex: 0, ez: 0,
     steer: 0, omega: 0, driftCmd: false, slope: 0, roadA: p.a, roadSlope: 0, roadBank: 0, slide: 0, spin: 0, stuck: 0, wrong: 0, hops: 0, immune: 1.5,
   });
   if (track.roadFrame) {
@@ -914,5 +955,5 @@ export function respawn(k, track, emit) {
   }
   stopDrift(k);
   clearTrick(k);
-  emit({ type: 'respawn', kart: k.id });
+  emit({ type: 'respawn', kart: k.id, drone });
 }

@@ -91,6 +91,9 @@ export const ITEM = {
 
 export const GRAVITY = 32;
 
+/** Il drone che ripesca chi cade: secondi per agganciare il kart, per posarlo, e quanto lo tiene alto sulla strada. */
+export const RESCUE = { grab: 0.45, lower: 0.7, min: 2, max: 2.8, over: 5, drop: 1.2 };
+
 export const TRICK = {
   minSpeed: 12,
   buffer: 0.5,        // anticipo del tocco prima della cresta/rampa (s)

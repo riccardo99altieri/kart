@@ -106,6 +106,23 @@ test('rete: la fotografia rimette in moto la stessa gara, su tutti i circuiti', 
   }
 });
 
+test('rete: chi è appeso al drone lo è anche sul telefono degli amici, e torna in pista nello stesso punto', () => {
+  const grid = makeGrid({ players: [], settings: { track: 'lungolargo', cpu: 'hard' }, seed: 5, raceId: 1 });
+  const a = raceFrom(grid, -1, 'H', true).race, b = raceFrom(grid, -1, 'G', false).race;
+  b.guest = true;
+  for (let i = 0; i < 6 / TICK; i++) stepRace(a);
+  const k = a.karts[0], p = a.track.at(500, 0), side = a.track.at(500, 40);
+  Object.assign(k, { x: side.x, z: side.z, gy: p.y, y: -23, s: 500, prog: 500, lat: 40, idx: -1, air: true, void: true, vy: -30, safe: { s: 500, cut: -1 } });
+  for (let i = 0; i < 1 / TICK; i++) stepRace(a);
+  assert.equal(k.flight?.kind, 'drone');
+  applySnapshot(b, writeSnapshot(a, 1, 1));
+  const g = b.karts[0];
+  assert.equal(g.flight?.kind, 'drone');
+  for (let i = 0; i < 3 / TICK && k.flight; i++) { stepRace(a); stepRace(b); }
+  assert.ok(!k.flight && !g.flight, 'posati entrambi');
+  assert.ok(Math.hypot(k.x - g.x, k.gy + k.y - g.gy - g.y, k.z - g.z) < 0.05);
+});
+
 test('rete: con ritardo e pacchetti persi la previsione resta vicina alla gara vera', () => {
   for (const t of TRACKS) {
     const game = netGame({ track: t.id });

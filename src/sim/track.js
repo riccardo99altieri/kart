@@ -719,6 +719,7 @@ export function buildTrack(def) {
     pads: [],
     gaps,
     seaY: def.seaY ?? -9,
+    floorY: def.floorY, // pavimento sotto le strade sospese: chi cade non lo attraversa
     flat: main.flat && (!cut || cut.flat),
     // fuori dalle strade c'è il vuoto: chi ci finisce cade e viene rimesso in pista
     hasVoid: !!(def.voids || def.hasVoid || def.noWalls),
@@ -911,9 +912,9 @@ export function buildTrack(def) {
 
     /**
      * Posizione lungo la pista. `hint` è l'indice precedente: la ricerca resta locale quando può.
-     * Con `cutOk` falso conta solo la pista principale.
+     * Con `cutOk` falso conta solo la pista principale; con `span` solo quel tratto (da s `from` a `to`).
      */
-    locate(x, z, hint = -1, cutOk = true, yHint = undefined) {
+    locate(x, z, hint = -1, cutOk = true, yHint = undefined, span = null) {
       let bestSeg = 0, bestT = 0, bestPx = pts[0].x, bestPz = pts[0].z, bd2 = Infinity, bestScore = Infinity;
       const scan = (from, m, checkY) => {
         for (let k = 0; k < m; k++) {
@@ -944,7 +945,8 @@ export function buildTrack(def) {
       if (hint >= 0) scan(hint - 6, 13, useY);
       const localP = pts[bestSeg], localQ = pts[(bestSeg + 1) % n];
       const localY = localP.y + (localQ.y - localP.y) * bestT;
-      if (hint < 0 || bd2 > (wall + 2) ** 2 || (useY && Math.abs(localY - yHint) > 14)) {
+      if (span) scan(Math.floor(span.from / ds) + startIdx, Math.ceil((span.to - span.from) / ds), false);
+      else if (hint < 0 || bd2 > (wall + 2) ** 2 || (useY && Math.abs(localY - yHint) > 14)) {
         bestScore = Infinity;
         bd2 = Infinity;
         scan(0, segCount, useY);

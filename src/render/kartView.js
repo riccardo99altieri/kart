@@ -266,6 +266,9 @@ export class KartView {
     } else if (flying) {
       const sl = (k.slope || 0) * 0.85;
       _targetUp.set(-Math.sin(pose.h) * Math.sin(sl), Math.cos(sl), -Math.cos(pose.h) * Math.sin(sl)).normalize();
+    } else if (k.flight?.kind === 'drone') { // appeso ai cavi: dondola
+      const a = Math.sin(this.t * 4.2) * 0.09, b = Math.sin(this.t * 3.1 + 1) * 0.06;
+      _targetUp.set(Math.cos(pose.h) * a + Math.sin(pose.h) * b, 1, -Math.sin(pose.h) * a + Math.cos(pose.h) * b).normalize();
     } else {
       const ap = Math.max(-0.45, Math.min(0.45, Math.atan2(k.vy || 0, Math.max(12, k.v || 12)) * 0.45));
       _targetUp.set(-Math.sin(pose.h) * Math.sin(ap), Math.cos(ap), -Math.cos(pose.h) * Math.sin(ap)).normalize();
