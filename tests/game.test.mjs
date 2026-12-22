@@ -1493,8 +1493,8 @@ test('ponti: chi cade di lato resta giù e viene rimesso dove è caduto', () => 
 const bagno = buildTrack(BAGNO);
 
 /** Mette un kart in pista sul Bagno e lo guida finché `stop` dice basta; `aim(k)` dà il punto da puntare, o null per il pilota automatico. */
-function bathRun(s0, aim, stop, { lat = 0, maxT = 60, each } = {}) {
-  const k = createKart(0, EVEN);
+function bathRun(s0, aim, stop, { lat = 0, maxT = 60, each, build = EVEN } = {}) {
+  const k = createKart(0, build);
   const race = createRace({ track: bagno, karts: [k], seed: 1, countdown: 0 });
   race.boxes.length = 0;
   const p = bagno.at(s0, lat);
@@ -1552,8 +1552,7 @@ test('Bagno: tuffo da J1 nella vasca, atterraggio nell\'acqua e via verso l\'usc
   assert.ok(!r.ev.some((e) => e.type === 'respawn' || e.type === 'fall'));
 });
 
-test('Bagno: dalla tavoletta si cade nel water e lo scarico riporta nella vasca, un po\' prima della strada', () => {
-  const normal = bathRun(1560, null, inTub(110));
+test('Bagno: dalla tavoletta si cade nel water e lo scarico riporta nella vasca', () => {
   const drain = route('drain');
   let fell = false;
   const viaPipe = bathRun(1560, (k) => (bagno.tubAt(k.x, k.z) || k.s < drain.from ? null : bagno.routeAim(drain, k.x, k.z, 6 + k.v * 0.2)), inTub(110), {
@@ -1561,8 +1560,6 @@ test('Bagno: dalla tavoletta si cade nel water e lo scarico riporta nella vasca,
   });
   assert.ok(fell, 'non è entrato nello scarico');
   assert.ok(!viaPipe.ev.some((e) => e.type === 'respawn' || e.type === 'fall'), 'cadere nel water non è morire');
-  const gain = normal.T - viaPipe.T;
-  assert.ok(gain > 0.8 && gain < 3, `lo scarico fa guadagnare ${gain.toFixed(2)} s`);
 });
 
 /** Dentro un poligono, in pianta. */
@@ -1703,6 +1700,68 @@ test('Bagno: il dentifricio (Z3) senza turbo fa perdere tempo, col turbo è la v
   const slow = run(false), fast = run(true);
   assert.ok(slow.T > normal.T + 1, `senza turbo ${slow.T.toFixed(2)} contro ${normal.T.toFixed(2)}`);
   assert.ok(fast.T < normal.T - 1.5, `col turbo ${fast.T.toFixed(2)} contro ${normal.T.toFixed(2)}`);
+});
+
+/** Un giro dal bordo del water al traguardo, sempre con lo stesso pilota; il nitro, se c'è, si usa una volta sola. */
+function bathLap(kind, nitro, build = EVEN) {
+  const drain = route('drain'), paste = route('paste');
+  let used = !nitro;
+  return bathRun(1560, (k) => {
+    const q = bagno.tubAt(k.x, k.z);
+    // il tubo sbuca davanti al pannello B1: chi esce di lì lo prende
+    if (q) return q.u < 50 && !k.air && k.cut < 0 ? bagno.at(bagno.pads[0].s + 4, bagno.pads[0].lat) : null;
+    if (kind === 'drain' && k.s >= drain.from) return bagno.routeAim(drain, k.x, k.z, 6 + k.v * 0.2);
+    if (kind === 'paste' && k.s >= paste.from && k.s <= paste.to) return bagno.routeAim(paste, k.x, k.z, 11);
+    return null;
+  }, inTub(225), {
+    build,
+    each: (k) => {
+      if (used) return;
+      const now = kind === 'paste' ? bagno.zoneAt(k.x, k.z, k.s, k.lat, k.cut)?.kind === 'paste'
+        : kind === 'drain' ? k.cut > 0.35 : k.cut < 0 && k.s > paste.to + 45;
+      if (now) { used = true; boost(k, ITEM.nitro.t, ITEM.nitro.mul, true); }
+    },
+  });
+}
+
+test('Bagno: a parità di guida prima il taglio nel dentifricio, poi il tubo del water, poi la strada', () => {
+  const cut = bathLap('paste', true).T, pipe = bathLap('drain', true).T, road = bathLap('road', true).T;
+  const times = `taglio ${cut.toFixed(2)}, tubo ${pipe.toFixed(2)}, strada ${road.toFixed(2)}`;
+  assert.ok(pipe - cut > 0.3 && pipe - cut < 2, times);
+  assert.ok(road - pipe > 0.2 && road - pipe < 2, times);
+  // e senza strumenti il tubo resta un pochino meglio della strada
+  const pipe0 = bathLap('drain', false).T, road0 = bathLap('road', false).T;
+  assert.ok(road0 - pipe0 > 0.1 && road0 - pipe0 < 1.5, `senza nitro: tubo ${pipe0.toFixed(2)}, strada ${road0.toFixed(2)}`);
+});
+
+test('Bagno: i due tornanti si guidano e il taglio perdona chi entra fuori linea o accende il nitro presto', () => {
+  const paste = route('paste');
+  for (let s = 1990; s < 2420; s += 2) {
+    const r = 1 / Math.abs(bagno.pts[Math.floor(s / bagno.ds)].k);
+    assert.ok(r > 23, `curva troppo stretta a s ${s}: ${r.toFixed(0)} m`);
+  }
+  const end = (k) => k.s > paste.to + 80 && k.s < paste.to + 200;
+  const road = bathRun(1950, null, end).T;
+  for (const off of [-6, 0, 6]) {
+    for (const early of [0.4, 0]) { // secondi d'anticipo sulla pasta
+      let used = false, scrape = 0;
+      const r = bathRun(1950, (k) => {
+        const a = k.s >= paste.from && k.s <= paste.to ? bagno.routeAim(paste, k.x, k.z, 11) : null;
+        if (!a) return null;
+        const dx = a.x - k.x, dz = a.z - k.z, l = Math.hypot(dx, dz);
+        return { x: a.x - (dz / l) * off, z: a.z + (dx / l) * off };
+      }, end, {
+        each: (k) => {
+          scrape = Math.max(scrape, k.scrape ?? 0);
+          const x = k.x + Math.sin(k.mh) * k.v * early, z = k.z + Math.cos(k.mh) * k.v * early;
+          if (!used && k.s > paste.from - 5 && bagno.zoneAt(x, z, k.s, 99, -1)?.kind === 'paste') { used = true; boost(k, ITEM.nitro.t, ITEM.nitro.mul, true); }
+        },
+      });
+      const id = `fuori linea ${off}, anticipo ${early}`;
+      assert.ok(used && scrape <= 0, `${id}: tocca il muro`);
+      assert.ok(r.T < road - 1, `${id}: ${r.T.toFixed(2)} contro ${road.toFixed(2)}`);
+    }
+  }
 });
 
 test('Bagno: la paperella di gomma respinge senza testacoda, e si può distruggere', () => {

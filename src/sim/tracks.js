@@ -680,6 +680,11 @@ const J2 = { x: -597.34, z: 143.23, ux: 0.755, uz: -0.656 };
 const j2 = (along, perp) => ({ x: J2.x + J2.ux * along + J2.uz * perp, z: J2.z + J2.uz * along - J2.ux * perp });
 const row5 = (c, gap = 4.6) => [-2, -1, 0, 1, 2].map((i) => c + i * gap);
 
+// Il taglio nel dentifricio (Z3): la pasta che frena e, sui due lati, l'asfalto d'invito
+const PASTE = [{ x: -713.9, z: -111.2 }, { x: -691.3, z: -42.9 }, { x: -706.9, z: -33.2 }, { x: -756.8, z: -82.4 }];
+const PASTE_IN = [{ x: -709.3, z: -123.2 }, { x: -716.3, z: -110.5 }, { x: -693.7, z: -42.2 }, { x: -684, z: -43.1 }];
+const PASTE_OUT = [{ x: -710.3, z: -26.8 }, { x: -705.2, z: -35 }, { x: -755, z: -84.2 }, { x: -769.5, z: -83.5 }];
+
 export const BAGNO = {
   id: 'bagno',
   name: 'Bagno',
@@ -721,17 +726,22 @@ export const BAGNO = {
     { x: -414.5, z: -162.2, y: -6.9 },  // #19 sotto la strada appena fatta
     { x: -461.2, z: -139.2, y: -7.3 },  // #20
     { x: -590.8, z: -77.6, y: -8.9 },   // #21
-    { x: -642.2, z: -144.7, y: -9.7 },  // #22 (da qui a #31 qualche metro di scarto: curve mai sotto i 16 m di raggio)
-    { x: -661.1, z: -154.6, y: -10 },   // #23
-    { x: -691.7, z: -136.3, y: -10.6 }, // #24
-    { x: -692.6, z: -118.7, y: -10.8 }, // #25
-    { x: -679.4, z: -99.4, y: -11 },    // #26 a destra si apre il dentifricio (Z3)
-    { x: -662.6, z: -85.9, y: -11.1 },  // #27
-    { x: -654.9, z: -46.1, y: -11.4 },  // #28
-    { x: -684, z: -30.2, y: -11.6 },    // #29
-    { x: -715.4, z: -58.7, y: -11.7 },  // #30
-    { x: -722.3, z: -75.7, y: -11.6 },  // #31
-    { x: -752.6, z: -99.6, y: -10.7 },  // #32
+    { x: -650.1, z: -156.1, y: -9.9 },  // #22 primo tornante: 29 m di raggio (la traccia ne ha 17), per poterlo guidare in derapata
+    { x: -663, z: -165.8, y: -10.2 },
+    { x: -678.9, z: -167.2, y: -10.4 }, // #23
+    { x: -693.2, z: -159.9, y: -10.6 }, // #24
+    { x: -701.4, z: -146, y: -10.8 },
+    { x: -701, z: -130, y: -10.9 },     // #25
+    { x: -676.9, z: -53.7, y: -11.2 },  // #27 a destra, tra #25 e qui, si apre il dentifricio (Z3)
+    { x: -676.3, z: -39.1, y: -11.2 },  // #28 secondo tornante, 28 m
+    { x: -683.1, z: -26.2, y: -11.3 },
+    { x: -695.5, z: -18.5, y: -11.3 },  // #29
+    { x: -710.2, z: -18.1, y: -11.3 },
+    { x: -723, z: -25.1, y: -11.3 },    // #30
+    { x: -764.3, z: -64.6, y: -11.2 },  // #31
+    { x: -780.4, z: -74.3, y: -11 },    // #32
+    { x: -799.2, z: -75.9, y: -10.6 },
+    { x: -816.8, z: -69.1, y: -10.1 },
   ],
   shortcut: {
     // il tubo: dal fondo del water, sotto il pavimento, fino allo scarico della vasca
@@ -760,21 +770,21 @@ export const BAGNO = {
       { from: 684, to: 698, lat: 12.8, h: 1.1 }, { from: 709, to: 753, lat: 12.8, h: 1.1 },
       { from: 698, lat: 12.8, end: j2(7.4, -5.4), h: 1.1 }, { from: 709, lat: 12.8, end: j2(7.4, 5.4), h: 1.1 },
     ],
-    slow: { poly: [{ x: -725.1, z: -108.9 }, { x: -747.9, z: -56.1 }, { x: -733, z: -38 }, { x: -672.5, z: -52.5 }, { x: -643.6, z: -82.3 }, { x: -662.1, z: -111.1 }] },
+    slow: { poly: PASTE },
     routes: [
       { id: 'drain', from: 1590, to: 1660, pipe: true, path: [{ x: -374, z: -272 }, { x: -364, z: -264 }, { x: -359, z: -253 }, { x: -361, z: -242 }, { x: -370, z: -233 }, { x: -385, z: -228 }, { x: -411.7, z: -224.6 }] },
-      { id: 'paste', from: 2098, to: 2300, boost: true, path: [{ x: -692, z: -120 }, { x: -686, z: -108 }, { x: -680, z: -99 }, { x: -678.5, z: -88 }, { x: -688, z: -77.5 }, { x: -700, z: -71.5 }, { x: -711, z: -72 }, { x: -720, z: -78 }, { x: -729, z: -85 }, { x: -740, z: -93 }] },
+      { id: 'paste', from: 2132, to: 2327, boost: true, path: [{ x: -698, z: -120.5 }, { x: -693.3, z: -105.8 }, { x: -691.5, z: -90.2 }, { x: -695.5, z: -74.9 }, { x: -704.9, z: -62.3 }, { x: -718.3, z: -54 }, { x: -733.8, z: -51.2 }, { x: -749.2, z: -54.3 }, { x: -762.5, z: -62.8 }, { x: -774, z: -74 }] },
     ],
     zones: {
       tub: { kind: 'water', keep: 0.8, grip: 0.75, rough: false },    // Z1
       bowl: { kind: 'water', keep: 0.55, grip: 0.7, rough: false },   // Z2
-      pipe: { kind: 'pipe', keep: 0.87, grip: 1, rough: false },    // tarato: giù per lo scarico si risparmia circa un secondo e mezzo
+      pipe: { kind: 'pipe', keep: 0.8, grip: 1, rough: false },     // tarato: vedi il test sulla classifica dei tre percorsi
       slow: { kind: 'paste', keep: 0.2, grip: 0.7, rough: true, decel: 80 }, // Z3: senza turbo ci si pianta
     },
   },
   areas: [
-    // Z3: il varco tra i due rami del tornante, dove manca il guardrail (#26-#27 e #30-#31)
-    { poly: [{ x: -688, z: -93.5 }, { x: -670, z: -77.5 }, { x: -704.5, z: -61 }, { x: -713.5, z: -82 }] },
+    // Z3: la pasta tra i due rami, dove manca il guardrail; ai lati ha gli inviti in asfalto in fondo alla lista
+    { poly: PASTE },
     // J2, in asfalto e disegnate da bathroomView: la pedana sotto la rampa e, oltre il vuoto, la rampa su cui
     // si atterra, stretta e senza sponde. `span`: il tratto di pista a cui appartengono; `axis`: il verso di marcia
     { road: true, span: { from: 690, to: 720 }, axis: J2, poly: [j2(-1, -5.6), j2(7.4, -5.6), j2(7.4, 5.6), j2(-1, 5.6)] },
@@ -786,6 +796,9 @@ export const BAGNO = {
         { x: -540, z: 114 }, { x: -548, z: 108 }, { x: -558, z: 105 }, { x: -567.5, z: 104.5 }, { x: -567, z: 109 }, { x: -569.8, z: 111.4 }, { x: -574, z: 115 },
       ],
     },
+    // gli inviti del dentifricio: asfalto in più da cui ci si butta dentro e su cui si esce, per girare larghi
+    { road: true, axis: { ux: 0.301, uz: 0.953 }, poly: PASTE_IN },
+    { road: true, axis: { ux: -0.722, uz: -0.692 }, poly: PASTE_OUT },
   ],
   pads: [
     { s: tubS(51.7), lat: 4.5, half: 2.25 },    // B1 dove atterra chi si tuffa senza rampa

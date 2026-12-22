@@ -723,7 +723,7 @@ function structures(track, C) {
       paint.quad([cx, y(cx, cz) + k * 0.03, cz], A, B, [cx, y(cx, cz) + k * 0.03, cz], ['#ffffff', '#4fc3f7', '#ff5a6e'][k]);
     }
   }
-  const tube = { x: -735, z: -18 };
+  const tube = { x: -622, z: 4 };
   parts.push(part(new THREE.CylinderGeometry(9, 12, 62, 18), '#ffffff', { p: [tube.x, FLOOR + 9, tube.z], r: [0, 0.5, Math.PI / 2], s: [1, 1, 0.55] }));
   parts.push(part(new THREE.CylinderGeometry(4, 4, 8, 14), '#4fc3f7', { p: [tube.x + 34, FLOOR + 6, tube.z + 4], r: [0, 0.5, Math.PI / 2] }));
   parts.push(part(new THREE.BoxGeometry(24, 2, 18), '#4fc3f7', { p: [tube.x - 32, FLOOR + 8, tube.z - 2], r: [0, 0.5, 0] }));

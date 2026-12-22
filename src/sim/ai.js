@@ -121,9 +121,9 @@ export function thinkAi(race, k, dt) {
     aim = routeAim;
     curve = near = far = 0;
     // sul dentifricio si passa solo col turbo: lo strumento si accende appena le ruote toccano la pasta
-    // (prima no: lanciati non si chiude la curva a U)
+    // (prima no: lanciati non si chiude la curva a U; il mini turbo della derapata non basta, la pasta lo frena)
     const sticky = track.zoneAt(k.x, k.z, k.s, k.lat, k.cut)?.rough;
-    if (m.route.boost && sticky && k.item && k.boostT < 0.1 && k.energy <= 0 && k.tyres <= 0 && PUSH.includes(k.item.type)) useItem(race, k);
+    if (m.route.boost && sticky && k.item && !(k.boostSafe && k.boostT > 0.1) && k.energy <= 0 && k.tyres <= 0 && PUSH.includes(k.item.type)) useItem(race, k);
   } else if (dropAim) {
     aim = dropAim;
     curve = near = far = 0;
