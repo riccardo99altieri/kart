@@ -1,10 +1,11 @@
 import * as THREE from 'three';
-import { makeRng } from '../sim/util.js';
 import { FlatPaint, merge, part, toon } from './geo.js';
 import { rampParts } from './rampView.js';
+import { racingLine } from './scenery.js';
+import { goldMaterial, sectorAt, SECTORS, spaceLife } from './spaceScene.js';
 
 // Tema "spazio": carreggiata d'oro fluttuante nel cosmo, senza barriere ai lati.
-// Nello sfondo: cielo stellato, bande nebulosa, pianeti ad anelli, lune e asteroidi.
+// Qui ci sono la strada, i pannelli turbo e le rampe; tutto il resto è in spaceScene.js.
 
 export const SPACE = {
   gold: '#f2bf2c', goldB: '#e3ae1f',
@@ -16,9 +17,11 @@ export const SPACE = {
   cut: '#c9823c', cutB: '#b87330', cutSide: '#78481b', cutEdge: '#d948ff',
   dark: '#241b3d',
   cyan: '#27c6f5',
-  sky: { top: '#050312', low: '#160b38' },
-  fog: [900, 2900],
-  far: 3200,
+  inlay: '#ffd75c', burnt: '#cf9a18', plate: '#dba81c',
+  sky: { top: '#07041f', low: '#26105c' },
+  light: { sky: '#e6dcff', ground: '#7a4fd0', hemi: 1.9, sun: '#eaf4ff', power: 2.2, pos: [62, 60, 71] },
+  fog: [700, 3000],
+  far: 6000,
 };
 
 const layerMat = (rank) => new THREE.MeshBasicMaterial({
@@ -29,81 +32,8 @@ const layerMat = (rank) => new THREE.MeshBasicMaterial({
   polygonOffsetUnits: -rank * 6,
 });
 
-/** Cupola cosmica con gradiente nebulosa morbido e campo stellare multicolore. */
-function spaceSky(C) {
-  const skyGroup = new THREE.Group();
-  skyGroup.name = 'sky';
-
-  // cupola cielo con bande nebulosa morbide dipinte sui vertici (mai sopra la pista)
-  const dome = new THREE.SphereGeometry(1800, 56, 36);
-  const top = new THREE.Color(C.sky.top), low = new THREE.Color(C.sky.low);
-  const nebA = new THREE.Color('#5a26b8');
-  const nebB = new THREE.Color('#1878b8');
-  const nebC = new THREE.Color('#a8287c');
-  const col = [];
-  const p = dome.attributes.position;
-  const c = new THREE.Color();
-  const dir = new THREE.Vector3();
-  const n1 = new THREE.Vector3(0.45, 0.72, 0.52).normalize();
-  const n2 = new THREE.Vector3(-0.62, 0.55, 0.56).normalize();
-  const n3 = new THREE.Vector3(0.25, -0.35, -0.90).normalize();
-  for (let i = 0; i < p.count; i++) {
-    dir.set(p.getX(i), p.getY(i), p.getZ(i)).normalize();
-    const h = dir.y;
-    c.lerpColors(low, top, Math.min(1, Math.abs(h) * 1.25));
-    const band1 = Math.exp(-((dir.dot(n1) * 3.8) ** 2)) * (0.45 + 0.55 * Math.max(0, Math.sin(dir.x * 5 + dir.z * 4)));
-    const band2 = Math.exp(-((dir.dot(n2) * 4.2) ** 2)) * (0.45 + 0.55 * Math.max(0, Math.cos(dir.y * 6 - dir.x * 3)));
-    const band3 = Math.exp(-((dir.dot(n3) * 4.5) ** 2));
-    c.lerp(nebA, band1 * 0.42);
-    c.lerp(nebB, band2 * 0.34);
-    c.lerp(nebC, band3 * 0.25);
-    col.push(c.r, c.g, c.b);
-  }
-  dome.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-  const domeMesh = new THREE.Mesh(
-    dome,
-    new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, fog: false, depthWrite: false, depthTest: false }),
-  );
-  domeMesh.renderOrder = -30;
-  domeMesh.frustumCulled = false;
-  skyGroup.add(domeMesh);
-
-  // campo stellare (~2200 stelle multicolore)
-  const rng = makeRng(409);
-  const starCount = 2200;
-  const sPos = new Float32Array(starCount * 3);
-  const sCol = new Float32Array(starCount * 3);
-  const palette = ['#ffffff', '#fff2b8', '#9be2ff', '#fface8', '#ffd21f'].map((hex) => new THREE.Color(hex));
-  for (let i = 0; i < starCount; i++) {
-    const u = rng() * 2 - 1;
-    const phi = rng() * Math.PI * 2;
-    const r = 1350 + rng() * 280;
-    const root = Math.sqrt(Math.max(0, 1 - u * u));
-    sPos[i * 3] = Math.cos(phi) * root * r;
-    sPos[i * 3 + 1] = u * r;
-    sPos[i * 3 + 2] = Math.sin(phi) * root * r;
-    const sc = palette[Math.floor(rng() * palette.length)];
-    const bright = 0.6 + rng() * 0.4;
-    sCol[i * 3] = sc.r * bright;
-    sCol[i * 3 + 1] = sc.g * bright;
-    sCol[i * 3 + 2] = sc.b * bright;
-  }
-  const starGeo = new THREE.BufferGeometry();
-  starGeo.setAttribute('position', new THREE.BufferAttribute(sPos, 3));
-  starGeo.setAttribute('color', new THREE.BufferAttribute(sCol, 3));
-  const stars = new THREE.Points(
-    starGeo,
-    new THREE.PointsMaterial({ size: 5.5, sizeAttenuation: true, vertexColors: true, fog: false, depthWrite: false, depthTest: false }),
-  );
-  stars.renderOrder = -29;
-  stars.frustumCulled = false;
-  skyGroup.add(stars);
-
-  return skyGroup;
-}
-
 /** Carreggiata d'oro: bande, corsie, cordoli, spessore 3D, gap di salto e traguardo. */
-function goldRoad(track, C) {
+function goldRoad(track, C, time) {
   const { pts, n, ds, road, startIdx } = track;
   const base = new FlatPaint(), top = new FlatPaint(), marks = new FlatPaint(), sides = new FlatPaint();
   const v = (o, l, dy = 0) => [o.x - Math.cos(o.a) * l, o.y + dy, o.z + Math.sin(o.a) * l];
@@ -112,6 +42,7 @@ function goldRoad(track, C) {
   const depth = 2.2;
   const edgeW = 1.1;
   const segCount = track.open ? n - 1 : n;
+  const line = racingLine(track, 8, 900);
 
   for (let i = 0; i < segCount; i++) {
     const sMid = (i + 0.5 - startIdx) * ds;
@@ -121,14 +52,21 @@ function goldRoad(track, C) {
     const band = (i >> 1) & 1;
 
     // piattaforma oro principale + fascia esterna smussata
-    strip(top, p, q, -road, road, band ? C.gold : C.goldB);
+    // lastre lucidate: corsia centrale e corsie esterne in due ori, giunti ogni tre lastre
+    const third = i % 6, lane = road * 0.48, sec = SECTORS[sectorAt(track, sMid)];
+    strip(top, p, q, -lane, lane, band ? C.gold : C.goldB);
+    for (const sg of [-1, 1]) strip(top, p, q, sg * lane, sg * road, ((i / 3) | 0) & 1 ? C.goldB : C.plate);
+    if (third === 0) for (const sg of [-1, 1]) for (const [a, b] of [[0.6, 1.2], [1.2, 1.5]]) { const A = (f, l) => v({ x: p.x + (q.x - p.x) * f, y: p.y + (q.y - p.y) * f, z: p.z + (q.z - p.z) * f, a: p.a }, l, 0.004); marks.quad(A(a * 0.2, sg * lane), A(b * 0.2, sg * lane), A(b * 0.2, sg * (road - 1)), A(a * 0.2, sg * (road - 1)), a > 1 ? C.inlay : C.burnt); }
+    // solco lucidato dalle ruote lungo la traiettoria
+    const j = i + 1;
+    for (const o of [-1.7, 1.7]) marks.quad(v(p, line[i] + o - 0.6, 0.004), v(q, line[j % n] + o - 0.6, 0.004), v(q, line[j % n] + o + 0.6, 0.004), v(p, line[i] + o + 0.6, 0.004), C.burnt);
     strip(base, p, q, -road - edgeW, -road, C.goldEdge);
     strip(base, p, q, road, road + edgeW, C.goldEdge);
 
     // corsie luminose e tratteggio centrale
-    strip(marks, p, q, -road * 0.48 - 0.14, -road * 0.48 + 0.14, C.goldLight);
-    strip(marks, p, q, road * 0.48 - 0.14, road * 0.48 + 0.14, C.goldLight);
-    if (i % 4 < 2) strip(marks, p, q, -0.25, 0.25, C.line);
+    strip(marks, p, q, -road * 0.48 - 0.2, -road * 0.48 + 0.2, sec.soft, 0.008);
+    strip(marks, p, q, road * 0.48 - 0.2, road * 0.48 + 0.2, sec.soft, 0.008);
+    if (i % 4 < 2) strip(marks, p, q, -0.25, 0.25, C.line, 0.008);
 
     // bordi ben leggibili sul vuoto (cordolo in curva, bordo luminoso in rettilineo)
     const bend = Math.abs(p.k) > 0.006;
@@ -171,6 +109,18 @@ function goldRoad(track, C) {
     }
   }
 
+  // intarsi: frecce d'oro chiaro nella corsia centrale e stelle nei medaglioni
+  const spot = (s, l, dy = 0.012) => { const p = track.at(s, l); return [p.x, p.y + dy, p.z]; };
+  const busy = (s) => track.pads.some((p) => Math.abs(p.s - s) < 14) || track.ramps.some((r) => Math.abs((r.s ?? track.locate(r.a.x, r.a.z).s) - s) < 18) || track.inJumpGap(s) || track.inJumpGap(s + 12) || track.inJumpGap(s - 12) || Math.abs(s) < 14 || Math.abs(s - track.length) < 14;
+  for (let s = 40, k = 0; s < track.length - 10; s += 32, k++) {
+    if (busy(s)) continue;
+    if (k % 6 === 3) {
+      const R = 7.5, N = 30, ring = (r0, r1, col) => { for (let q = 0; q < N; q++) { const a = (q / N) * Math.PI * 2, b = ((q + 1) / N) * Math.PI * 2; marks.quad(spot(s + Math.cos(a) * r0, Math.sin(a) * r0), spot(s + Math.cos(b) * r0, Math.sin(b) * r0), spot(s + Math.cos(b) * r1, Math.sin(b) * r1), spot(s + Math.cos(a) * r1, Math.sin(a) * r1), col); } };
+      ring(0, R, C.burnt); ring(R, R + 0.5, SECTORS[sectorAt(track, s)].soft);
+      for (let q = 0; q < 10; q++) { const a = (q / 10) * Math.PI * 2, b = ((q + 1) / 10) * Math.PI * 2, ra = q & 1 ? 2.6 : 6.6, rb = q & 1 ? 6.6 : 2.6, c = spot(s, 0, 0.02); marks.quad(c, spot(s + Math.cos(a) * ra, Math.sin(a) * ra, 0.02), spot(s + Math.cos(b) * rb, Math.sin(b) * rb, 0.02), c, C.line); }
+    } else for (const o of [0, 3.4]) for (const sg of [-1, 1]) marks.quad(spot(s + o, sg * 5.4), spot(s + o + 3.6, 0), spot(s + o + 5.2, 0), spot(s + o + 1.6, sg * 5.4), C.inlay);
+  }
+
   // linea di partenza (s=0) e traguardo (s=length) a scacchi
   const checkerAt = (sPos) => {
     for (let r = 0; r < 3; r++) {
@@ -189,13 +139,13 @@ function goldRoad(track, C) {
   if ((track.def.sections ?? 0) > 1) {
     for (let s = 1; s < track.def.sections; s++) {
       const ss = (track.length * s) / track.def.sections;
-      strip(marks, track.at(ss - 1), track.at(ss + 1), -road, road, C.cyan, 0.02);
+      strip(marks, track.at(ss - 1), track.at(ss + 1), -road, road, SECTORS[s].color, 0.02);
     }
   }
 
   const g = new THREE.Group();
   for (const [paint, rank] of [[base, 1], [top, 2], [marks, 3]]) {
-    const m = new THREE.Mesh(paint.geometry(), layerMat(rank));
+    const m = new THREE.Mesh(paint.geometry(), rank < 4 && paint !== base ? goldMaterial(time, { polygonOffset: true, polygonOffsetFactor: -rank, polygonOffsetUnits: -rank * 6 }) : layerMat(rank));
     m.frustumCulled = false;
     g.add(m);
   }
@@ -220,44 +170,12 @@ function padPaint(paint, at, len, half, s0, lat, strong = false) {
   }
 }
 
-/** Arco monumentale dorato nello spazio (partenza, sezioni, traguardo). */
-function makeGate(track, sPos, road, style) {
-  const s0 = track.at(sPos);
-  const frame = new THREE.Matrix4().makeRotationY(s0.a).setPosition(s0.x, s0.y, s0.z);
-  const parts = [];
-  const pillarX = road + 1.1;
-  const h = style === 'section' ? 10 : 12;
-  const pillarCol = style === 'finish' ? '#ff3d55' : style === 'section' ? '#27c6f5' : '#ffd21f';
-  for (const x of [-pillarX, pillarX]) {
-    parts.push(part(new THREE.BoxGeometry(1.7, h, 1.7), pillarCol, { p: [x, h / 2, 0] }));
-    parts.push(part(new THREE.OctahedronGeometry(1.5, 0), '#fff3c4', { p: [x, h + 1.4, 0] }));
-  }
-  const cols = Math.round(road * 2);
-  if (style === 'section') {
-    parts.push(part(new THREE.BoxGeometry(cols + 2.2, 1.1, 1.1), '#27c6f5', { p: [0, h - 0.5, 0] }));
-    parts.push(part(new THREE.BoxGeometry(cols + 2.2, 0.5, 1.3), '#ffd21f', { p: [0, h + 0.3, 0] }));
-  } else {
-    for (let r = 0; r < 2; r++) {
-      for (let c = 0; c < cols; c++) {
-        const col = style === 'finish'
-          ? ((r + c) & 1 ? '#241b3d' : '#ffffff')
-          : ((r + c) & 1 ? '#241b3d' : '#ffd21f');
-        parts.push(part(new THREE.BoxGeometry(1, 1.1, 0.9), col, { p: [c - cols / 2 + 0.5, h - 1.1 + r * 1.1, 0] }));
-      }
-    }
-    parts.push(part(new THREE.BoxGeometry(cols + 3, 0.65, 1.2), '#ffd21f', { p: [0, h + 0.5, 0] }));
-  }
-  return parts.map((q) => q.applyMatrix4(frame));
-}
-
 export function buildSpaceView(track) {
   const C = SPACE;
   const group = new THREE.Group();
-  const rng = makeRng(719);
-  const { pts, road } = track;
-
-  group.add(spaceSky(C));
-  group.add(goldRoad(track, C));
+  const { road } = track;
+  const life = spaceLife(track, C);
+  group.add(goldRoad(track, C, life.userData.time));
 
   const solid = [];
 
@@ -349,76 +267,10 @@ export function buildSpaceView(track) {
     }
   }
 
-  // --- archi partenza, sezioni e traguardo ---
-  solid.push(...makeGate(track, 0, road, 'start'));
-  if ((track.def.sections ?? 0) > 1) {
-    for (let s = 1; s < track.def.sections; s++) {
-      solid.push(...makeGate(track, (track.length * s) / track.def.sections, road, 'section'));
-    }
-  }
-  if (track.open) solid.push(...makeGate(track, track.length, road, 'finish'));
-
   group.add(new THREE.Mesh(merge(solid), toon()));
 
-  // --- pianeti ad anelli e lune lontane (fog: false per brillare nitidi nello spazio) ---
-  const planetGroup = new THREE.Group();
-  const makePlanet = ({ x, y, z, r, bodyCol, ringCol, ringTilt }) => {
-    const pm2 = new THREE.Mesh(
-      new THREE.SphereGeometry(r, 24, 18),
-      new THREE.MeshToonMaterial({ color: bodyCol, fog: false }),
-    );
-    pm2.position.set(x, y, z);
-    pm2.frustumCulled = false;
-    planetGroup.add(pm2);
-    if (ringCol) {
-      const rm = new THREE.Mesh(
-        new THREE.RingGeometry(r * 1.35, r * 2.15, 40),
-        new THREE.MeshBasicMaterial({ color: ringCol, side: THREE.DoubleSide, transparent: true, opacity: 0.78, fog: false }),
-      );
-      rm.position.set(x, y, z);
-      rm.rotation.set(ringTilt[0], ringTilt[1], ringTilt[2]);
-      rm.frustumCulled = false;
-      planetGroup.add(rm);
-    }
-  };
-  makePlanet({ x: -560, y: 310, z: -980, r: 165, bodyCol: '#ffbe2e', ringCol: '#ffe89c', ringTilt: [1.18, 0.25, -0.2] });
-  makePlanet({ x: 420, y: 210, z: 960, r: 145, bodyCol: '#32c5ff', ringCol: '#b873ff', ringTilt: [1.28, -0.35, 0.3] });
-  makePlanet({ x: 2450, y: 240, z: -260, r: 120, bodyCol: '#ff5fb0', ringCol: null });
-  makePlanet({ x: -2350, y: 190, z: 540, r: 95, bodyCol: '#9a6bff', ringCol: '#27c6f5', ringTilt: [1.1, 0.4, 0.1] });
-  makePlanet({ x: 1180, y: 390, z: -840, r: 72, bodyCol: '#ffd966', ringCol: null });
-  group.add(planetGroup);
-
-  // --- campi di asteroidi dorati e cosmici attorno alla pista ---
-  const rockGeo = merge([
-    part(new THREE.IcosahedronGeometry(3.2, 0), '#7a66a8', { p: [0, 0, 0], s: [1.2, 0.85, 1.0] }),
-    part(new THREE.IcosahedronGeometry(1.8, 0), '#d4a135', { p: [2.1, 0.7, 0.9] }),
-  ]);
-  const spots = [];
-  for (let tries = 0; tries < 2200 && spots.length < 180; tries++) {
-    const idx = Math.floor(rng() * pts.length);
-    const p = pts[idx];
-    const side = rng() < 0.5 ? -1 : 1;
-    const dist = 62 + rng() * 240;
-    const x = p.x - Math.cos(p.a) * side * dist + (rng() - 0.5) * 40;
-    const z = p.z + Math.sin(p.a) * side * dist + (rng() - 0.5) * 40;
-    if (track.wallDist(x, z) < 42) continue;
-    if (track.cut && track.locateCut(x, z).dist < 38) continue;
-    const y = p.y + (rng() - 0.45) * 95;
-    spots.push([x, y, z, 0.7 + rng() * 2.4, rng() * 6.28, rng() * 6.28]);
-  }
-  const astMesh = new THREE.InstancedMesh(rockGeo, toon({ flatShading: true }), Math.max(1, spots.length));
-  const M = new THREE.Matrix4();
-  const Q = new THREE.Quaternion();
-  const E = new THREE.Euler();
-  const V = new THREE.Vector3();
-  const S = new THREE.Vector3();
-  spots.forEach(([x, y, z, s, rx, ry], i) => {
-    M.compose(V.set(x, y, z), Q.setFromEuler(E.set(rx, ry, 0)), S.setScalar(s));
-    astMesh.setMatrixAt(i, M);
-  });
-  astMesh.count = spots.length;
-  astMesh.frustumCulled = false;
-  group.add(astMesh);
-
+  // cielo, pianeti, stazione, cristalli, città, pubblico...
+  group.add(...life.children);
+  group.userData.update = life.userData.update;
   return group;
 }

@@ -4,22 +4,26 @@ import { segDist } from '../sim/track.js';
 import { makeRng } from '../sim/util.js';
 import { FlatPaint, merge, part, toon } from './geo.js';
 import { rampParts } from './rampView.js';
+import { racingLine, waterMaterial } from './scenery.js';
+import { bathLife } from './bathroomScene.js';
 
 // Tema "bagno": i kart sono minuscoli e corrono in una stanza da bagno vera.
 // Pavimento a piastrelle a quota -14, vasca con l'acqua, asciugamani stesi a fare da rampe,
 // water con la tavoletta come strada e lo scarico che porta, sotto il pavimento, fino alla vasca.
 export const BATH_THEME = {
-  sky: { top: '#f3efe6', low: '#ece6da' },
-  fog: [650, 2600],
+  sky: { top: '#ffeeda', low: '#ffe9d2' },
+  light: { sky: '#fff3e4', ground: '#8fb2c4', hemi: 1.75, sun: '#ffe2a8', power: 2.2, pos: [12, 52, 62] }, // il sole entra dalla finestra
+  fog: [500, 2600],
   far: 2800,
-  tile: '#eef4f6', tileB: '#dde9ee', grout: '#b4c3ca',
-  wallTile: '#cdebee', wallTileB: '#bfe2e7', band: '#3aa6b9', plaster: '#f6f1e7',
-  road: '#5c6070', roadB: '#555969', line: '#ffffff', kerbA: '#ff4d5e', kerbB: '#ffffff', railB: '#ffc21f', railTop: '#3b2f63',
+  tile: '#f2f7f1', tileB: '#c4e6e2', grout: '#a9d0d0', tileDot: '#3fb0bf',
+  wallTile: '#b5e6e8', wallTileB: '#a3dce1', band: '#2fa3b8', plaster: '#fff0da',
+  road: '#5f6690', roadB: '#575e87', rubber: '#4b5178', line: '#ffffff', kerbA: '#ff4d5e', kerbB: '#ffffff', railB: '#ffc21f', railTop: '#3b2f63',
   side: '#ff8a2a', sideDark: '#d9661a',
-  ceramic: '#fbfbf7', ceramicB: '#eef0ec', chrome: '#c7d2db',
+  ceramic: '#fbfbf7', ceramicB: '#eef0ec', ceramicC: '#d3edf0', chrome: '#c7d2db',
   water: '#62c6ee', foam: '#ffffff',
-  towel: '#58a8e6', towelB: '#ffffff', towelPink: '#ff9fb6',
-  seat: '#e9f1fb', seatB: '#dfe9f6', seatLine: '#9fb6d8',
+  towel: '#58a8e6', towelD: '#4794d4', towelB: '#ffffff', towelPink: '#ff9fb6',
+  towel2: '#ff8f7a', towel2D: '#f47a68',
+  seat: '#f4ecfb', seatB: '#e6dcf6', seatLine: '#a98fd8',
   wood: '#c9925e', woodDark: '#9c6a3e',
   pipe: '#8f9ca5', pipeB: '#7f8c95', pipeGlow: '#9ff3ff', trickle: '#5fb0cc',
 };
@@ -99,6 +103,7 @@ function room(track, C, axis) {
       const near = crossings.some((p) => Math.hypot(p.x - x - T / 2, p.z - z - T / 2) < T + PIPE_R + 8);
       if (!near) {
         floor.quad([x, FLOOR, z], [x + T, FLOOR, z], [x + T, FLOOR, z + T], [x, FLOOR, z + T], col);
+        grout.quad([x - 2.2, FLOOR, z], [x, FLOOR, z - 2.2], [x + 2.2, FLOOR, z], [x, FLOOR, z + 2.2], C.tileDot); // tozzetto all'angolo
         grout.quad([x, FLOOR, z], [x + T, FLOOR, z], [x + T, FLOOR, z + 0.45], [x, FLOOR, z + 0.45], C.grout);
         grout.quad([x, FLOOR, z], [x + 0.45, FLOOR, z], [x + 0.45, FLOOR, z + T], [x, FLOOR, z + T], C.grout);
         continue;
@@ -160,10 +165,6 @@ function room(track, C, axis) {
   // finestra a nord, con il cielo dietro; porta a ovest; lampada al soffitto
   const parts = [];
   const win = { x: -640, y: 150, w: 190, h: 100 };
-  const sky = new THREE.Mesh(new THREE.PlaneGeometry(win.w, win.h), new THREE.MeshBasicMaterial({ color: '#9fd8ff', fog: false }));
-  sky.position.set(win.x, win.y, z1 - 0.6);
-  sky.rotation.y = Math.PI;
-  g.add(sky);
   for (const [w, h, dx, dy] of [[win.w + 12, 6, 0, win.h / 2 + 3], [win.w + 12, 8, 0, -win.h / 2 - 4], [6, win.h, -win.w / 2 - 3, 0], [6, win.h, win.w / 2 + 3, 0], [3, win.h, 0, 0], [win.w, 3, 0, 0]]) {
     parts.push(part(new THREE.BoxGeometry(w, h, 3), '#ffffff', { p: [win.x + dx, win.y + dy, z1 - 1.5] }));
   }
@@ -201,7 +202,7 @@ function roads(track, C, axis) {
   // dove dalla pista si stacca altro asfalto (`areas`): lì il bordo non è un bordo
   const lobes = (track.def.areas ?? []).filter((a) => a.road);
   const joins = (s) => { const p = track.at(s, road + 0.5); return lobes.some((a) => inPoly(p.x, p.z, a.poly)); };
-  const pillars = [];
+  const pillars = [], line = racingLine(track, 5.5);
   for (let i = 0; i < n; i++) {
     const sp = i * ds, sq = (i + 1) * ds, sm = (i + 0.5) * ds;
     if (track.inBasin(sm)) continue;
@@ -211,11 +212,17 @@ function roads(track, C, axis) {
     const L = road + 0.2;
     // carreggiata
     let col = band ? C.road : C.roadB;
-    if (k === 'towel') col = Math.floor(sm / 3) % 9 === 0 ? C.towelB : C.towel;
     if (k === 'seat') col = band ? C.seat : C.seatB;
-    for (const [f0, f1] of [[-1, 0], [0, 1]]) tar.quad(V(p, sp, L * f0), V(q, sq, L * f0), V(q, sq, L * f1), V(p, sp, L * f1), col);
+    if (k === 'towel') { // spugna a righe, con una fascia di rombi ogni tanto
+      const [A, B] = sm >= sB - 0.5 && sB > sA && sm < sA ? [C.towel2, C.towel2D] : sm < track.length / 2 ? [C.towel2, C.towel2D] : [C.towel, C.towelD], row = Math.floor(sm / 2), N = 12;
+      for (let j = 0; j < N; j++) {
+        const f0 = -1 + (2 * j) / N, f1 = f0 + 2 / N, m = row % 14, c = m === 0 || m === 4 ? C.towelB : m > 0 && m < 4 ? ((j + m) % 3 === 0 ? C.towelB : B) : (j & 1) ? A : B;
+        tar.quad(V(p, sp, L * f0), V(q, sq, L * f0), V(q, sq, L * f1), V(p, sp, L * f1), c);
+      }
+    } else for (const [f0, f1] of [[-1, 0], [0, 1]]) tar.quad(V(p, sp, L * f0), V(q, sq, L * f0), V(q, sq, L * f1), V(p, sp, L * f1), col);
     // segnaletica
     const mq = (l0, l1, c) => marks.quad(V(p, sp, l0, 0.03), V(q, sq, l0, 0.03), V(q, sq, l1, 0.03), V(p, sp, l1, 0.03), c);
+    if (k === 'road' && i + 1 < n) for (const o of [-1.2, 1.2]) marks.quad(V(p, sp, line[i] + o - 0.45, 0.02), V(q, sq, line[i + 1] + o - 0.45, 0.02), V(q, sq, line[i + 1] + o + 0.45, 0.02), V(p, sp, line[i] + o + 0.45, 0.02), C.rubber); // gomma in traiettoria
     if (k === 'road') {
       const bend = Math.abs(p.k) > 0.012;
       const edge = bend ? ((i & 1) ? C.kerbA : C.kerbB) : C.line;
@@ -233,7 +240,7 @@ function roads(track, C, axis) {
     // fianchi: l'asciugamano scende fino a terra, la pista e la tavoletta hanno il loro spessore
     const y = track.heightAt(sm, 0);
     const thick = k === 'towel' ? y - FLOOR : k === 'seat' ? 3 : y - FLOOR < 12 ? y - FLOOR : 2.5;
-    const sideCol = k === 'towel' ? C.towel : k === 'seat' ? '#c9d8ee' : band ? C.side : C.sideDark;
+    const sideCol = k === 'towel' ? (sm < track.length / 2 ? C.towel2 : C.towel) : k === 'seat' ? '#c9d8ee' : band ? C.side : C.sideDark;
     for (const sg of [-1, 1]) {
       if (sg > 0 && joins(sm)) continue; // di qui l'asfalto continua
       const a = V(p, sp, sg * L), b = V(q, sq, sg * L);
@@ -429,7 +436,7 @@ function dropEdges(track) {
 }
 
 /** La vasca: fondo con il raccordo curvo, pareti, bordo, acqua, rubinetti e flaconi. */
-function bathtub(track, C, axis) {
+function bathtub(track, C, axis, time) {
   const g = new THREE.Group();
   const b = track.basin;
   const { len } = b;
@@ -442,7 +449,7 @@ function bathtub(track, C, axis) {
     for (let j = 0; j < NV; j++) {
       const f0 = -1 + (2 * j) / NV, f1 = -1 + (2 * (j + 1)) / NV;
       const Q = (u, f) => { const v = f * b.halfAt(u); return P(u, v, b.y(u, v)); };
-      ceramic.quad(Q(u0, f0), Q(u1, f0), Q(u1, f1), Q(u0, f1), C.ceramic);
+      ceramic.quad(Q(u0, f0), Q(u1, f0), Q(u1, f1), Q(u0, f1), i % 4 < 2 ? C.ceramic : C.ceramicC); // fasce antiscivolo: fanno sentire la velocità
     }
     for (const sg of [-1, 1]) { // pareti interne
       const v0 = sg * b.halfAt(u0), v1 = sg * b.halfAt(u1);
@@ -488,7 +495,7 @@ function bathtub(track, C, axis) {
     const u0 = (uw * i) / 40, u1 = (uw * (i + 1)) / 40;
     water.quad(P(u0, -b.halfAt(u0), b.water), P(u1, -b.halfAt(u1), b.water), P(u1, b.halfAt(u1), b.water), P(u0, b.halfAt(u0), b.water), C.water);
   }
-  const wm = new THREE.Mesh(water.geometry(), new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.5, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -12 }));
+  const wm = new THREE.Mesh(water.geometry(), Object.assign(waterMaterial(time, { base: '#4fc4ec', light: '#a4ecfb', scale: 7, opacity: 0.72 }), { polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -12 }));
   wm.frustumCulled = false;
   wm.renderOrder = 2;
   g.add(wm);
@@ -500,7 +507,7 @@ function bathtub(track, C, axis) {
     const v = sg * (b.halfAt(u) - 11 - rng() * 4);
     for (let k = 0; k < 4; k++) {
       const q = b.point(u + (rng() - 0.5) * 9, v + (rng() - 0.5) * 5);
-      foam.push(part(new THREE.IcosahedronGeometry(1.6 + rng() * 2.4, 1), C.foam, { p: [q.x, b.water + 0.3, q.z], s: [1, 0.5, 1] }));
+      foam.push(part(new THREE.IcosahedronGeometry(1.6 + rng() * 2.4, 1), ['#ffffff', '#f2fbff', '#ffeef6', '#e6f6ff'][k], { p: [q.x, b.water + 0.3, q.z], s: [1, 0.5, 1] }));
     }
   }
   const fm = new THREE.Mesh(merge(foam), new THREE.MeshBasicMaterial({ vertexColors: true }));
@@ -545,7 +552,7 @@ function bathtub(track, C, axis) {
 }
 
 /** Il water: corpo in ceramica, catino che scende allo scarico, acqua, coperchio alzato, cassetta. */
-function toilet(track, C, axis) {
+function toilet(track, C, axis, time) {
   const g = new THREE.Group();
   const { bowl } = track;
   const ceramic = new FlatPaint();
@@ -660,7 +667,7 @@ function toilet(track, C, axis) {
     }
   }
   g.add(solidMesh(ceramic));
-  const wm = new THREE.Mesh(water.geometry(), new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.55, depthWrite: false, side: THREE.DoubleSide }));
+  const wm = new THREE.Mesh(water.geometry(), waterMaterial(time, { base: '#3f9ff0', light: '#8fe0ff', scale: 4, opacity: 0.72, speed: 2 }));
   wm.frustumCulled = false;
   wm.renderOrder = 2;
   g.add(wm);
@@ -672,6 +679,9 @@ function toilet(track, C, axis) {
   const lid = new THREE.CylinderGeometry(1, 1, 1, 40);
   parts.push(part(lid, C.ceramic, { p: [lidX, 20 + 76, lidZ - 10], r: [Math.PI / 2 - 0.16, 0, 0], s: [70, 5, 80] }));
   parts.push(part(lid, '#e9ece8', { p: [lidX, 20 + 76, lidZ - 7.5], r: [Math.PI / 2 - 0.16, 0, 0], s: [62, 1, 72] }));
+  // coprivaso di spugna: anelli rosa e una margherita
+  [['#ff9ac4', 58, 68], ['#ffc2da', 47, 56], ['#ff9ac4', 37, 45]].forEach(([c, w, h], i) => parts.push(part(lid, c, { p: [lidX, 96, lidZ - 6.9 + i * 0.7], r: [Math.PI / 2 - 0.16, 0, 0], s: [w, 1, h] })));
+  for (let i = 0; i < 9; i++) { const a = i < 8 ? (i / 8) * Math.PI * 2 : 0, r = i < 8 ? 15 : 0, v = Math.cos(a) * r; parts.push(part(lid, i < 8 ? '#ffffff' : '#ffd21f', { p: [lidX + Math.sin(a) * r, 96 + v, lidZ - 4.6 + (i < 8 ? 0 : 0.9) - v * 0.16], r: [Math.PI / 2 - 0.16, 0, 0], s: [8, 1, 8] })); }
   for (const dx of [-38, 38]) parts.push(part(new THREE.CylinderGeometry(3, 3, 12, 12), C.chrome, { p: [lidX + dx, 21, lidZ + 2], r: [0, 0, Math.PI / 2] }));
   const tz = (lidZ - 14 + ROOM.z0) / 2;
   parts.push(part(new THREE.BoxGeometry(150, 92, ROOM.z0 - lidZ + 18), C.ceramic, { p: [lidX, FLOOR + 46, (lidZ - 18 + ROOM.z0) / 2 + 2] }));
@@ -851,11 +861,16 @@ export function buildBathroomView(track) {
   group.add(room(track, C, axis));
   group.add(roads(track, C, axis));
   group.add(rails(track, C), dropEdges(track));
-  group.add(bathtub(track, C, axis));
-  group.add(toilet(track, C, axis));
+  const time = { value: 0 };
+  group.add(bathtub(track, C, axis, time));
+  group.add(toilet(track, C, axis, time));
   group.add(drainPipe(track, C, axis));
   group.add(boostPads(track));
   group.add(structures(track, C));
   group.add(furniture(C));
+  // il sole, le paperelle, il gatto, le bolle...
+  const life = bathLife(track, C, { time, ROOM });
+  group.add(...life.children);
+  group.userData.update = life.userData.update;
   return group;
 }

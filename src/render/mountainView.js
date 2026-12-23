@@ -1,45 +1,29 @@
 import * as THREE from 'three';
-import { makeRng } from '../sim/util.js';
 import { FlatPaint, merge, part, toon } from './geo.js';
 import { rampParts } from './rampView.js';
+import { mountainLife, SHAPES } from './mountainScene.js';
+import { clamp01, ease, noise2, racingLine } from './scenery.js';
 
 // Tema "montagna": la pista corre su cenge e creste di roccia sospese sopra un mare di
 // nuvole. Tutto è ricavato dalla geometria del circuito: il terreno si adatta alle strade
 // (mai sopra l'asfalto, sempre sotto a reggerlo), le zone di vuoto diventano strapiombi.
 
 export const MOUNTAIN = {
-  road: '#c08d5b', roadB: '#b5824f', shoulder: '#94704f', shoulderB: '#8a6748',
-  tar: '#6b6486', tarB: '#645d7f', line: '#fff3d6', dark: '#241b3d',
-  rock: '#9b8b80', rockB: '#877870', rockC: '#a8988a', rockDark: '#5e534f',
-  grass: '#6fb04c', grassB: '#62a243', snow: '#f3f6ff', snowB: '#e4ebfa',
-  rail: '#e9edf6', railDark: '#9aa2b8', post: '#ff5a4e',
+  road: '#c99561', roadB: '#bf8a56', rut: '#a87549', shoulder: '#9c7650', shoulderB: '#926d49',
+  tar: '#6b6486', tarB: '#645d7f', rubber: '#57506f', line: '#fff3d6', dark: '#241b3d',
+  rock: '#ab9486', rockB: '#94807a', rockC: '#bca595', rockDark: '#6d5d6a',
+  grass: '#7ac04f', grassB: '#6bb047', grassC: '#8fca58', snow: '#eef1fd', snowB: '#d9e1f7',
+  rail: '#eef1f9', railDark: '#9aa2b8', post: '#ff5a4e',
   wood: '#a8683a', woodB: '#8c5530',
-  cloud: '#f4f8ff',
-  farA: '#a9bddb', farB: '#9cb2d3', farC: '#b6c8e3', // le vette lontane, già velate d'azzurro
-  sky: { top: '#2a74dc', low: '#dcefff' },
-  fog: [300, 2200],
+  sky: { top: '#2a66c8', low: '#ffe0cf' },
+  light: { sky: '#fff0e6', ground: '#8a7ab8', hemi: 1.75, sun: '#ffe3b4', power: 2.3, pos: [-60, 44, -34] },
+  fog: [320, 2100],
   far: 2600,
-  tree: ['#6b4423', '#2f7d4a', '#3c9459'],
+  tree: ['#6b4423', '#2f8a4e', '#43a15c'],
 };
 
 const CLOUD_Y = -58; // il mare di nuvole: sotto c'è solo vuoto
 const DEEP = -260; // il fondo dello strapiombo, ben dentro le nuvole
-
-/** Rumore a valori lisci, deterministico. */
-function noise2(seed) {
-  const hash = (i, j) => {
-    let h = (i * 374761393 + j * 668265263 + seed * 1442695041) | 0;
-    h = Math.imul(h ^ (h >>> 13), 1274126177);
-    return ((h ^ (h >>> 16)) >>> 0) / 4294967295;
-  };
-  const sm = (t) => t * t * (3 - 2 * t);
-  return (x, z) => {
-    const i = Math.floor(x), j = Math.floor(z);
-    const u = sm(x - i), v = sm(z - j);
-    const a = hash(i, j), b = hash(i + 1, j), c = hash(i, j + 1), d = hash(i + 1, j + 1);
-    return (a * (1 - u) + b * u) * (1 - v) + (c * (1 - u) + d * u) * v;
-  };
-}
 
 function inPoly(x, z, poly) {
   let inside = false;
@@ -111,6 +95,11 @@ function terrainField(track, maxY = 150) {
     const wild = Math.min(1, Math.max(0, (dmin - 8) / 30));
     M += (rough(x / 46, z / 46) - 0.5) * Math.min(70, Math.max(38, maxY * 0.34)) * wild + (fine(x / 13, z / 13) - 0.5) * 9 * wild;
     M -= 1.05 * Math.max(0, dmin - 45);
+    for (const q of SHAPES) { // pianori e rilievi disegnati per il paesaggio: le strade restano comunque padrone
+      const d = Math.hypot(x - q.x, z - q.z) / q.r;
+      if (d >= 1) continue;
+      if (q.h) M += q.h * ease(1 - d); else { const k = ease((1 - d) * 2.2); M = M * (1 - k) + q.y * k; }
+    }
     if (isVoid) M = DEEP;
     let H = Math.min(U, Math.max(L, M));
     if (!isFinite(H)) H = DEEP;
@@ -141,17 +130,18 @@ function terrainMesh(track, H, C, maxY = 150) {
   const pick = (x, y, z, steep) => {
     if (y < CLOUD_Y - 30) return C.rockDark;
     const t = tint(x / 26, z / 26);
-    if (y > maxY * 0.78 + t * (maxY * 0.08) && steep < 0.95) return t > 0.5 ? C.snow : C.snowB;
-    if (y < maxY * 0.55 + t * (maxY * 0.14) && steep < 0.72) return t > 0.45 ? C.grass : C.grassB;
+    if (y > maxY * 0.7 + t * (maxY * 0.16) && steep < 1.25) return t > 0.5 ? C.snow : C.snowB;
+    if (y < maxY * 0.6 + t * (maxY * 0.16) && steep < (y < maxY * 0.5 ? 1.3 : 0.95)) return t > 0.62 ? C.grassC : t > 0.4 ? C.grass : C.grassB;
     const band = Math.floor((y + t * 9) / 8) % 3;
     return band === 0 ? C.rockB : band === 1 ? C.rock : C.rockC;
   };
-  const tri = (a, b, d) => {
+  const slopeOf = (a, b, d) => {
     const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
     const vx = d[0] - a[0], vy = d[1] - a[1], vz = d[2] - a[2];
     const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
-    const steep = Math.hypot(nx, nz) / Math.max(1e-6, Math.abs(ny));
-    c.set(pick((a[0] + b[0] + d[0]) / 3, (a[1] + b[1] + d[1]) / 3, (a[2] + b[2] + d[2]) / 3, steep));
+    return Math.hypot(nx, nz) / Math.max(1e-6, Math.abs(ny));
+  };
+  const tri = (a, b, d) => {
     for (const p of [a, b, d]) { pos.push(p[0], p[1], p[2]); col.push(c.r, c.g, c.b); }
   };
   for (let j = 0; j + 1 < D; j++) {
@@ -160,6 +150,8 @@ function terrainMesh(track, H, C, maxY = 150) {
       const p00 = v(i, j), p10 = v(i + 1, j), p01 = v(i, j + 1), p11 = v(i + 1, j + 1);
       // tutto sotto le nuvole: non serve disegnarlo
       if (Math.max(p00[1], p10[1], p01[1], p11[1]) < CLOUD_Y - 4) continue;
+      // un colore solo per cella: i due triangoli diversi farebbero una scacchiera
+      c.set(pick((p00[0] + p11[0]) / 2, (p00[1] + p10[1] + p01[1] + p11[1]) / 4, (p00[2] + p11[2]) / 2, (slopeOf(p00, p01, p10) + slopeOf(p10, p01, p11)) / 2));
       tri(p00, p01, p10);
       tri(p10, p01, p11);
     }
@@ -170,87 +162,14 @@ function terrainMesh(track, H, C, maxY = 150) {
   g.computeVertexNormals();
   const m = new THREE.Mesh(g, toon());
   m.frustumCulled = false;
-  return m;
-}
-
-/** Il mare di nuvole: un piano chiaro e qualche cumulo che ci galleggia sopra. */
-function clouds(track, C, rng, maxY = 150) {
-  const g = new THREE.Group();
-  const { grid } = track;
-  const cx = grid.x0 + grid.w / 2, cz = grid.z0 + grid.h / 2;
-  const plane = new THREE.Mesh(
-    new THREE.CircleGeometry(2600, 48).rotateX(-Math.PI / 2),
-    new THREE.MeshBasicMaterial({ color: C.cloud }),
-  );
-  plane.position.set(cx, CLOUD_Y, cz);
-  plane.frustumCulled = false;
-  g.add(plane);
-  const blob = merge([
-    part(new THREE.IcosahedronGeometry(1, 1), C.cloud, { p: [0, 0, 0], s: [1.4, 0.7, 1.1] }),
-    part(new THREE.IcosahedronGeometry(1, 1), C.cloud, { p: [1.1, 0.15, 0.3], s: [0.9, 0.6, 0.8] }),
-    part(new THREE.IcosahedronGeometry(1, 1), C.cloud, { p: [-1.0, 0.05, -0.2], s: [0.8, 0.5, 0.9] }),
-  ]);
-  // nuvole da cartone: bianche sopra, appena azzurre sotto, senza ombre che le facciano sembrare sassi
-  {
-    const P = blob.attributes.position, col = blob.attributes.color;
-    const top = new THREE.Color('#ffffff'), bottom = new THREE.Color('#d6e6fb'), k = new THREE.Color();
-    for (let i = 0; i < P.count; i++) {
-      k.lerpColors(bottom, top, Math.min(1, Math.max(0, (P.getY(i) + 0.35) / 0.7)));
-      col.setXYZ(i, k.r, k.g, k.b);
-    }
-  }
-  const spots = [];
-  for (let k = 0; k < 140; k++) {
-    const a = rng() * Math.PI * 2, r = 60 + rng() * 1300;
-    const x = cx + Math.cos(a) * r, z = cz + Math.sin(a) * r;
-    // qualche nuvola in quota, ma lontana dalle strade per non coprire la vista
-    const high = rng() < 0.3 && track.wallDist(x, z) > 70;
-    const y = high ? maxY * 0.35 + rng() * (maxY * 0.7) : CLOUD_Y + 2 + rng() * 8;
-    spots.push([x, y, z, (high ? 9 : 14) + rng() * (high ? 12 : 26), rng() * 6.3]);
-  }
-  const mesh = new THREE.InstancedMesh(blob, new THREE.MeshBasicMaterial({ vertexColors: true }), spots.length);
-  const M = new THREE.Matrix4();
-  spots.forEach(([x, y, z, s, a], i) => mesh.setMatrixAt(i, M.makeRotationY(a).scale(new THREE.Vector3(s, s, s)).setPosition(x, y, z)));
-  mesh.frustumCulled = false;
-  g.add(mesh);
-  return g;
-}
-
-/** Vette lontane innevate tutto intorno: danno la misura dell'altezza. */
-function farPeaks(track, C, rng) {
-  const { grid } = track;
-  const cx = grid.x0 + grid.w / 2, cz = grid.z0 + grid.h / 2;
-  const geo = [];
-  const base = CLOUD_Y - 40;
-  const peak = (x, z, h, w, rot, col) => {
-    geo.push(part(new THREE.ConeGeometry(w, h, 7, 1), col, { p: [x, base + h / 2, z], r: [0, rot, 0] }));
-    // cappuccio di neve: stesso cono in piccolo, appena più largo per non sfarfallare
-    geo.push(part(new THREE.ConeGeometry(w * 0.36 + 0.6, h * 0.36, 7, 1), C.snow, { p: [x, base + h - h * 0.18 + 0.4, z], r: [0, rot, 0] }));
+  // quota esatta della superficie disegnata: serve per appoggiarci sopra le cose
+  const cellOf = (list, v) => { let a = 0, b = list.length - 2; while (a < b) { const k = (a + b + 1) >> 1; if (list[k] <= v) a = k; else b = k - 1; } return a; };
+  const ground = (x, z) => {
+    const i = cellOf(xs, x), j = cellOf(zs, z), u = clamp01((x - xs[i]) / (xs[i + 1] - xs[i])), v = clamp01((z - zs[j]) / (zs[j + 1] - zs[j]));
+    const a = hs[j * W + i], b = hs[j * W + i + 1], c0 = hs[(j + 1) * W + i], d = hs[(j + 1) * W + i + 1];
+    return u + v < 1 ? a + (b - a) * u + (c0 - a) * v : d + (c0 - d) * (1 - u) + (b - d) * (1 - v);
   };
-  for (let k = 0; k < 22; k++) {
-    const a = (k / 22) * Math.PI * 2 + rng() * 0.15;
-    const r = 950 + rng() * 550;
-    const x = cx + Math.cos(a) * r, z = cz + Math.sin(a) * r;
-    const h = 420 + rng() * 560, w = h * (0.55 + rng() * 0.25);
-    peak(x, z, h, w, rng() * 6.3, k & 1 ? C.farA : C.farB);
-    // spalle più basse ai lati: una catena, non coni isolati
-    for (const side of [-1, 1]) {
-      const b = a + side * (0.05 + rng() * 0.05), rr = r + (rng() - 0.5) * 160;
-      const hh = h * (0.5 + rng() * 0.3);
-      peak(cx + Math.cos(b) * rr, cz + Math.sin(b) * rr, hh, hh * (0.7 + rng() * 0.3), rng() * 6.3, side > 0 ? C.farB : C.farC);
-    }
-  }
-  // dipinte come uno sfondo: azzurrine per la lontananza, lato in ombra un po' più scuro
-  const all = merge(geo);
-  const nrm = all.attributes.normal, col = all.attributes.color;
-  const sun = new THREE.Vector3(0.45, 0.6, 0.65).normalize(), v = new THREE.Vector3();
-  for (let i = 0; i < nrm.count; i++) {
-    const f = 0.8 + 0.2 * Math.max(0, v.fromBufferAttribute(nrm, i).dot(sun));
-    col.setXYZ(i, col.getX(i) * f, col.getY(i) * f, col.getZ(i) * f);
-  }
-  const m = new THREE.Mesh(all, new THREE.MeshBasicMaterial({ vertexColors: true, fog: false }));
-  m.frustumCulled = false;
-  return m;
+  return { mesh: m, ground };
 }
 
 const layerMat = (rank) => new THREE.MeshBasicMaterial({
@@ -260,34 +179,50 @@ const layerMat = (rank) => new THREE.MeshBasicMaterial({
 
 /** Strada: sterrato con banchine, asfalto dove dice l'editor, niente sopra al volo del cannone. */
 function roads(track, C, flags) {
-  const { pts, n, road, wall, ds } = track;
+  const { pts, n, road, wall } = track;
   const base = new FlatPaint(), top = new FlatPaint(), marks = new FlatPaint(), sides = new FlatPaint();
   const v = (o, l, dy = 0) => [o.x - Math.cos(o.a) * l, o.y + dy, o.z + Math.sin(o.a) * l];
-  const strip = (paint, p, q, l0, l1, color, dy = 0) => paint.quad(v(p, l0, dy), v(q, l0, dy), v(q, l1, dy), v(p, l1, dy), color);
+  const UP = 0.025; // i segni stanno un filo sopra: dove la strada si torce i due piani non combaciano
+  const strip = (paint, p, q, l0, l1, color, dy = paint === marks ? UP : 0) => paint.quad(v(p, l0, dy), v(q, l0, dy), v(q, l1, dy), v(p, l1, dy), color);
+  // a listelli: dove la strada gira in discesa un quadrilatero largo si piega e taglierebbe i segni
+  const deck = (p, q, col) => { for (let k = -3; k < 3; k++) strip(top, p, q, (road * k) / 3, (road * (k + 1)) / 3, col); };
+  const line = racingLine(track, 4.5), white = new THREE.Color(C.snow), jag = noise2(23);
+  const frost = (col, k) => `#${new THREE.Color(col).lerp(white, k).getHexString()}`; // in quota la strada è spolverata di neve
+  // orlo irregolare: dal muro verso la strada, prato in basso e neve in alto
+  const verge = (i, sg) => 0.7 + 1.9 * jag((i % n) * 0.35, sg * 9);
   for (let i = 0; i < n; i++) {
-    const s = i * ds;
     if (!flags.drawn[i]) continue;
     const p = pts[i], q = pts[(i + 1) % n];
     const band = (i >> 2) & 1;
-    const bridge = flags.high[i];
+    const bridge = flags.high[i], cold = clamp01((p.y - 100) / 34);
     const edge = bridge ? road + 1.6 : wall + 0.6;
     if (flags.tar[i]) {
-      strip(top, p, q, -road, road, band ? C.tar : C.tarB);
+      deck(p, q, band ? C.tar : C.tarB);
+      for (const o of [-1.2, 1.2]) { const a = line[i] + o, b = line[(i + 1) % n] + o; marks.quad(v(p, a - 0.45, UP), v(q, b - 0.45, UP), v(q, b + 0.45, UP), v(p, a + 0.45, UP), C.rubber); }
       strip(marks, p, q, -road, -road + 0.35, C.line);
       strip(marks, p, q, road - 0.35, road, C.line);
       if (i % 5 < 2) strip(marks, p, q, -0.16, 0.16, C.line);
     } else {
-      strip(top, p, q, -road, road, band ? C.road : C.roadB);
-      // solchi delle ruote: due fasce appena più scure
-      for (const l of [-4.4, 4.4]) strip(marks, p, q, l - 0.7, l + 0.7, band ? C.roadB : '#a9784a');
+      deck(p, q, frost(band ? C.road : C.roadB, cold * 0.5));
+      // solchi delle ruote lungo la traiettoria: scuri sulla terra, ancora più netti nella neve
+      const j = (i + 1) % n;
+      for (const o of [-1.5, 1.5]) {
+        const a = line[i] + o, b = line[j] + o;
+        marks.quad(v(p, a - 0.55, UP), v(q, b - 0.55, UP), v(q, b + 0.55, UP), v(p, a + 0.55, UP), frost(C.rut, cold * 0.12));
+      }
+      if (cold < 0.3 && jag(i * 0.9, 3) > 0.62) for (const sg of [-1, 1]) { const l = sg * (6.2 + 2 * jag(i, sg)); strip(marks, p, q, l - 0.35, l + 0.35, C.roadB); } // sassolini
       if (Math.abs(p.k) > 0.018) {
         const kerb = (i & 1) ? C.post : C.line;
         strip(marks, p, q, -road, -road + 0.75, kerb);
         strip(marks, p, q, road - 0.75, road, kerb);
       }
     }
-    strip(base, p, q, -edge, -road, band ? C.shoulder : C.shoulderB);
-    strip(base, p, q, road, edge, band ? C.shoulder : C.shoulderB);
+    for (const sg of [-1, 1]) {
+      strip(base, p, q, sg * road, sg * edge, frost(band ? C.shoulder : C.shoulderB, cold * 0.75));
+      if (bridge) continue;
+      const a = edge - verge(i, sg), b = edge - verge(i + 1, sg);
+      base.quad(v(p, sg * a, 0.01), v(q, sg * b, 0.01), v(q, sg * edge, 0.01), v(p, sg * edge, 0.01), cold > 0.15 ? (band ? C.snow : C.snowB) : band ? C.grass : C.grassB);
+    }
     // fianchi della carreggiata: una lastra di roccia (o il bordo del ponte)
     for (const sg of [-1, 1]) {
       const a = v(p, sg * edge), b = v(q, sg * edge);
@@ -298,14 +233,17 @@ function roads(track, C, flags) {
       // sotto il ponte
       const a = v(p, -edge, -1.6), b = v(q, -edge, -1.6), c = v(q, edge, -1.6), d = v(p, edge, -1.6);
       sides.quad(a, b, c, d, '#b8afa6');
+      // archi di pietra tra un pilone e l'altro
+      const arch = (k) => 1.6 + 5.2 * (1 - Math.sqrt(Math.max(0, 1 - (2 * k - 1) ** 2)));
+      const d0 = arch((i % 6) / 6), d1 = arch((i % 6) / 6 + 1 / 6);
+      for (const sg of [-1, 1]) sides.quad(v(p, sg * 6.4, -1.5), v(q, sg * 6.4, -1.5), v(q, sg * 6.4, -d1), v(p, sg * 6.4, -d0), i & 1 ? '#d8cdc0' : '#c9bdb0');
     }
-    void s;
   }
   // traguardo a scacchi
   for (let r = 0; r < 3; r++) {
     for (let c = 0; c < 18; c++) {
       const p = track.at(r - 1.5), q = track.at(r - 0.5);
-      strip(marks, p, q, -road + c, -road + c + 1, (r + c) & 1 ? C.dark : C.line, 0.01);
+      strip(marks, p, q, -road + c, -road + c + 1, (r + c) & 1 ? C.dark : C.line, 0.04);
     }
   }
   const g = new THREE.Group();
@@ -328,6 +266,7 @@ function railAlong(paint, posts, line, C, { h = 1.05, color = C.rail, post = C.p
     const y0 = h - 0.5, y1 = h;
     paint.quad([a.x, a.y + y0, a.z], [b.x, b.y + y0, b.z], [b.x, b.y + y1, b.z], [a.x, a.y + y1, a.z], color);
     paint.quad([a.x, a.y + y0 - 0.12, a.z], [b.x, b.y + y0 - 0.12, b.z], [b.x, b.y + y0, b.z], [a.x, a.y + y0, a.z], C.railDark);
+    if (a.y > 104) paint.quad([a.x, a.y + y1, a.z], [b.x, b.y + y1, b.z], [b.x, b.y + y1 + 0.17, b.z], [a.x, a.y + y1 + 0.17, a.z], C.snow);
   }
   for (let i = 0; i < line.length; i += 2) {
     const p = line[i];
@@ -415,13 +354,11 @@ function padPaint(paint, at, len, half, s0, lat, step = 1.5) {
 export function buildMountainView(track) {
   const C = MOUNTAIN;
   const group = new THREE.Group();
-  const rng = makeRng(311);
   const { pts, n, ds, road, wall, cannon } = track;
   const maxY = Math.max(100, ...pts.map((p) => p.y));
   const H = terrainField(track, maxY);
-  group.add(terrainMesh(track, H, C, maxY));
-  group.add(clouds(track, C, rng, maxY));
-  group.add(farPeaks(track, C, rng));
+  const { mesh, ground } = terrainMesh(track, H, C, maxY);
+  group.add(mesh);
 
   // --- quali tratti si disegnano e come ---
   const drawn = new Uint8Array(n), high = new Uint8Array(n), low = new Uint8Array(n), tar = new Uint8Array(n);
@@ -590,51 +527,6 @@ export function buildMountainView(track) {
     solid.push(l.geo);
   }
 
-  // --- arco del traguardo ---
-  const s0 = track.at(0);
-  const frame = new THREE.Matrix4().makeRotationY(s0.a).setPosition(s0.x, s0.y, s0.z);
-  const gate = [];
-  for (const x of [-(wall + 0.8), wall + 0.8]) gate.push(part(new THREE.BoxGeometry(1.4, 10, 1.4), '#ff3d55', { p: [x, 5, 0] }));
-  for (let r = 0; r < 2; r++) for (let c = 0; c < 28; c++) gate.push(part(new THREE.BoxGeometry(1, 1, 0.8), (r + c) & 1 ? C.dark : C.line, { p: [c - 13.5, 9 + r, 0] }));
-  solid.push(...gate.map((q) => q.applyMatrix4(frame)));
-
-  // --- pini e massi sui pendii dolci ---
-  const pine = merge([
-    part(new THREE.CylinderGeometry(0.3, 0.42, 1.6, 6), C.tree[0], { p: [0, 0.8, 0] }),
-    part(new THREE.ConeGeometry(2.1, 3.4, 7), C.tree[1], { p: [0, 2.8, 0] }),
-    part(new THREE.ConeGeometry(1.6, 2.9, 7), C.tree[2], { p: [0, 4.4, 0] }),
-    part(new THREE.ConeGeometry(1.0, 2.2, 7), C.tree[1], { p: [0, 5.9, 0] }),
-  ]);
-  const rock = merge([
-    part(new THREE.IcosahedronGeometry(1.6, 0), C.rock, { p: [0, 0.6, 0], s: [1, 0.8, 1.2] }),
-    part(new THREE.IcosahedronGeometry(0.9, 0), C.rockB, { p: [1.5, 0.3, 0.5] }),
-  ]);
-  const { grid } = track;
-  const spots = { pine: [], rock: [] };
-  const voids = track.def.voids ?? [];
-  for (let tries = 0; tries < 6000 && spots.pine.length < 260; tries++) {
-    const x = grid.x0 - 60 + rng() * (grid.w + 120), z = grid.z0 - 60 + rng() * (grid.h + 120);
-    const d = track.wallDist(x, z);
-    if (d < 5 || voids.some((p) => inPoly(x, z, p))) continue;
-    const y = H(x, z);
-    if (y < CLOUD_Y + 5) continue;
-    const e = 2.5;
-    const slope = Math.hypot(H(x + e, z) - H(x - e, z), H(x, z + e) - H(x, z - e)) / (2 * e);
-    // niente alberi dentro la scarpata di una strada che passa sopra
-    if (track.cut && track.locateCut(x, z).dist < track.cutHalf + 6) continue;
-    if (slope > 0.9) continue; // sulle pareti a picco niente: i massi sembrerebbero appesi
-    if (y > maxY * 0.80) continue;
-    spots[rng() < 0.85 ? 'pine' : 'rock'].push([x, y - 0.3, z, 0.8 + rng() * 0.8, rng() * 6.3]);
-  }
-  for (const [key, geo] of [['pine', pine], ['rock', rock]]) {
-    const mesh = new THREE.InstancedMesh(geo, toon(), Math.max(1, spots[key].length));
-    const M = new THREE.Matrix4();
-    spots[key].forEach(([x, y, z, s, a], i) => mesh.setMatrixAt(i, M.makeRotationY(a).scale(new THREE.Vector3(s, s, s)).setPosition(x, y, z)));
-    mesh.count = spots[key].length;
-    mesh.frustumCulled = false;
-    group.add(mesh);
-  }
-
   // --- tutto quello che è solido, in una mesh sola ---
   const rails = new THREE.Mesh(railPaint.geometry(true), toon({ side: THREE.DoubleSide }));
   rails.frustumCulled = false;
@@ -650,5 +542,14 @@ export function buildMountainView(track) {
     if (fragileParts.length) f.add(new THREE.Mesh(merge(fragileParts), toon()));
     group.add(f);
   }
+  // cielo, montagne, borgo, funivia, pubblico...
+  const voids = track.def.voids ?? [], E = 2.5;
+  const life = mountainLife(track, {
+    C, base: CLOUD_Y, ground,
+    slope: (x, z) => Math.hypot(ground(x + E, z) - ground(x - E, z), ground(x, z + E) - ground(x, z - E)) / (2 * E),
+    voidAt: (x, z) => voids.some((p) => inPoly(x, z, p)),
+  });
+  group.add(...life.children);
+  group.userData.update = life.userData.update;
   return group;
 }

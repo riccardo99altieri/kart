@@ -1,28 +1,31 @@
 import * as THREE from 'three';
 import { wallLoops } from './trackView.js';
-import { makeRng } from '../sim/util.js';
 import { FlatPaint, merge, part, toon } from './geo.js';
 import { rampParts } from './rampView.js';
+import { noise2, racingLine } from './scenery.js';
+import { royalLife } from './royalScene.js';
 
 // Tema "reale": giardino curatissimo del castello, grande curva parabolica e ponte
 // sospeso sopra un crepaccio altissimo.
 export const ROYAL_THEME = {
-  lawn: '#49be55', lawnB: '#3fb14b',
-  grass: '#70d24a', grassB: '#64c640',
-  road: '#555169', roadB: '#4e4a61',
-  line: '#fff2cc',
-  kerbA: '#d62f47', kerbB: '#fff2cc',
-  stone: '#ede5d5', stoneB: '#dcd2be', stoneDark: '#b8ac96',
+  lawn: '#7bd45e', lawnB: '#6bc752',
+  grass: '#96e064', grassB: '#89d558',
+  road: '#6c6482', roadB: '#655d7a', rubber: '#574f6b',
+  paving: ['#a99bb4', '#a092ac', '#b2a5bb'], pavingRut: '#8f829d', // il ponte è lastricato
+  line: '#fff6de',
+  kerbA: '#e0355a', kerbB: '#fff6de',
+  stone: '#fbeede', stoneB: '#eddcc8', stoneDark: '#cdb8a6',
   gold: '#ffd21f',
-  crimson: '#c92a42',
-  royalBlue: '#2764c8',
-  hedge: '#237f43', hedgeTop: '#2e9953',
-  cliffA: '#a58c6c', cliffB: '#8e775a', cliffDeep: '#5c4b39',
-  mist: '#d9ecff',
+  crimson: '#e0355a',
+  royalBlue: '#3f6fe0',
+  hedge: '#2f9a58', hedgeTop: '#4fb870',
+  strata: ['#c9a487', '#b58d78', '#d9b698', '#a37f78', '#c79a80'],
+  mist: '#f4e8fb',
   dark: '#241b3d',
-  sky: { top: '#1875dc', low: '#c9efff' },
-  fog: [260, 1450],
-  far: 1850,
+  sky: { top: '#2f72d8', low: '#f6e2f5' },
+  light: { sky: '#fff2f8', ground: '#8f86b8', hemi: 1.75, sun: '#ffeec8', power: 2.3, pos: [-50, 58, -52] },
+  fog: [280, 1500],
+  far: 2200,
 };
 
 const CHASM_Y = -115;
@@ -45,71 +48,23 @@ function inPoly(x, z, poly) {
   return inside;
 }
 
-/** Cupola del cielo con sfumatura dal celeste all'azzurro intenso, più nuvole alte. */
-function royalSky(C) {
-  const skyGroup = new THREE.Group();
-  skyGroup.name = 'sky';
-  const dome = new THREE.SphereGeometry(950, 32, 20);
-  const top = new THREE.Color(C.sky.top), low = new THREE.Color(C.sky.low);
-  const col = [];
-  const p = dome.attributes.position;
-  const c = new THREE.Color();
-  for (let i = 0; i < p.count; i++) {
-    const h = Math.max(0, p.getY(i) / 950);
-    c.lerpColors(low, top, Math.sqrt(h));
-    col.push(c.r, c.g, c.b);
-  }
-  dome.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-  const domeMesh = new THREE.Mesh(
-    dome,
-    new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, fog: false, depthWrite: false, depthTest: false }),
-  );
-  domeMesh.renderOrder = -30;
-  skyGroup.add(domeMesh);
-
-  const cloudMat = new THREE.MeshBasicMaterial({ color: '#ffffff', fog: false, depthWrite: false });
-  const rng = makeRng(21);
-  for (let i = 0; i < 16; i++) {
-    const a = (i / 16) * Math.PI * 2 + rng() * 0.2;
-    const d = 460 + rng() * 220;
-    const y = 130 + rng() * 90;
-    const puff = new THREE.Group();
-    for (let k = 0; k < 3; k++) {
-      const m = new THREE.Mesh(new THREE.IcosahedronGeometry(16 + rng() * 14, 1), cloudMat);
-      m.position.set((k - 1) * 20, rng() * 7, rng() * 10);
-      m.scale.set(1.5, 0.55, 1.0);
-      puff.add(m);
-    }
-    puff.position.set(Math.cos(a) * d, y, Math.sin(a) * d);
-    puff.lookAt(0, y, 0);
-    puff.renderOrder = -29;
-    skyGroup.add(puff);
-  }
-  return skyGroup;
+/** C'è prato in (x, z)? Il pianoro si ferma lungo la falesia sud e prosegue a nord, est e ovest. */
+function lawnTest(track) {
+  const rim = track.def.landmarks.gardenRim;
+  return (x, z) => z <= -135 || inPoly(x, z, rim) || (x < -180 && z < -30) || (x > 165 && z < -10);
 }
 
 /**
  * Altopiano del giardino reale e crepaccio altissimo a sud:
  * - prato rigato curatissimo a quota 0m sul pianoro nord;
  * - pareti rocciose a picco sul lato sud fino a CHASM_Y;
- * - nebbia nel fondo del crepaccio e falesie opposte all'orizzonte sud.
+ * - nebbia nel fondo del crepaccio.
  */
 function gardenAndChasm(track, C) {
   const g = new THREE.Group();
-  const rim = track.def.landmarks.gardenRim;
-  // rettangolo del pianoro nord: si ferma lungo la falesia sud e prosegue a nord/est/ovest
-  const cliffTest = (x, z) => {
-    if (z <= -135) return true; // a nord del pianoro è tutta campagna regale
-    if (inPoly(x, z, rim)) return true;
-    // estensione naturale a nord-est e nord-ovest oltre i confini del poligono
-    if (x < -180 && z < -30) return true;
-    if (x > 165 && z < -10) return true;
-    return false;
-  };
-
-  // escludi il varco di atterraggio subito dopo J2 se serve? No: #11 (47.5, 59.5) è DENTRO rim!
+  const cliffTest = lawnTest(track);
   const lawn = new FlatPaint();
-  const cliffs = new FlatPaint();
+  const cliffs = new FlatPaint(), rough = noise2(14);
   const T = 14;
   const x0 = -560, x1 = 560, z0 = -540, z1 = 160;
   const tile = (x, z, t) => {
@@ -126,12 +81,10 @@ function gardenAndChasm(track, C) {
     const stripe = Math.round((x - x0) / T) & 1;
     lawn.quad([x, 0, z], [x, 0, z + t], [x + t, 0, z + t], [x + t, 0, z], stripe ? C.lawn : C.lawnB);
 
-    const drop = CHASM_Y;
-    const col = stripe ? C.cliffA : C.cliffB;
-    const midY = -36;
+    // parete a strati, con gli scalini un po' irregolari
     const wallQuad = (ax, az, bx, bz) => {
-      cliffs.quad([ax, 0, az], [ax, midY, az], [bx, midY, bz], [bx, 0, bz], col);
-      cliffs.quad([ax, midY, az], [ax, drop, az], [bx, drop, bz], [bx, midY, bz], C.cliffDeep);
+      const lev = [0, -7, -20, -38, -62, CHASM_Y], y = (k, X, Z) => (k ? lev[k] + (rough(X / 7, Z / 7 + k * 5) - 0.5) * 8 : 0);
+      for (let k = 0; k < 5; k++) cliffs.quad([ax, y(k, ax, az), az], [ax, y(k + 1, ax, az), az], [bx, y(k + 1, bx, bz), bz], [bx, y(k, bx, bz), bz], C.strata[k]);
     };
     if (!cliffTest(x - t / 2, z + t / 2)) wallQuad(x, z, x, z + t);
     if (!cliffTest(x + t * 1.5, z + t / 2)) wallQuad(x + t, z + t, x + t, z);
@@ -157,25 +110,6 @@ function gardenAndChasm(track, C) {
   mist.position.set(-40, MIST_Y, 80);
   mist.frustumCulled = false;
   g.add(mist);
-
-  // falesie lontane sull'altra sponda del crepaccio a sud, per dare profondità al baratro
-  const farCliffs = [];
-  const rng = makeRng(808);
-  for (let i = 0; i < 14; i++) {
-    const x = -540 + i * 86 + (rng() - 0.5) * 26;
-    const z = 340 + rng() * 140;
-    const h = 95 + rng() * 55;
-    const w = 55 + rng() * 45;
-    farCliffs.push(part(new THREE.BoxGeometry(w, h, 48 + rng() * 30), i & 1 ? C.cliffA : C.cliffB, {
-      p: [x, CHASM_Y + h / 2, z], r: [0, (rng() - 0.5) * 0.45, 0],
-    }));
-    farCliffs.push(part(new THREE.BoxGeometry(w * 0.94, 4, 42), C.lawnB, {
-      p: [x, CHASM_Y + h + 1.5, z], r: [0, (rng() - 0.5) * 0.45, 0],
-    }));
-  }
-  const fcm = new THREE.Mesh(merge(farCliffs), toon());
-  fcm.frustumCulled = false;
-  g.add(fcm);
 
   return g;
 }
@@ -211,6 +145,7 @@ function roadsAndBridge(track, C) {
     }
   }
 
+  const line = racingLine(track, 5);
   for (let i = 0; i < n; i++) {
     const sp = i * ds, sq = (i + 1) * ds;
     const sMid = (i + 0.5) * ds;
@@ -243,7 +178,7 @@ function roadsAndBridge(track, C) {
     }
 
     // 2. carreggiata asfaltata (8 strisce laterali nelle curve paraboliche per curvatura dolce)
-    const slices = bankHere ? 8 : 2;
+    const slices = bankHere || bridge ? 8 : 2;
     const rCol = band ? C.road : C.roadB;
     for (let k = 0; k < slices; k++) {
       const f0 = -1 + (2 * k) / slices;
@@ -251,7 +186,7 @@ function roadsAndBridge(track, C) {
       tar.quad(
         V(p, sp, rwP * f0), V(q, sq, rwQ * f0),
         V(q, sq, rwQ * f1), V(p, sp, rwP * f1),
-        rCol,
+        bridge ? C.paving[((i >> 1) * 2 + k * 5 + (((i >> 1) & 1) ? k >> 1 : k)) % 3] : rCol,
       );
     }
 
@@ -264,9 +199,11 @@ function roadsAndBridge(track, C) {
       a[1] += 0.02; b[1] += 0.02; c[1] += 0.02; d[1] += 0.02;
       marks.quad(a, b, c, d, col);
     };
+    // gomma lungo la traiettoria; sul lastricato del ponte sono i solchi delle carrozze
+    if (i > 1 && i < n - 2) for (const o of [-1.2, 1.2]) mQuad(line[i] + o - 0.45, line[i + 1] + o - 0.45, line[i + 1] + o + 0.45, line[i] + o + 0.45, bridge ? C.pavingRut : C.rubber);
     mQuad(-rwP, -rwQ, -rwQ + edgeW, -rwP + edgeW, edgeCol);
     mQuad(rwP - edgeW, rwQ - edgeW, rwQ, rwP, edgeCol);
-    if (i % 5 < 2) stripY(marks, p, sp, q, sq, -0.18, 0.18, C.line, 0.02);
+    if (i % 5 < 2) stripY(marks, p, sp, q, sq, -0.18, 0.18, C.line, 0.025);
 
     // 4. bordo in pietra e spessore sottile del ponte sul crepaccio (max 0.45 m per non coprire la vista nel sottopasso)
     if (bridge) {
@@ -313,6 +250,18 @@ function roadsAndBridge(track, C) {
       const p = track.at(r - 1.5), q = track.at(r - 0.5);
       stripY(marks, p, r - 1.5, q, r - 0.5, l0, l1, (r + c) & 1 ? C.dark : C.line, 0.03);
     }
+  }
+
+  // tappeto rosso bordato d'oro sulla griglia di partenza
+  for (let k = 0; k < 20; k++) {
+    const s0 = -44 + k * 2, s1 = s0 + 2, p = track.at(s0), q = track.at(s1);
+    stripY(marks, p, s0, q, s1, -4, 4, k & 1 ? '#d92f54' : '#cf2a4e', 0.028);
+    for (const sg of [-1, 1]) stripY(marks, p, s0, q, s1, sg * 4, sg * 4.45, C.gold, 0.028);
+  }
+  for (let k = 0; k < 8; k++) {
+    const s = -5 - k * 4.6, l = k % 2 ? 3 : -3, A = (o, x) => V(track.at(s + o), s + o, x), up = (a) => [a[0], a[1] + 0.035, a[2]];
+    marks.quad(up(A(0, l - 1.5)), up(A(0.28, l - 1.5)), up(A(0.28, l + 1.5)), up(A(0, l + 1.5)), C.line);
+    for (const e of [-1.5, 1.22]) marks.quad(up(A(-1.4, l + e)), up(A(0, l + e)), up(A(0, l + e + 0.28)), up(A(-1.4, l + e + 0.28)), C.line);
   }
 
   // strisce di pericolo davanti ai due salti nel vuoto
@@ -430,7 +379,7 @@ export function boostPads(track) {
   return grp;
 }
 
-/** Rampe J1..J4, piloni del viadotto sul crepaccio, arco del traguardo, castello N2 e spalti N3. */
+/** Rampe J1..J4, piloni del viadotto sul crepaccio, spalti N3. */
 function structures(track, C) {
   const solid = [];
   const { pts, n, ds } = track;
@@ -478,64 +427,7 @@ function structures(track, C) {
     }
   }
 
-  // --- 4. arco reale del traguardo (SF1) ---
-  const s0 = track.at(0);
-  const sFrame = new THREE.Matrix4().makeRotationY(s0.a).setPosition(s0.x, s0.y, s0.z);
-  const px = 11.4;
-  const gate = [];
-  for (const x of [-px, px]) {
-    gate.push(part(new THREE.BoxGeometry(2.0, 9.6, 2.0), C.stone, { p: [x, 4.8, 0] }));
-    gate.push(part(new THREE.ConeGeometry(1.75, 3.0, 6), C.crimson, { p: [x, 11.1, 0] }));
-    gate.push(part(new THREE.SphereGeometry(0.45, 8, 6), C.gold, { p: [x, 12.8, 0] }));
-  }
-  for (let r = 0; r < 2; r++) {
-    for (let c = 0; c < 22; c++) {
-      gate.push(part(new THREE.BoxGeometry(1, 1, 0.85), (r + c) & 1 ? C.dark : C.line, { p: [c - 10.5, 8.2 + r, 0] }));
-    }
-  }
-  gate.push(part(new THREE.BoxGeometry(24.5, 0.75, 1.25), C.gold, { p: [0, 9.9, 0] }));
-  gate.push(part(new THREE.OctahedronGeometry(1.4, 0), C.gold, { p: [0, 11.4, 0] }));
-  solid.push(...gate.map((q) => q.applyMatrix4(sFrame)));
-
-  // --- 5. Castello Reale a N2 (0, 0, -4) ---
-  const cPos = track.def.landmarks.castle;
-  const cFrame = new THREE.Matrix4().makeRotationY(0.32).setPosition(cPos.x, 0, cPos.z);
-  const castle = [
-    // basamento e terrazza in pietra chiara
-    part(new THREE.CylinderGeometry(23, 25, 0.9, 12), C.stoneB, { p: [0, 0.45, 0] }),
-    // corpo centrale
-    part(new THREE.BoxGeometry(20, 15, 18), C.stone, { p: [0, 8.2, 0] }),
-    part(new THREE.BoxGeometry(21.2, 1.1, 19.2), C.stoneDark, { p: [0, 15.8, 0] }),
-    // tetto centrale reale
-    part(new THREE.ConeGeometry(13.5, 11, 4), C.royalBlue, { p: [0, 21.8, 0], r: [0, Math.PI / 4, 0] }),
-    // guglia centrale altissima con bandiera oro
-    part(new THREE.CylinderGeometry(3.4, 3.8, 13, 10), C.stone, { p: [0, 27, 0] }),
-    part(new THREE.ConeGeometry(4.4, 9.5, 10), C.crimson, { p: [0, 38, 0] }),
-    part(new THREE.CylinderGeometry(0.18, 0.18, 4, 6), C.gold, { p: [0, 44.5, 0] }),
-    part(new THREE.BoxGeometry(2.8, 1.4, 0.18), C.gold, { p: [1.4, 45.4, 0] }),
-    // portale d'ingresso
-    part(new THREE.BoxGeometry(6.2, 7.6, 2.2), C.dark, { p: [0, 4.6, -9.2] }),
-    part(new THREE.BoxGeometry(7.6, 1.2, 2.8), C.gold, { p: [0, 8.6, -9.4] }),
-  ];
-  // quattro torri angolari con tetti conici blu
-  for (const sx of [-1, 1]) {
-    for (const sz of [-1, 1]) {
-      castle.push(part(new THREE.CylinderGeometry(3.2, 3.7, 19.5, 10), C.stone, { p: [sx * 11, 10.2, sz * 10] }));
-      castle.push(part(new THREE.CylinderGeometry(3.6, 3.6, 1.1, 10), C.stoneDark, { p: [sx * 11, 20.1, sz * 10] }));
-      castle.push(part(new THREE.ConeGeometry(4.2, 7.8, 10), C.royalBlue, { p: [sx * 11, 24.4, sz * 10] }));
-      castle.push(part(new THREE.SphereGeometry(0.6, 8, 6), C.gold, { p: [sx * 11, 28.5, sz * 10] }));
-    }
-  }
-  // fontana reale sul piazzale antistante il castello
-  castle.push(
-    part(new THREE.CylinderGeometry(5.5, 6.2, 1.0, 16), C.stone, { p: [0, 1.2, -16] }),
-    part(new THREE.CylinderGeometry(4.8, 4.8, 0.4, 16), '#38b6ff', { p: [0, 1.65, -16] }),
-    part(new THREE.CylinderGeometry(1.1, 1.5, 3.6, 10), C.stoneB, { p: [0, 3.1, -16] }),
-    part(new THREE.CylinderGeometry(2.6, 1.4, 0.7, 12), C.stone, { p: [0, 4.9, -16] }),
-  );
-  solid.push(...castle.map((q) => q.applyMatrix4(cFrame)));
-
-  // --- 6. Spalti reali per il pubblico a N3 (-21, 0, -91) ---
+  // --- 4. Spalti reali per il pubblico a N3 (-21, 0, -91) ---
   const st = track.def.landmarks.stands;
   const stFrame = new THREE.Matrix4().makeRotationY(st.a).setPosition(st.x, 0, st.z);
   const stands = [
@@ -559,19 +451,6 @@ function structures(track, C) {
     stands.push(part(new THREE.CylinderGeometry(0.14, 0.14, 3.2, 6), C.gold, { p: [x, 11.9, -4.5] }));
     stands.push(part(new THREE.ConeGeometry(0.8, 1.4, 4), C.royalBlue, { p: [x, 13.7, -4.5] }));
   }
-  // spettatori colorati sui gradoni
-  const fanCols = ['#ff4d6d', '#27c6f5', '#ffd21f', '#9a6bff', '#ffffff', '#ff8a1f'];
-  const sRng = makeRng(99);
-  for (let row = 0; row < 3; row++) {
-    const ry = 2.0 + row * 1.8;
-    const rz = 3.2 - row * 1.7;
-    for (let x = -16.5; x <= 16.5; x += 2.3) {
-      if (sRng() < 0.18) continue;
-      const col = fanCols[Math.floor(sRng() * fanCols.length)];
-      stands.push(part(new THREE.CylinderGeometry(0.4, 0.5, 1.05, 6), col, { p: [x + (sRng() - 0.5) * 0.4, ry, rz] }));
-      stands.push(part(new THREE.SphereGeometry(0.35, 6, 5), '#ffe0c4', { p: [x, ry + 0.75, rz] }));
-    }
-  }
   solid.push(...stands.map((q) => q.applyMatrix4(stFrame)));
 
   const mesh = new THREE.Mesh(merge(solid), toon());
@@ -579,68 +458,17 @@ function structures(track, C) {
   return mesh;
 }
 
-/** Siepi scolpite, cipressi reali e aiuole fiorite sul pianoro del giardino. */
-function gardenScenery(track, C) {
-  const g = new THREE.Group();
-  const rng = makeRng(505);
-  const rim = track.def.landmarks.gardenRim;
-  const castle = track.def.landmarks.castle;
-  const stands = track.def.landmarks.stands;
-
-  const cypress = merge([
-    part(new THREE.CylinderGeometry(0.3, 0.45, 1.6, 6), '#6b4423', { p: [0, 0.8, 0] }),
-    part(new THREE.ConeGeometry(1.45, 7.6, 7), '#1e7843', { p: [0, 5.2, 0] }),
-    part(new THREE.ConeGeometry(1.05, 5.0, 7), '#279153', { p: [0, 7.2, 0] }),
-  ]);
-  const topiary = merge([
-    part(new THREE.CylinderGeometry(0.9, 0.7, 0.7, 8), C.stone, { p: [0, 0.35, 0] }),
-    part(new THREE.SphereGeometry(1.35, 9, 7), C.hedge, { p: [0, 1.85, 0] }),
-    part(new THREE.SphereGeometry(0.85, 8, 6), C.hedgeTop, { p: [0, 3.2, 0] }),
-  ]);
-  const flowerbed = merge([
-    part(new THREE.CylinderGeometry(2.3, 2.5, 0.45, 8), C.stoneB, { p: [0, 0.22, 0] }),
-    part(new THREE.CylinderGeometry(1.9, 1.9, 0.3, 8), C.hedge, { p: [0, 0.48, 0] }),
-    part(new THREE.SphereGeometry(0.45, 6, 5), '#ff4d7d', { p: [0.8, 0.75, 0.4] }),
-    part(new THREE.SphereGeometry(0.45, 6, 5), '#ffd21f', { p: [-0.7, 0.75, 0.6] }),
-    part(new THREE.SphereGeometry(0.45, 6, 5), '#ff7ae2', { p: [0.1, 0.75, -0.8] }),
-  ]);
-
-  const spots = { cypress: [], topiary: [], flower: [] };
-  for (let tries = 0; tries < 3200 && spots.cypress.length + spots.topiary.length + spots.flower.length < 220; tries++) {
-    const x = -230 + rng() * 410;
-    const z = -220 + rng() * 310;
-    if (!inPoly(x, z, rim) && z > -135) continue;
-    // tieni margine dal bordo falesia
-    if (z > -135 && (!inPoly(x + 8, z, rim) || !inPoly(x - 8, z, rim) || !inPoly(x, z + 8, rim) || !inPoly(x, z - 8, rim))) continue;
-    if (track.wallDist(x, z) < 5.5) continue;
-    if (Math.hypot(x - castle.x, z - castle.z) < 34) continue;
-    if (Math.hypot(x - stands.x, z - stands.z) < 28) continue;
-    const r = rng();
-    const kind = r < 0.48 ? 'cypress' : r < 0.8 ? 'topiary' : 'flower';
-    spots[kind].push([x, z, 0.85 + rng() * 0.6, rng() * 6.28]);
-  }
-
-  const mat = toon({ flatShading: true });
-  for (const [key, geo] of [['cypress', cypress], ['topiary', topiary], ['flower', flowerbed]]) {
-    if (!spots[key].length) continue;
-    const mesh = new THREE.InstancedMesh(geo, mat, spots[key].length);
-    const M = new THREE.Matrix4();
-    spots[key].forEach(([x, z, s, a], i) => mesh.setMatrixAt(i, M.makeRotationY(a).scale(new THREE.Vector3(s, s, s)).setPosition(x, 0, z)));
-    mesh.frustumCulled = false;
-    g.add(mesh);
-  }
-  return g;
-}
-
 export function buildRoyalView(track) {
   const C = ROYAL_THEME;
   const group = new THREE.Group();
-  group.add(royalSky(C));
   group.add(gardenAndChasm(track, C));
   group.add(roadsAndBridge(track, C));
   group.add(gardenBalustrades(track, C));
   group.add(boostPads(track));
   group.add(structures(track, C));
-  group.add(gardenScenery(track, C));
+  // cielo, castello, giardini, corte in festa...
+  const life = royalLife(track, C, { inside: lawnTest(track), floor: MIST_Y, deep: CHASM_Y });
+  group.add(...life.children);
+  group.userData.update = life.userData.update;
   return group;
 }
