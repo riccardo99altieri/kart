@@ -583,7 +583,7 @@ test('ogni circuito si costruisce e si corre: nessuno resta fuori dal mondo', ()
   for (const def of TRACKS) {
     const t = buildTrack(def);
     const totalDist = t.length * (def.laps ?? 3);
-    assert.ok(totalDist > 1200 && totalDist < 9000, `${def.id}: distanza gara ${Math.round(totalDist)} m`); // il Bagno è il più lungo: 3 x 2,8 km
+    assert.ok(totalDist > 1200 && totalDist < 9000, `${def.id}: distanza gara ${Math.round(totalDist)} m`); // il Bagno ne fa 2 da 2,8 km
     for (let seed = 1; seed <= 3; seed++) {
       const rng = makeRng(seed * 31 + 7);
       const karts = Array.from({ length: 8 }, () => createKart(0, EVEN, { ai: createAi(rng, 0.8) }));
@@ -1619,8 +1619,8 @@ function bathRun(s0, aim, stop, { lat = 0, maxT = 60, each, build = EVEN } = {})
 const inTub = (u) => (k) => { const q = bagno.tubAt(k.x, k.z); return !!q && q.u > u && !k.air && k.cut < 0; };
 const route = (id) => bagno.routes.find((r) => r.id === id);
 
-test('Bagno: 3 giri lunghi, si parte nella vasca e la vasca si guida tutta', () => {
-  assert.equal(BAGNO.laps, 3);
+test('Bagno: 2 giri lunghi, si parte nella vasca e la vasca si guida tutta', () => {
+  assert.equal(BAGNO.laps, 2);
   assert.ok(bagno.length > 2700 && bagno.length < 2950, `lunghezza ${bagno.length}`);
   assert.ok(bagno.inBasin(0), 'la partenza è nella vasca');
   const b = bagno.basin;

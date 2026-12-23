@@ -685,7 +685,7 @@ export const BAGNO = {
   spline: true,
   hasVoid: true,
   floorY: -14, // il pavimento della stanza: chi cade di sotto si ferma lì
-  laps: 3,
+  laps: 2,
   roadHalf: 12.5,
   shoulder: 0,
   cell: 1.5,
