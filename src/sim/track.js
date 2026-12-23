@@ -492,6 +492,9 @@ export function buildTrack(def) {
     const ws = wrapIndexS(s);
     return bridgeRanges.some((r) => ws >= r.from && ws <= r.to);
   };
+  // bordi senza guardrail: da `from` a `to`, sul lato `side` (+1 = destra), non c'è muro e si cade
+  const openEdges = def.openEdges ?? [];
+  const openAt = (s, lat = 0) => openEdges.some((e) => lat * e.side > 0 && wrapIndexS(s) >= e.from && wrapIndexS(s) <= e.to);
   const hasCustomLayout = !!(bridgeRanges.length || def.widthProfile || def.shoulderProfile);
   for (let i = 0; i < n; i++) {
     const si = (i - startIdx) * ds;
@@ -696,7 +699,7 @@ export function buildTrack(def) {
     def, pts, n, ds, length, road, wall, cut, cutHalf, cannon,
     open, startIdx, finishIdx, sMin, sMax, jumpGaps, inJumpGap,
     bridgeRanges, isBridge: inBridge, bankAt,
-    hasWallAt: (s) => !def.noWalls && !inJumpGap(s) && !inBridge(s),
+    hasWallAt: (s, lat = 0) => !def.noWalls && !inJumpGap(s) && !inBridge(s) && !openAt(s, lat),
     roadHalfAt(s) {
       if (!def.widthProfile) return road;
       const f = open ? clamp(s / ds + startIdx, 0, n - 1.0001) : track.wrapS(s) / ds;
@@ -760,7 +763,7 @@ export function buildTrack(def) {
             onLocal = Math.abs(lat) <= rw + 0.4;
           } else {
             const sh = track.shoulderAt(s);
-            onLocal = (lat >= -(rw + sh.l + 0.4) && lat <= rw + sh.r + 0.4) || sample(dWall, x, z) <= 1.2;
+            onLocal = (lat >= -(rw + sh.l + 0.4) && lat <= rw + sh.r + 0.4) || (!openAt(s, lat) && sample(dWall, x, z) <= 1.2);
           }
         } else {
           onLocal = Math.abs(lat) <= wall + 0.4;

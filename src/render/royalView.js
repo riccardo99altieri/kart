@@ -393,7 +393,7 @@ function gardenBalustrades(track, C) {
 }
 
 /** Pannelli turbo: frecce gialle/arancio aderenti anche alla curva parabolica. */
-function boostPads(track) {
+export function boostPads(track) {
   const base = new FlatPaint();
   const chevrons = new FlatPaint();
   const at = (s, lat, dy = 0.08) => {

@@ -115,13 +115,14 @@ export function stepHazards(race, dt) {
       const nx = dx / d, nz = dz / d;
       k.x = e.x + nx * minD;
       k.z = e.z + nz * minD;
-      hitKart(k, race.emit, null, 'enemy');
+      if (e.effect === 'bounce') bounceOff(race, k, e, nx, nz, 'bumper');
+      else hitKart(k, race.emit, null, 'enemy');
     }
   }
 }
 
-/** Ostacolo di gomma (la paperella): niente testacoda, si rimbalza indietro e si perde lo slancio. */
-function bounceOff(race, k, o, nx, nz) {
+/** Gomma (la paperella, gli autoscontri): niente testacoda, si rimbalza indietro e si perde lo slancio. */
+function bounceOff(race, k, o, nx, nz, type = 'squeak') {
   const into = Math.sin(k.mh) * nx + Math.cos(k.mh) * nz;
   k.ex = nx * 15;
   k.ez = nz * 15;
@@ -130,7 +131,7 @@ function bounceOff(race, k, o, nx, nz) {
     k.mh = Math.atan2(Math.sin(k.mh) - 1.4 * into * nx, Math.cos(k.mh) - 1.4 * into * nz);
     k.h = wrapAngle(k.h + wrapAngle(k.mh - k.h) * 0.6);
   }
-  race.emit({ type: 'squeak', id: o.id, kart: k.id, x: k.x, y: k.gy + k.y, z: k.z, nx, nz });
+  race.emit({ type, id: o.id, kart: k.id, x: k.x, y: k.gy + k.y, z: k.z, nx, nz });
 }
 
 function stepThwomp(e, race, dt) {

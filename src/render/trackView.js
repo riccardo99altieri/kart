@@ -7,6 +7,7 @@ import { rampParts } from './rampView.js';
 import { BATH_THEME, buildBathroomView } from './bathroomView.js';
 import { buildRoyalView, ROYAL_THEME } from './royalView.js';
 import { buildSpaceView, SPACE } from './spaceView.js';
+import { buildLunaView, LUNA_THEME } from './lunaView.js';
 
 const BASE = {
   ground: '#39b54a', groundB: '#33a843',
@@ -28,6 +29,7 @@ const THEMES = {
   spazio: SPACE,      // Circuito Lungolargo: costruito a parte, in spaceView.js
   reale: ROYAL_THEME, // Circuito Reale: costruito a parte, in royalView.js
   bagno: BATH_THEME,  // Bagno: costruito a parte, in bathroomView.js
+  luna: LUNA_THEME,   // Notti al Luna Park: costruito a parte, in lunaView.js
   isola: {
     ...BASE,
     ground: '#49c45a', groundB: '#41b852',
@@ -132,6 +134,7 @@ export function buildTrackView(track) {
   if (track.def.theme === 'bagno') {
     return buildBathroomView(track);
   }
+  if (track.def.theme === 'luna') return buildLunaView(track);
   const group = new THREE.Group();
   const C = themeOf(track);
   const { pts, n, road, wall } = track;

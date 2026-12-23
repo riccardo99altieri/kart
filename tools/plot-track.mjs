@@ -3,7 +3,7 @@ import { writeFileSync } from 'node:fs';
 import { buildTrack, filletPath } from '../src/sim/track.js';
 import { TRACKS, trackById } from '../src/sim/tracks.js';
 
-const id = process.argv[2] ?? 'prova';
+const id = process.argv[2] ?? 'luna';
 const def = id === 'all' ? null : trackById(id);
 
 /** Controlla che i raccordi non si mangino i rettilinei tra due vertici. */

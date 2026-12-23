@@ -45,11 +45,12 @@ export class Stage {
   }
 }
 
-function lights(scene) {
-  scene.add(new THREE.HemisphereLight('#dff4ff', '#7a5fb0', 1.7));
-  const sun = new THREE.DirectionalLight('#fff0cf', 2.3);
-  sun.position.set(40, 80, 25);
-  scene.add(sun);
+/** Luce di giorno; un tema può averne una sua (`light`): tramonto, notte... */
+function lights(scene, { sky = '#dff4ff', ground = '#7a5fb0', hemi = 1.7, sun = '#fff0cf', power = 2.3, pos = [40, 80, 25] } = {}) {
+  scene.add(new THREE.HemisphereLight(sky, ground, hemi));
+  const d = new THREE.DirectionalLight(sun, power);
+  d.position.set(...pos);
+  scene.add(d);
 }
 
 /** Vetrina del garage: il kart gira su una pedana. */
@@ -169,7 +170,7 @@ export class RaceView {
     this.scene.fog = new THREE.Fog(C.sky.low, ...(C.fog ?? [130, 420]));
     stage.camera.far = C.far ?? 900;
     stage.camera.updateProjectionMatrix();
-    lights(this.scene);
+    lights(this.scene, C.light);
     this.track = buildTrackView(race.track);
     this.sky = this.track.getObjectByName('sky');
     this.fragile = this.track.getObjectByName('fragile'); // guardrail che si può sfondare
@@ -348,6 +349,12 @@ export class RaceView {
         fx.puff(e.x, e.y + 0.6, e.z, 6, '#ffffff', 5);
         if (mine) this.shake = Math.max(this.shake, 0.35);
         break;
+      case 'bumper': // rimbalzo su un autoscontro: scintille e un bello scossone
+        fx.explode(e.x, e.y + 0.6, e.z, '#5ee6ff', 14, 8);
+        fx.explode(e.x, e.y + 0.6, e.z, '#ffd21f', 8, 6);
+        fx.ring(e.x, e.z, 3.6, '#5ee6ff', e.y + 0.15);
+        if (mine) this.shake = Math.max(this.shake, 0.4);
+        break;
       case 'smashObstacle':
         fx.explode(e.x, e.y, e.z, '#ffd21f', 24, 10);
         fx.explode(e.x, e.y + 0.4, e.z, '#ff48d0', 14, 7);
@@ -482,6 +489,7 @@ export class RaceView {
     if (this.fragile) this.fragile.visible = !this.race.track.barriers.some((b) => b.fragile && b.broken > 0);
     if (this.prev.size > 200) for (const key of this.prev.keys()) if (key[0] === 'l' && !this.race.lasers.some((l) => `l${l.id}` === key)) this.prev.delete(key);
     this.moveCamera(dt);
+    this.track.userData.update?.(step, this.stage.camera.position); // scenografia che si muove
     if (this.stormT >= 0 && (this.stormT += step) >= STORM_LENGTH) this.stormT = -1;
     this.fx.darken(stormDark(this.stormT));
     this.fx.electric(this.race, this.karts, step, this.stage.camera.position);

@@ -232,6 +232,7 @@ export class Effects {
   }
 
   makeThwomp(e) {
+    if (e.style === 'hammer') return this.makeHammer(e);
     const grp = new THREE.Group();
     const baseScale = (e.r ?? 3.4) / 3.4;
     const shadow = new THREE.Mesh(
@@ -251,7 +252,55 @@ export class Effects {
     return grp;
   }
 
+  /** Il martello della forza (Luna Park): stesso meccanismo del Thwomp, ma è una mazza da fiera. */
+  makeHammer(e) {
+    const grp = new THREE.Group();
+    const baseScale = (e.r ?? 3.4) / 3.4;
+    const shadow = new THREE.Mesh(this.thwompMarkGeo, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.72, depthWrite: false, side: THREE.DoubleSide }));
+    const block = new THREE.Group();
+    const body = new THREE.Mesh(merge([
+      part(new THREE.CylinderGeometry(3.2, 3.2, 3.4, 18), '#ff3d55', { p: [0, 2.3, 0] }),
+      part(new THREE.CylinderGeometry(3.45, 3.45, 0.7, 18), '#ffd21f', { p: [0, 0.35, 0] }),
+      part(new THREE.CylinderGeometry(3.45, 3.45, 0.7, 18), '#ffd21f', { p: [0, 4.3, 0] }),
+      part(new THREE.CylinderGeometry(0.55, 0.55, 9, 10), '#fff3d6', { p: [0, 9, 0] }),
+      part(new THREE.CylinderGeometry(0.75, 0.75, 1.2, 10), '#7a4be0', { p: [0, 13.6, 0] }),
+      ...[7, 9, 11].map((y) => part(new THREE.CylinderGeometry(0.6, 0.6, 0.7, 10), '#ff3d55', { p: [0, y, 0] })),
+    ]), toon());
+    const eyes = new THREE.Mesh(merge(Array.from({ length: 12 }, (_, i) => {
+      const a = (i / 12) * Math.PI * 2;
+      return part(new THREE.IcosahedronGeometry(0.42, 0), '#ffffff', { p: [Math.cos(a) * 3.3, 2.3, Math.sin(a) * 3.3] });
+    })), new THREE.MeshBasicMaterial({ color: '#fff3a8' }));
+    shadow.scale.setScalar(baseScale);
+    block.add(body, eyes);
+    grp.add(shadow, block);
+    grp.userData = { kind: 'thwomp', block, eyes, shadow, baseScale };
+    return grp;
+  }
+
+  /** Autoscontro: scocca lucida, paraurti di gomma e l'asta che fa le scintille in cima. */
+  makeBumper(e) {
+    const [shell, trim] = [['#ff3d8a', '#ffd21f'], ['#27c6f5', '#fff3d6'], ['#ffb11f', '#7a4be0'], ['#4fe08a', '#ff3d55']][e.hue % 4];
+    const grp = new THREE.Group();
+    grp.add(new THREE.Mesh(merge([
+      part(new THREE.CylinderGeometry(1.75, 1.75, 0.55, 18), '#241b3d', { p: [0, 0.5, 0], s: [1, 1, 1.18] }),
+      part(new THREE.SphereGeometry(1.55, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), shell, { p: [0, 0.75, 0.15], s: [1, 0.62, 1.2] }),
+      part(new THREE.BoxGeometry(1.7, 1.5, 0.4), trim, { p: [0, 1.4, -1.05], r: [-0.15, 0, 0] }),
+      part(new THREE.BoxGeometry(0.5, 0.12, 2.4), trim, { p: [0, 1.66, 0.8], r: [0.32, 0, 0] }),
+      part(new THREE.CylinderGeometry(0.42, 0.5, 0.9, 8), trim, { p: [0, 1.9, -0.35] }),
+      part(new THREE.SphereGeometry(0.46, 10, 8), '#ffe0c4', { p: [0, 2.6, -0.3] }),
+      part(new THREE.CylinderGeometry(0.07, 0.07, 4.6, 6), '#d7dbe4', { p: [0, 3.2, -1.35] }),
+    ]), toon()));
+    const spark = new THREE.Mesh(merge([
+      part(new THREE.OctahedronGeometry(0.34, 0), '#9ff3ff', { p: [0, 5.6, -1.35] }),
+      ...[-0.75, 0.75].map((x) => part(new THREE.SphereGeometry(0.24, 8, 6), '#fff6c8', { p: [x, 0.95, 1.75] })),
+    ]), new THREE.MeshBasicMaterial({ vertexColors: true }));
+    grp.add(spark);
+    grp.userData = { kind: 'patrol', legs: [] };
+    return grp;
+  }
+
   makePatrol(e) {
+    if (e.style === 'bumper') return this.makeBumper(e);
     const slow = e.style === 'slow';
     const shellCol = slow ? '#27c6f5' : '#ff4d6d';
     const trimCol = slow ? '#8a4fff' : '#ffd21f';

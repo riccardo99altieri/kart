@@ -11,7 +11,7 @@ import { makeRng, wrapAngle } from '../src/sim/util.js';
 import { checkCollection, checkKart } from '../tools/check-kart.mjs';
 import { runRace, track } from '../tools/sim.mjs';
 import { buildTrack, segDist } from '../src/sim/track.js';
-import { BAGNO, EIGHT, ISLAND, LUNGOLARGO, PEAK, ROYAL, TRACKS } from '../src/sim/tracks.js';
+import { BAGNO, EIGHT, ISLAND, LUNA, LUNGOLARGO, PEAK, ROYAL, TRACKS } from '../src/sim/tracks.js';
 import { createAi } from '../src/sim/ai.js';
 import { autoDrive } from '../src/devdrive.js';
 
@@ -1489,6 +1489,101 @@ test('ponti: chi cade di lato resta giù e viene rimesso dove è caduto', () => 
   }
 });
 
+// --- Notti al Luna Park: montagne russe, salto senza parapetto, autoscontri, tendone e parabolica ---
+const luna = buildTrack(LUNA);
+
+/** Un kart solo sul Luna Park, fermo a `s`, `lat`, puntato `turn` radianti a sinistra della strada. */
+function lunaRace(s, lat = 0, turn = 0, v = 32, enemies = false) {
+  const k = createKart(0, EVEN), race = createRace({ track: luna, karts: [k], seed: 1, countdown: 0 });
+  race.boxes.length = 0;
+  if (!enemies) race.enemies.length = 0;
+  const p = luna.at(s, lat), h = p.a + turn;
+  Object.assign(k, { x: p.x, z: p.z, gy: p.y, h, mh: h, s, prog: s, v, idx: -1 });
+  return { k, race };
+}
+/** Avanza fino a `prog` col pilota automatico; `act` può intervenire a ogni passo. */
+function lunaTime(from, to, { cut = false, act } = {}) {
+  const { k, race } = lunaRace(from);
+  globalThis.kartCut = cut;
+  try {
+    let T = 0;
+    for (; k.prog < to && T < 60; T += TICK) {
+      const c = autoDrive(k, race);
+      k.dir = typeof c === 'object' ? c.dir : c;
+      k.driftCmd = typeof c === 'object' && !!c.drift;
+      act?.(k);
+      stepRace(race);
+      race.events.length = 0;
+    }
+    assert.ok(k.prog >= to, `non arriva a ${to}`);
+    return T;
+  } finally {
+    globalThis.kartCut = false;
+  }
+}
+
+test('Notti al Luna Park: ogni muro ha il suo guardrail, e dove il guardrail manca si cade', async () => {
+  await import('../src/render/trackView.js'); // prima di lunaView: i due si importano a vicenda
+  const { railSegments } = await import('../src/render/lunaView.js');
+  const segs = railSegments(luna);
+  const railAt = (p) => segs.some((g) => segDist(p.x, p.z, g.a, g.b).d < 2.2 && Math.abs((g.a.y + g.b.y) / 2 - p.y) < 3);
+  const edge = (s, side) => side * (luna.roadHalfAt(s) + (side > 0 ? luna.shoulderAt(s).r : luna.shoulderAt(s).l));
+  for (let s = 0; s < luna.length; s += 2) {
+    for (const side of [1, -1]) {
+      const p = luna.at(s, edge(s, side));
+      if (luna.hasWallAt(s, edge(s, side)) && luna.wallDist(p.x, p.z) > -1.5) assert.ok(railAt(p), `muro invisibile a s=${s}, lato ${side}`);
+    }
+  }
+  for (const e of LUNA.openEdges) {
+    const s = (e.from + e.to) / 2;
+    assert.ok(!railAt(luna.at(s, edge(s, e.side))), `guardrail nel tratto aperto a s=${s}`);
+    const { k, race } = lunaRace(s, e.side * 4, -e.side * 1.2, 14); // piano: non può arrivare dall'altra parte
+    const ev = run(race, 5);
+    assert.ok(ev.some((x) => x.type === 'fall'), `a s=${s} non si cade`);
+    assert.ok(ev.some((x) => x.type === 'respawn') && luna.isRoad(k.x, k.z), 'il drone lo riporta in pista');
+  }
+});
+
+test('Notti al Luna Park: dalla corsia alta si salta il vuoto e si atterra su quella bassa', () => {
+  const { k, race } = lunaRace(361, -7.5, 0.95);
+  requestTrick(k);
+  let landed = null;
+  for (let T = 0; T < 4 && landed === null; T += TICK) {
+    stepRace(race);
+    assert.ok(!race.events.some((e) => e.type === 'fall'), 'cade nel vuoto');
+    race.events.length = 0;
+    if (!k.air && k.s > 470) landed = k.s;
+  }
+  assert.ok(landed > 470 && landed < 560, `atterra a s=${landed}`);
+});
+
+test('Notti al Luna Park: l\'autoscontro respinge senza testacoda', () => {
+  const { k, race } = lunaRace(800, 0, 0, 30, true);
+  const car = race.enemies.find((e) => e.style === 'bumper');
+  assert.ok(car, 'autoscontri in pista');
+  race.enemies = [car];
+  const loc = luna.locate(car.x, car.z, -1), p = luna.at(loc.s - 9, loc.lat);
+  Object.assign(k, { x: p.x, z: p.z, gy: p.y, h: p.a, mh: p.a, s: loc.s - 9, prog: loc.s - 9 });
+  const ev = [];
+  for (let T = 0; T < 2; T += TICK) {
+    if (!ev.some((e) => e.type === 'bumper')) k.h = k.mh = Math.atan2(car.x - k.x, car.z - k.z); // lo punta
+    stepRace(race);
+    ev.push(...race.events);
+    race.events.length = 0;
+  }
+  assert.ok(ev.some((e) => e.type === 'bumper'), 'nessun rimbalzo');
+  assert.ok(!ev.some((e) => e.type === 'hit') && k.spin <= 0, 'niente testacoda');
+});
+
+test('Notti al Luna Park: il tendone conviene solo con gli strumenti giusti, contro la parabolica coi pannelli', () => {
+  const plainCut = lunaTime(900, 1340, { cut: true });
+  const tyres = lunaTime(900, 1340, { cut: true, act: (k) => { k.tyres = 3; } });
+  const banked = lunaTime(900, 1340);
+  assert.ok(tyres < banked - 1.5, `con le gomme ${tyres.toFixed(1)} s, parabolica ${banked.toFixed(1)} s`);
+  assert.ok(tyres < plainCut - 1.5, `la sabbia deve pesare: ${tyres.toFixed(1)} contro ${plainCut.toFixed(1)}`);
+  assert.ok(plainCut > banked - 1, `senza strumenti il tendone non deve regalare tempo: ${plainCut.toFixed(1)} contro ${banked.toFixed(1)}`);
+});
+
 // --- Bagno: vasca, water e scarico sono piani a parte (src/sim/layers.js) ---
 const bagno = buildTrack(BAGNO);
 
@@ -1641,7 +1736,7 @@ test('Bagno: J2 atterra sulla sua rampa se l\'inclinazione è giusta, se no si c
 
 test('cadute: il drone riporta in pista su ogni circuito dove si cade, senza regalare strada', () => {
   // dove uscire: circuito, da che punto, verso che lato, con che angolo
-  const spots = [[LUNGOLARGO, 500, 1, 0.65], [ROYAL, 920, 1, 0.65], [BAGNO, 0, 0, 0], [PEAK, 0, 0, 0], [ISLAND, 0, 0, 0]];
+  const spots = [[LUNGOLARGO, 500, 1, 0.65], [ROYAL, 920, 1, 0.65], [BAGNO, 0, 0, 0], [PEAK, 0, 0, 0], [LUNA, 500, -1, 0.65], [ISLAND, 0, 0, 0]];
   for (const [def, s0, side, ang] of spots) {
     const t = buildTrack(def);
     const k = moving();

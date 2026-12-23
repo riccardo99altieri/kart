@@ -2,45 +2,6 @@
 // Ogni vertice ha un raggio di raccordo `r` (rettilinei e archi puliti) e, se serve,
 // una quota `y`: tra due vertici con quote diverse la strada sale e scende con un raccordo morbido.
 
-export const TEST_TRACK = {
-  id: 'prova',
-  name: 'Circuito di prova',
-  blurb: 'Il tracciato di collaudo: curvone, tornante e una scorciatoia sterrata.',
-  theme: 'prato',
-  roadHalf: 8,
-  shoulder: 4,
-  startS: 0,
-  path: [
-    { x: -20, z: 100, r: 1 }, // traguardo (punto in mezzo al rettilineo)
-    { x: 130, z: 100, r: 40 }, // curva 1, media a sinistra
-    { x: 130, z: -100, r: 14 }, // tornante...
-    { x: 102, z: -100, r: 14 }, // ...a sinistra, con barriera bassa al centro
-    { x: 102, z: 22, r: 24 }, // destra
-    { x: 48, z: 22, r: 24 }, // S: destra
-    { x: 30, z: -40, r: 24 }, // S: sinistra
-    { x: -150, z: -40, r: 55 }, // curvone finale, con scorciatoia sterrata
-    { x: -150, z: 100, r: 55 },
-  ],
-  // prato che unisce le due corsie del tornante: ci si salta sopra con le molle
-  areas: [{ a: { x: 116, z: -84 }, b: { x: 116, z: -14 }, half: 5 }],
-  barriers: [{ a: { x: 116, z: -82 }, b: { x: 116, z: -12 }, r: 0.6, h: 1.3 }],
-  shortcut: {
-    half: 5,
-    path: [
-      { x: -78, z: -40 },
-      { x: -100, z: -10, r: 30 },
-      { x: -92, z: 62, r: 30 },
-      { x: -66, z: 100 },
-    ],
-    boxes: [0.5],
-  },
-  boxRows: [
-    { s: 75, lats: [-5.6, -2.8, 0, 2.8, 5.6] },
-    { s: 400, lats: [-5, -1.7, 1.7, 5] },
-    { s: 640, lats: [-5.6, -2.8, 0, 2.8, 5.6] },
-  ],
-};
-
 // --- Coppa 1, pista 1: Grand'8 ---------------------------------------------
 // Un otto vero: il rettilineo del traguardo sale in rilevato e scavalca l'altro ramo,
 // che ci passa sotto in galleria. Sul giro di sotto una rampa laterale lancia il kart
@@ -832,5 +793,112 @@ export const BAGNO = {
   ],
 };
 
-export const TRACKS = [EIGHT, ISLAND, PEAK, LUNGOLARGO, ROYAL, BAGNO, TEST_TRACK];
+// --- Coppa 1, pista 7: Notti al Luna Park ----------------------------------
+// Nato dal vecchio circuito di prova: curvone a sinistra, tornante, destra, esse e curva finale con
+// scorciatoia sterrata. Ora è un luna park di notte e ogni pezzo è un'attrazione.
+//   - Montagne russe: la salita, il tornante e la picchiata stanno su un castello di legno; sui dossi si fa l'acrobazia.
+//   - Il vuoto tra le due corsie, in cima: lì mancano i parapetti. Chi si butta di traverso atterra sulla
+//     corsia che scende e salta il tornante, senza bisogno di strumenti. Chi sbaglia cade giù.
+//   - Autoscontri: la pista si allarga e le macchinine respingono chi le tocca.
+//   - Tendone: la scorciatoia taglia la parabolica sulla segatura, che rallenta, e in mezzo c'è il cerchio di fuoco.
+const UP_X = 175, DOWN_X = 141; // le due corsie delle montagne russe
+const LUNA_WEST = -50, LUNA_SOUTH = 130; // il rettilineo degli autoscontri e quello del traguardo
+
+export const LUNA = {
+  id: 'luna',
+  name: 'Notti al Luna Park',
+  blurb: 'Montagne russe, autoscontri e un tendone da attraversare. In cima manca un parapetto: chi ha coraggio salta.',
+  theme: 'luna',
+  hasVoid: true,
+  floorY: 0.2, // sotto le montagne russe c'è il prato: chi cade si ferma lì
+  roadHalf: 10,
+  shoulder: 3.5,
+  pitch: 0.6,
+  path: [
+    { x: -20, z: LUNA_SOUTH, r: 1 },             // traguardo
+    { x: UP_X, z: LUNA_SOUTH, r: 50 },           // curvone a sinistra
+    { x: UP_X, z: 62, r: 1 },                    // piede delle montagne russe
+    { x: UP_X, z: 22, r: 1, y: 8 },              // primo dosso
+    { x: UP_X, z: -8, r: 1, y: 5.5 },
+    { x: UP_X, z: -50, r: 1, y: 14 },            // in cima
+    { x: UP_X, z: -135, r: 16.7, y: 15 },        // tornante...
+    { x: DOWN_X, z: -135, r: 16.7, y: 15 },      // ...a sinistra
+    { x: DOWN_X, z: -84, r: 1, y: 8 },           // la corsia che scende passa sotto quella che sale
+    { x: DOWN_X, z: -64, r: 1, y: 9.5 },         // secondo dosso
+    { x: DOWN_X, z: -20, r: 1 },                 // fondo della picchiata
+    { x: DOWN_X, z: 45, r: 30 },                 // destra
+    { x: 60, z: 45, r: 30 },                     // esse: destra
+    { x: 36, z: LUNA_WEST, r: 34 },              // esse: sinistra
+    { x: -235, z: LUNA_WEST, r: 75 },            // parabolica, con il tendone all'interno
+    { x: -235, z: LUNA_SOUTH, r: 75 },
+  ],
+  // il castello di legno è più stretto, gli autoscontri sono una piazza
+  widthProfile(s) {
+    const coaster = smoothstep01((s - 225) / 20) * (1 - smoothstep01((s - 575) / 25));
+    const arena = smoothstep01((s - 800) / 24) * (1 - smoothstep01((s - 912) / 26));
+    return 10 - 1.5 * coaster + 6 * arena;
+  },
+  shoulderProfile(s) {
+    const coaster = smoothstep01((s - 225) / 20) * (1 - smoothstep01((s - 575) / 25));
+    const arena = smoothstep01((s - 800) / 24) * (1 - smoothstep01((s - 912) / 26));
+    const w = 3.5 - 2.3 * coaster - 2 * arena;
+    return { l: w, r: w };
+  },
+  bankings: [{ from: 975, to: 1262, fadeIn: 42, fadeOut: 42, side: 1, height: 4.5 }],
+  // dove manca il parapetto si cade: in cima, sul lato del vuoto tra le due corsie
+  openEdges: [
+    { from: 346, to: 382, side: -1 },  // da qui ci si butta
+    { from: 484, to: 526, side: -1 },  // qui si atterra
+  ],
+  tricks: [
+    { cueFrom: 260, from: 271, to: 285, vy: 8.5 }, // primo dosso
+    { cueFrom: 334, from: 344, to: 357, vy: 8 },   // in cima
+    { cueFrom: 510, from: 519, to: 533, vy: 9 },   // secondo dosso, prima della picchiata
+  ],
+  shortcut: {
+    half: 6,
+    from: { x: -124, z: LUNA_WEST }, // la bocca si apre di sbieco: ci si infila fin qui
+    path: [
+      { x: -106, z: LUNA_WEST },
+      { x: -158, z: -10, r: 34 },
+      { x: -158, z: 94, r: 34 },
+      { x: -112, z: LUNA_SOUTH },
+    ],
+    boxes: [0.34],
+  },
+  ramps: [{ a: { x: -158, z: 42 }, b: { x: -158, z: 49 }, half: 4.2, height: 1.5 }], // il cerchio di fuoco
+  pads: [
+    { s: 252, lat: 0 }, // le catene che tirano su i vagoni
+    { s: 324, lat: 0 },
+    { s: 1050, lat: 5.6 }, // in alto sulla parabolica
+    { s: 1118, lat: 5.6 },
+    { s: 1186, lat: 5.6 },
+  ],
+  enemies: [
+    // i martelli della forza, sfalsati: si passa a zigzag
+    { kind: 'thwomp', style: 'hammer', s: 66, lat: -5, r: 2.8, hoverH: 7.5, triggerR: 24, interval: 2.4, phaseOffset: 0 },
+    { kind: 'thwomp', style: 'hammer', s: 92, lat: 5, r: 2.8, hoverH: 7.5, triggerR: 24, interval: 2.4, phaseOffset: 1.3 },
+    // gli autoscontri
+    ...[
+      [[826, -11], [858, 4], [890, -10], [862, -3]],
+      [[838, 11], [872, -8], [906, 9], [880, 12]],
+      [[852, -4], [832, 7], [868, 12], [896, 2]],
+      [[908, -9], [884, 6], [848, -12], [878, -4]],
+    ].map((w, i) => ({ kind: 'patrol', style: 'bumper', effect: 'bounce', hue: i, r: 1.9, speed: 7.5 + i, waypoints: w.map(([s, lat]) => ({ s, lat })) })),
+  ],
+  boxRows: [
+    { s: 36, lats: [-7.2, -3.6, 0, 3.6, 7.2] },
+    { s: 304, lats: [-5.4, -1.8, 1.8, 5.4] },
+    { x: 158, z: -80, y: 11.5, aerial: true }, // sospeso sul vuoto: lo prende solo chi salta il tornante
+    { s: 700, lats: [-7.2, -3.6, 0, 3.6, 7.2] },
+    { s: 1084, lats: [-6.6, -2.2, 2.2, 6.6] },
+  ],
+  landmarks: {
+    tent: { x: -158, z: 40, r: 40 },
+    wheel: { x: -42, z: 42 },
+    carousel: { x: 80, z: 88 },
+  },
+};
+
+export const TRACKS = [EIGHT, ISLAND, PEAK, LUNGOLARGO, ROYAL, BAGNO, LUNA];
 export const trackById = (id) => TRACKS.find((t) => t.id === id) ?? TRACKS[0];
