@@ -61,18 +61,19 @@ export function thinkAi(race, k, dt) {
     const jump = track.def.shortcut.jump;
     // sulla rampa sospesa ormai ci si è: tornare verso la pista vorrebbe dire cadere
     if (k.cut >= (track.def.shortcut.bandFrom ?? 0) - 0.14 && track.def.shortcut.boost) m.useCut = m.decided = true;
-    if (toCut > 60 && k.cut < 0 && !(toCut > track.length - 40)) {
+    if (toCut > (track.def.shortcut.dare?.think ?? 60) && k.cut < 0 && !(toCut > track.length - 40)) {
       m.decided = false;
       m.useCut = false;
-    } else if (jump && toCut < (track.shortcutRamp ? 85 : 55)) {
+    } else if (jump && toCut < (track.shortcutRamp ? 85 : track.def.shortcut.dare?.think ?? 55)) {
       // col salto serve lo slancio: la voglia si tira a sorte una volta, ma lo slancio
       // si ricontrolla fino allo stacco, perché il mini turbo arriva all'ultimo
       if (!m.decided) {
         m.decided = true;
         m.dare = rng() < 0.6 + 0.5 * m.skill;
       }
-      const push = k.boostT > 0.3 || k.energy > 0.6 || k.item?.type === 'nitro' || (k.drifting && k.level >= 1);
-      if (toCut > 20) m.useCut = m.dare && push; // sotto i 20 m la scelta è fatta
+      // `dare`: un volo lungo in fondo a un rettilineo. Si mira alla bocca da lontano (`aim`), si accende a `fire`; un turbo che sta finendo non basta: serve lo strumento o un turbo bello pieno
+      const push = track.def.shortcut.dare ? k.energy > 1.2 || ['nitro', 'energy'].includes(k.item?.type) || (k.boostT > 0.9 && k.boostMul >= 1.24) : k.boostT > 0.3 || k.energy > 0.6 || k.item?.type === 'nitro' || (k.drifting && k.level >= 1);
+      if (toCut > (track.def.shortcut.dare?.lock ?? 20)) m.useCut = m.dare && push; // sotto i 20 m (o `lock`) la scelta è fatta
     } else if (!jump && toCut < 45 && !m.decided) {
       m.decided = true;
       if (track.def.shortcut.boost) {
@@ -132,7 +133,7 @@ export function thinkAi(race, k, dt) {
     aim = toRamp < 12 ? track.shortcutRamp.b : track.shortcutRamp.a;
     curve = near = far = 0;
     if (toRamp < 30 && k.item && !k.tyres && !k.energy && k.boostT < 0.1 && ['nitro', 'tyres', 'energy'].includes(k.item.type)) useItem(race, k);
-  } else if (m.useCut && (inCut || toCut < (track.def.shortcut.jump || track.def.shortcut.boost ? 26 : 14))) {
+  } else if (m.useCut && (inCut || toCut < (track.def.shortcut.dare?.aim ?? 0) || toCut < (track.def.shortcut.jump || track.def.shortcut.boost ? 26 : 14))) {
     const len = track.cut.length;
     const t = inCut ? k.cut : -toCut / len;
     // sul nastro stretto si guarda più vicino: si corregge prima
@@ -142,7 +143,7 @@ export function thinkAi(race, k, dt) {
     near = 0; // puntando alla scorciatoia non si deve derapare dietro alla curva
     far = 0;
     // nel salto il turbo serve prima di staccare, non dopo
-    const soon = track.def.shortcut.jump ? !inCut && toCut < 26 : inCut;
+    const soon = track.def.shortcut.jump ? !inCut && toCut < (track.def.shortcut.dare?.fire ?? 26) : inCut;
     if (soon && k.item && !k.tyres && !k.energy && k.boostT < 0.1 && ['nitro', 'tyres', 'energy'].includes(k.item.type)) useItem(race, k);
   } else {
     // traiettoria: largo prima, all'interno nella curva (su piste larghe usa tutta la carreggiata)

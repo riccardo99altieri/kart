@@ -301,7 +301,7 @@ export function stepKart(k, track, dt, emit) {
   }
 
   // --- velocità ---
-  k.offroad = zone ? zone.rough : !k.air && k.lift <= 0 && !track.isRoad(k.x, k.z);
+  k.offroad = zone ? zone.rough : !k.air && k.lift <= 0 && !track.isRoad(k.x, k.z, k.cut);
   let target = k.p.vmax;
   target *= 1 + (DRIFT.speedMul - 1) * k.slide;
   if (!k.air && k.lift <= 0 && Math.abs(k.roadSlope) > 0.02) {
@@ -388,7 +388,7 @@ export function stepKart(k, track, dt, emit) {
         k.x += deck.nx * deck.out;
         k.z += deck.nz * deck.out;
       }
-      if (k.y < -VOID_DROP || (k.gy > track.floorY && k.gy + k.y < track.floorY)) return fall(k, track, emit);
+      if (k.y < -VOID_DROP || (k.gy > track.floorY && k.gy + k.y < track.floorY)) return (track.def.sea ? splash : fall)(k, track, emit);
     } else {
       const floor = overSea ? track.seaY : k.lift;
       if (k.y <= floor) {
@@ -423,6 +423,13 @@ function usePads(k, track, emit, s = k.s, lat = k.lat, cut = k.cut) {
       boost(k, 0.3, sc.boost, true);
       if (k.padT <= 0) emit({ type: 'pad', kart: k.id });
       k.padT = 0.5;
+    }
+    // pannelli turbo dentro alla scorciatoia, larghi quanto lei: `pads` sono frazioni della sua lunghezza
+    for (const t of sc?.pads ?? []) {
+      if (Math.abs(cut - t) * track.cut.length > 3) continue;
+      boost(k, 1.2, 1.36, true);
+      if (k.padT <= 0) emit({ type: 'pad', kart: k.id });
+      k.padT = 0.3;
     }
     return;
   }

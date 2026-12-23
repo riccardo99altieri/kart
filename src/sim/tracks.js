@@ -86,78 +86,109 @@ export const EIGHT = {
 };
 
 // --- Coppa 1, pista 2: Isola di Monza --------------------------------------
-// Un anello lungo su un'isola: mare tutto intorno, montagne nel mezzo, erba che
-// rallenta ai due lati. In cima si cade verso il mare e con un turbo si infila la
-// galleria sotto terra, che riemerge più avanti sul lungo rettilineo.
+// Il circuito di Monza (tracciato vero, in scala circa 1:4 e con le varianti un po' esagerate) posato su
+// un'isola al tramonto. Nord in alto, si gira in senso orario:
+//   - rettilineo delle tribune, con le DRS subito dopo il traguardo;
+//   - prima variante: a sinistra il guardrail manca. Tirando dritto sembra di cadere in mare, ma con un
+//     turbo si arriva alla bocca del tunnel, che passa sotto la Curva Grande e risbuca dopo la Roggia;
+//   - Curva Grande sopraelevata sulla scogliera, variante della Roggia, le due Lesmo nel bosco;
+//   - Serraglio: il dosso (acrobazia) e poi giù, sotto la vecchia sopraelevata;
+//   - Ascari: il cordolo giallo lancia sopra il prato. Con l'acrobazia è un taglio, senza è una perdita di tempo;
+//   - salto del porto sul pontile, dove dopo l'atterraggio a sinistra non c'è ringhiera;
+//   - Parabolica: più si sta in alto più turbo si prende.
+/** 1 tra `a` e `b`, 0 lontano: sale e scende in `f` metri. */
+const plateau = (s, a, b, f) => smoothstep01((s - a + f) / f) * (1 - smoothstep01((s - b) / f));
 
 export const ISLAND = {
   id: 'isola',
   name: 'Isola di Monza',
-  blurb: "Un anello in mezzo al mare. Si vola giù dalla scogliera per infilare la galleria.",
+  blurb: 'Monza in mezzo al mare. Alla prima variante, chi ha un turbo e tira dritto scopre che non si cade.',
   theme: 'isola',
-  roadHalf: 8.5,
-  shoulder: 4,
-  startS: 0,
-  path: [
-    { x: 58, z: -150, r: 1 }, // traguardo, si risale la costa di levante
-    { x: 62, z: -206, r: 24 },
-    { x: 28, z: -240, r: 26 }, // costa di tramontana, si va verso ponente
-    { x: -30, z: -241, r: 15 }, // A: angolo di maestrale. Tirando dritto si vola in mare
-    { x: -20, z: -200, r: 26 }, // la pista rientra dentro l'isola...
-    { x: 20, z: -166, r: 19 }, // ...e fa l'ansa larga che la galleria taglia
-    { x: -20, z: -140, r: 28 },
-    { x: -80, z: -142, r: 30 }, // si torna sulla costa di ponente
-    { x: -92, z: -84, r: 44 }, // B: qui riemerge la galleria
-    { x: -84, z: 6, r: 50 },
-    { x: -96, z: 96, r: 46 },
-    { x: -62, z: 170, r: 34 }, // tornante in fondo...
-    { x: 0, z: 176, r: 34 }, // ...in fondo all'isola
-    { x: 30, z: 104, r: 46 }, // risalita: sezione più larga, ma con ostacoli
-    { x: 16, z: 20, r: 48 },
-    { x: 34, z: -62, r: 42 },
-    { x: 60, z: -108, r: 26 },
-  ],
-  areas: [
-    // la sezione larga del ritorno
-    { from: 745, to: 900, lat0: 8.5, lat1: 16, road: true },
-    { from: 745, to: 900, lat0: -8.5, lat1: -15, road: true },
-  ],
-  barriers: [
-    // gli ostacoli della sezione larga
-    { a: { x: 31, z: 109 }, b: { x: 31, z: 113 }, r: 1.7, h: 1.6 },
-    { a: { x: 21, z: 69 }, b: { x: 21, z: 73 }, r: 1.7, h: 1.6 },
-    { a: { x: 27, z: 27 }, b: { x: 27, z: 31 }, r: 1.7, h: 1.6 },
-    { a: { x: 15, z: -12 }, b: { x: 15, z: -8 }, r: 1.7, h: 1.6 },
-  ],
-  // il bordo aperto sul mare all'angolo di maestrale: chi ci esce vola
-  // il mare davanti alla scogliera di maestrale: fasce sovrapposte per una baia pulita
-  gaps: [
-    { from: 120, to: 192, lat0: 13, lat1: 38 },
-    { from: 124, to: 186, lat0: 32, lat1: 62 },
-    { from: 130, to: 178, lat0: 52, lat1: 88 },
-    { from: 134, to: 158, lat0: 9.5, lat1: 20 }, // la porta: qui il muro manca e si vola
-  ],
+  hasVoid: true,
+  sea: true, // chi cade fa un tuffo
+  floorY: -11,
   seaY: -11,
+  roadHalf: 10,
+  shoulder: 4,
+  pitch: 0.45,
+  path: [
+    { x: -135, z: 31, r: 1 },               // traguardo
+    { x: -122, z: -128, r: 21 },            // prima variante: destra...
+    { x: -76, z: -150, r: 21 },             // ...sinistra
+    { x: -79, z: -200, r: 1, y: 1 },
+    { x: -86, z: -318, r: 86, y: 7 },       // Curva Grande
+    { x: 84, z: -318, r: 19, y: 6 },        // Roggia: sinistra...
+    { x: 112, z: -354, r: 19, y: 6 },       // ...destra
+    { x: 212, z: -386, r: 27, y: 8 },       // prima di Lesmo
+    { x: 226, z: -268, r: 25, y: 5 },       // seconda di Lesmo
+    { x: 120, z: -204, r: 60, y: 0.5 },     // Serraglio
+    { x: 84, z: -170.5, r: 1, y: 4.5 },     // il dosso
+    { x: 48, z: -137, r: 1 },
+    { x: 4, z: -96, r: 19 },                // Ascari: sinistra...
+    { x: 10, z: -48, r: 19 },               // ...destra...
+    { x: -34, z: -12, r: 22 },              // ...sinistra
+    { x: -48, z: 235, r: 38 },              // Parabolica
+    { x: -116, z: 262, r: 46 },
+    { x: -150, z: 184, r: 70 },
+  ],
+  // più largo il rettilineo delle tribune, Parabolica compresa
+  widthProfile: (s) => 10 + 2 * (s < 400 ? 1 - smoothstep01((s - 100) / 30) : smoothstep01((s - 1360) / 40)),
+  // sul pontile niente prato; dove si salta nel tunnel l'asfalto arriva fino all'orlo
+  shoulderProfile(s) {
+    const w = 4 - 3 * plateau(s, 1196, 1300, 16);
+    return { l: w - 3.6 * plateau(s, 142, 184, 12), r: w };
+  },
+  bankings: [
+    { from: 262, to: 448, fadeIn: 40, fadeOut: 40, side: -1, height: 3.4 }, // Curva Grande
+    { from: 1322, to: 1560, fadeIn: 45, fadeOut: 45, side: -1, height: 6 }, // Parabolica
+  ],
+  openEdges: [
+    { from: 144, to: 190, side: -1 },   // prima variante: di qui si vola nel tunnel
+    { from: 384, to: 424, side: -1 },   // il belvedere della Curva Grande
+    { from: 1262, to: 1300, side: -1 }, // il pontile dopo il salto
+  ],
+  jumpGaps: [{ from: 1238, to: 1255 }], // l'imboccatura del porto
+  tricks: [{ cueFrom: 902, from: 912, to: 926, vy: 8.5 }], // il dosso del Serraglio
   shortcut: {
     jump: true, // ci si entra solo in volo: senza turbo si finisce in acqua
-    paved: true, // dentro è asfaltata: il rischio è arrivarci
+    dare: { think: 95, aim: 70, fire: 40, lock: 48 }, // per la CPU: a quanti metri decide, mira, accende e non cambia più idea
+    paved: true,
+    under: true, // passa sotto la Curva Grande
+    surfaceFrom: 0.88, // da qui in poi è uscita, a livello della pista
     half: 6,
-    portalIn: 10, // piattaforma di atterraggio prima del portale nella scogliera
+    portalIn: 10, // piattaforma di atterraggio prima della bocca
+    from: { x: -103, z: -137.5 },
     path: [
-      { x: -64, z: -240, y: -8.5 }, // piattaforma d'atterraggio davanti alla bocca
-      { x: -84, z: -240, r: 20, y: -9 }, // imbocco dritto verso il salto, poi curva dolce
-      { x: -102, z: -206, r: 38, y: -9 },
-      { x: -110, z: -158, r: 50, y: -9 },
-      { x: -110, z: -108, r: 28, y: 0 }, // risalita dolce in trincea aperta, lontana dalla pista
-      { x: -91, z: -74 }, // B: rientro morbido a raso sul rettilineo
+      { x: -118.4, z: -175.7 },
+      { x: -113.6, z: -232, r: 26 },
+      { x: 72, z: -276, r: 60 },
+      { x: 170, z: -371 }, // rientro dopo la Roggia
     ],
-    roof: -6.5, // sotto questa quota la galleria è coperta
-    boxes: [0.5],
+    profile: [[0, -8.5], [0.06, -9], [0.58, -9], [0.88, 6.8], [1, 7.2]],
+    boxes: [0.3, 0.52],
+    pads: [0.16, 0.42], // due pannelli turbo: chi ha osato esce dal Biscione lanciato
   },
+  // Ascari: il prato all'interno, da saltare col cordolo
+  areas: [{ poly: [{ x: 2, z: -88 }, { x: -12, z: -84 }, { x: -36, z: -30 }, { x: -24, z: -18 }, { x: 8, z: -44 }] }],
+  ramps: [{ a: { x: -2, z: -86 }, b: { x: -5, z: -78.5 }, half: 2.4, height: 1.3 }],
+  jumps: [{ s: 1234, lat: 0, len: 8, half: 10, vy: 10.5, minV: 28, height: 2, launch: true }], // salto del porto
+  pads: [
+    { s: 34, lat: -6 }, { s: 34, lat: 6 },         // DRS del rettilineo
+    { s: 1200, lat: -5.5 }, { s: 1200, lat: 5.5 }, // DRS del pontile
+    { s: 1392, lat: -7.5 }, { s: 1440, lat: -7.5 }, { s: 1488, lat: -7.5 }, // in alto sulla Parabolica
+  ],
+  enemies: [
+    // granchi che dalla spiaggia si affacciano in pista, uno per lato
+    { kind: 'patrol', r: 1.8, speed: 4, waypoints: [{ s: 1170, lat: -11 }, { s: 1170, lat: -5 }] },
+    { kind: 'patrol', r: 1.8, speed: 4.6, waypoints: [{ s: 1186, lat: 11 }, { s: 1186, lat: 5 }] },
+  ],
   boxRows: [
-    { s: 70, lats: [-5.6, -2.8, 0, 2.8, 5.6] },
-    { s: 480, lats: [-5, -1.7, 1.7, 5] },
-    { s: 770, lats: [-11, -5.5, 0, 5.5, 11] },
+    { s: 78, lats: [-7.2, -3.6, 0, 3.6, 7.2] },
+    { s: 452, lats: [-6, -2, 2, 6] },
+    { s: 694, lats: [-6, -2, 2, 6] },
+    { s: 980, lats: [-7.2, -3.6, 0, 3.6, 7.2] },
+    { s: 1247, lats: [-6, -2, 2, 6], y: 3.4, aerial: true, moving: true, moveAmp: 2 }, // sospesi sul salto del porto
+    { s: 1570, lats: [-7.2, -3.6, 0, 3.6, 7.2] },
   ],
 };
 

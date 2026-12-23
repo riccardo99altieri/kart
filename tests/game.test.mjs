@@ -1736,7 +1736,7 @@ test('Bagno: J2 atterra sulla sua rampa se l\'inclinazione è giusta, se no si c
 
 test('cadute: il drone riporta in pista su ogni circuito dove si cade, senza regalare strada', () => {
   // dove uscire: circuito, da che punto, verso che lato, con che angolo
-  const spots = [[LUNGOLARGO, 500, 1, 0.65], [ROYAL, 920, 1, 0.65], [BAGNO, 0, 0, 0], [PEAK, 0, 0, 0], [LUNA, 500, -1, 0.65], [ISLAND, 0, 0, 0]];
+  const spots = [[LUNGOLARGO, 500, 1, 0.65], [ROYAL, 920, 1, 0.65], [BAGNO, 0, 0, 0], [PEAK, 0, 0, 0], [LUNA, 500, -1, 0.65], [ISLAND, 394, -1, 0.65]];
   for (const [def, s0, side, ang] of spots) {
     const t = buildTrack(def);
     const k = moving();
@@ -1903,4 +1903,123 @@ test('Bagno: ogni muro ha il suo guardrail, e dove il guardrail manca si cade', 
     }
     assert.ok(fell || out, `a s=${s} non si cade`);
   }
+});
+
+// --- Isola di Monza --------------------------------------------------------
+const monza = buildTrack(ISLAND);
+/** Un kart solo sull'Isola: `aim` = punto verso cui è girato (se no segue la strada). */
+function onMonza(s, lat = 0, v = 33, aim = null) {
+  const k = createKart(0, EVEN), p = monza.at(s, lat), h = aim ? Math.atan2(aim.x - p.x, aim.z - p.z) : p.a;
+  const race = createRace({ track: monza, karts: [k], seed: 1, countdown: 0 });
+  race.boxes.length = race.enemies.length = race.obstacles.length = 0;
+  Object.assign(k, { x: p.x, z: p.z, gy: p.y, h, mh: h, s, prog: s, lat, v, idx: -1 });
+  return { k, race };
+}
+const steerAuto = (k, race) => { const c = autoDrive(k, race); k.dir = c.dir ?? c; k.driftCmd = !!c.drift; };
+/** Tira dritto alla prima variante, puntando la bocca del tunnel; il turbo parte a 30 m dall'orlo. */
+function leap(turbo, lat = 0) {
+  const { k, race } = onMonza(100, lat, 33, monza.cut.pts[0]);
+  let fired = false;
+  const ev = [];
+  for (let T = 0; T < 4 && !(k.cut >= 0 && !k.air) && !k.flight; T += TICK) {
+    if (turbo && !fired && k.s > 128) { boost(k, ...turbo); fired = true; }
+    stepRace(race);
+    ev.push(...race.events.map((e) => e.type));
+    race.events.length = 0;
+  }
+  return { k, race, ev };
+}
+
+test('Monza: il giro ha la forma di quello vero, nel verso giusto', () => {
+  // somma delle curve tratto per tratto (+ = destra): variante, Curva Grande, Roggia, Lesmo 1 e 2, Ascari, Parabolica
+  const turn = (a, b) => monza.pts.reduce((sum, p, i) => { const s = i * monza.ds; return s >= a && s < b ? sum + p.k * monza.ds : sum; }, 0) * 180 / Math.PI;
+  assert.ok(turn(130, 182) > 40 && turn(182, 232) < -30, 'prima variante: destra e poi sinistra');
+  assert.ok(turn(270, 440) > 60, 'Curva Grande a destra');
+  assert.ok(turn(470, 523) < -30 && turn(523, 575) > 25, 'Roggia: sinistra e poi destra');
+  assert.ok(turn(605, 690) > 60 && turn(700, 800) > 40, 'due Lesmo a destra');
+  assert.ok(turn(1000, 1052) < -20 && turn(1052, 1104) > 30 && turn(1104, 1165) < -20, 'Ascari: sinistra, destra, sinistra');
+  assert.ok(turn(1330, 1580) > 150, 'Parabolica: mezzo giro a destra');
+});
+
+test('Monza: alla prima variante senza turbo ci si tuffa, col nitro si entra nel tunnel', () => {
+  for (const lat of [-5, 0, 5]) {
+    const no = leap(null, lat);
+    assert.ok(no.ev.includes('splash') && no.k.cut < 0, `corsia ${lat}: senza turbo non si deve arrivare`);
+    const yes = leap([ITEM.nitro.t, ITEM.nitro.mul], lat);
+    assert.ok(yes.k.cut >= 0 && !yes.k.air && !yes.ev.includes('splash'), `corsia ${lat}: col nitro si deve atterrare`);
+  }
+  // il mini turbo pieno basta solo dalla corsia giusta: è la via difficile, senza strumenti
+  assert.ok(leap([1, 1.24], 0).k.cut >= 0 && leap([1, 1.24], -5).k.cut < 0);
+});
+
+test('Monza: il tunnel passa sotto la Curva Grande, è asfaltato e fa guadagnare tempo', () => {
+  const time = (cut) => {
+    let k, race;
+    if (cut) ({ k, race } = leap([ITEM.nitro.t, ITEM.nitro.mul]));
+    else {
+      ({ k, race } = onMonza(100));
+      let fired = false;
+      while (k.s < 170) { steerAuto(k, race); if (!fired && k.s > 128) { fired = true; boost(k, ITEM.nitro.t, ITEM.nitro.mul); } stepRace(race); race.events.length = 0; }
+    }
+    globalThis.kartCut = cut;
+    let under = false;
+    while (k.s < 620 || k.cut >= 0) {
+      steerAuto(k, race);
+      stepRace(race);
+      if (k.cut >= 0 && k.cut < 0.6 && !k.air) {
+        assert.ok(!k.offroad, `rallenta a ${k.cut.toFixed(2)}`);
+        assert.ok(k.gy < -7, 'è rimasto sotto');
+        const q = monza.locate(k.x, k.z, -1, false);
+        if (Math.abs(q.lat) < 8) { under = true; assert.ok(monza.at(q.s).y - k.gy > 9, 'la strada passa sopra alla volta'); }
+      }
+      assert.ok(!race.events.some((e) => ['splash', 'fall', 'respawn'].includes(e.type)));
+      race.events.length = 0;
+      assert.ok(race.time < 40, 'bloccato');
+    }
+    globalThis.kartCut = false;
+    assert.equal(under, cut);
+    return race.time;
+  };
+  const gain = time(false) - time(true);
+  assert.ok(gain > 1 && gain < 3, `il tunnel fa guadagnare ${gain.toFixed(2)} s`);
+});
+
+test('Monza: chi passa sulla Curva Grande non finisce nel tunnel che ha sotto', () => {
+  const { k, race } = onMonza(250);
+  while (k.s < 460) { steerAuto(k, race); stepRace(race); race.events.length = 0; assert.ok(k.cut < 0 && k.gy > 0.5, `a s=${k.s.toFixed(0)}`); }
+});
+
+test('Monza: dove si vede il guardrail c\'è un muro, dove manca si cade', async () => {
+  await import('../src/render/trackView.js');
+  const { wallShown } = await import('../src/render/monzaView.js');
+  for (let s = 0; s < monza.length; s += 4) {
+    for (const side of [1, -1]) {
+      const edge = side * (monza.roadHalfAt(s) + monza.shoulderAt(s)[side < 0 ? 'l' : 'r']);
+      const p = monza.at(s, edge);
+      if (monza.wallDist(p.x, p.z) < -1.2) continue; // qui la pista si allarga: esce il tunnel, o c'è il prato dell'Ascari
+      const { k, race } = onMonza(s, side * 7, 30);
+      k.h = k.mh = k.h - side * 1.2;
+      let fell = false;
+      for (let T = 0; T < 1.6 && !fell; T += TICK) { stepRace(race); fell = race.events.some((e) => ['fall', 'splash'].includes(e.type)); race.events.length = 0; }
+      const open = ISLAND.openEdges.find((e) => e.side === side && s > e.from - 12 && s < e.to + 12);
+      const gap = monza.jumpGaps.some((g) => s > g.from - 26 && s < g.to + 2);
+      if (!open && !gap) {
+        assert.ok(wallShown(monza, p.x, p.z), `muro invisibile a s=${s}, lato ${side}`);
+        assert.ok(!fell, `si cade attraverso il guardrail a s=${s}, lato ${side}`);
+      } else if (open && s > open.from + 4 && s < open.to - 12) {
+        assert.ok(!wallShown(monza, p.x, p.z), `guardrail nel tratto aperto a s=${s}`);
+        assert.ok(fell || k.cut >= 0, `a s=${s} non si cade`);
+      }
+    }
+  }
+});
+
+test('Monza: il salto del porto riesce da ogni corsia, anche a chi riparte quasi da fermo', () => {
+  for (const lat of [-6, 0, 6]) {
+    const { k, race } = onMonza(1205, lat, 32);
+    const ev = run(race, 2.2).map((e) => e.type);
+    assert.ok(ev.includes('jump') && !ev.includes('splash') && k.s > 1255 && !k.air, `corsia ${lat}`);
+  }
+  const slow = onMonza(1229, 0, 5); // la rampa spinge comunque: nessuno resta bloccato al porto
+  assert.ok(!run(slow.race, 4).some((e) => e.type === 'splash') && slow.k.s > 1255);
 });

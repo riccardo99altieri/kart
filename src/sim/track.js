@@ -602,13 +602,23 @@ export function buildTrack(def) {
     }
   }
   if (basin) for (const grid of [dTar, dOther]) stampPoly(grid, basin.outline(), 0);
+  // `under`: la scorciatoia passa sotto la pista. Fino a `surfaceFrom` (frazione della sua lunghezza) sta
+  // sottoterra e ha muri suoi (dUnder); da lì in poi è a livello della strada e i muri sono gli stessi.
+  const under = !!def.shortcut?.under;
+  const surfaceFrom = def.shortcut?.surfaceFrom ?? 1;
+  let dUnder = null;
   if (cut && !def.layers) {
+    if (under) {
+      dUnder = new Float32Array(w * h).fill(far);
+      for (let i = 0; i + 1 < cut.pts.length; i++) stamp(dUnder, cut.pts[i], cut.pts[i + 1], cutHalf);
+      spread(dUnder, w, h, far - cutHalf, cell);
+    }
     // `band`: oltre il bordo della scorciatoia c'è il vuoto prima del muro, si può cadere.
     // Prima di `bandFrom` (frazione della scorciatoia) i bordi restano muri: accanto alla
     // pista non si apre nessuna fessura nel vuoto per chi esce largo.
     const band = def.shortcut.band ?? 0;
     const m = cut.pts.length - 1;
-    for (let i = 0; i < m; i++) {
+    for (let i = under ? Math.ceil(surfaceFrom * m) : 0; i < m; i++) {
       stamp(dOther, cut.pts[i], cut.pts[i + 1], cutHalf + (i / m >= (def.shortcut.bandFrom ?? 0) ? band : 0));
       // una scorciatoia `paved` è asfaltata come la pista; le altre sono sterrato e rallentano
       if (def.shortcut.paved) stamp(dTar, cut.pts[i], cut.pts[i + 1], cutHalf);
@@ -695,6 +705,9 @@ export function buildTrack(def) {
     return d + Math.hypot(x - (x0 + fx * cell), z - (z0 + fz * cell));
   };
 
+  // i muri che valgono per chi è nel punto `cutT` della scorciatoia (-1 = sulla pista)
+  const wallGrid = (cutT) => (under && cutT >= 0 && cutT < surfaceFrom + 0.02 ? dUnder : dWall);
+
   const track = {
     def, pts, n, ds, length, road, wall, cut, cutHalf, cannon,
     open, startIdx, finishIdx, sMin, sMax, jumpGaps, inJumpGap,
@@ -744,7 +757,14 @@ export function buildTrack(def) {
      * istante. Di più no: chi è finito sotto un ponte non ci torna sopra.
      */
     surface(x, z, s, lat, cutT, top = Infinity, step = LEDGE) {
-      if (cut && (cutT >= 0 || Math.abs(lat) > road || track.inCannon(s))) {
+      let below = null;
+      if (under) {
+        // galleria sotto la pista: a terra decide `locate`, in volo si atterra sulla strada più alta che sta sotto
+        const c = track.locateCut(x, z);
+        const y = track.cutAt(c.t).y;
+        if (c.dist < cutHalf + 0.4 && y <= top + step) below = { y, cut: c.t };
+        if (below && cutT >= 0) return below;
+      } else if (cut && (cutT >= 0 || Math.abs(lat) > road || track.inCannon(s))) {
         const c = track.locateCut(x, z);
         const y = track.cutAt(c.t).y;
         if (c.dist < cutHalf + 0.4 && y <= top + step) return { y, cut: c.t };
@@ -775,6 +795,7 @@ export function buildTrack(def) {
       }
       if (top === Infinity) return local;
       if (local && !def.overpassBridgeJump) return local;
+      if (below) return below;
       // in volo: la strada più alta tra quelle che passano sotto (o ponte raggiungibile col salto)
       let best = local;
       for (let i = 0; i < n; i++) {
@@ -825,16 +846,16 @@ export function buildTrack(def) {
     },
 
     /** Distanza dal muro: negativa dentro la pista. */
-    wallDist: (x, z) => sample(dWall, x, z),
+    wallDist: (x, z, cutT = -1) => sample(wallGrid(cutT), x, z),
     /** Normale del muro, verso l'interno. */
-    wallNormal(x, z) {
-      const e = 0.75;
-      const gx = sample(dWall, x + e, z) - sample(dWall, x - e, z);
-      const gz = sample(dWall, x, z + e) - sample(dWall, x, z - e);
+    wallNormal(x, z, cutT = -1) {
+      const e = 0.75, grid = wallGrid(cutT);
+      const gx = sample(grid, x + e, z) - sample(grid, x - e, z);
+      const gz = sample(grid, x, z + e) - sample(grid, x, z - e);
       const l = Math.hypot(gx, gz) || 1;
       return { x: -gx / l, z: -gz / l };
     },
-    isRoad: (x, z) => sample(dAsphalt, x, z) <= 0.4,
+    isRoad: (x, z, cutT = -1) => sample(def.shortcut?.paved && wallGrid(cutT) === dUnder ? dUnder : dAsphalt, x, z) <= 0.4,
 
     /**
      * La rampa sotto un punto, o null. `lift` è l'altezza del piano inclinato sopra la strada,
@@ -986,6 +1007,17 @@ export function buildTrack(def) {
       // Sopra al tratto del cannone non c'è strada: lì vale sempre la scorciatoia.
       const overCannon = track.inCannon(s);
       const nearCannonEnd = cannon && track.wrapS(s - cannon.to) < ds * 2;
+      if (under) {
+        if (!cutOk) return { i: bestSeg, s, lat, cut: -1 };
+        const c = track.locateCut(x, z);
+        const sh = track.shoulderAt(s), rw = track.roadHalfAt(s);
+        const offMain = c.t >= surfaceFrom ? Math.abs(lat) > rw : lat < -(rw + sh.l + 0.4) || lat > rw + sh.r + 0.4;
+        const nearer = yHint !== undefined && c.t < surfaceFrom && Math.abs(track.cutAt(c.t).y - yHint) + 0.5 < Math.abs(bestY - yHint);
+        if (c.dist < cutHalf + 0.4 && (offMain || nearer)) {
+          return { i: bestSeg, s: track.wrapS(track.cutFrom + (track.cutTo - track.cutFrom) * c.t), lat, cut: c.t };
+        }
+        return { i: bestSeg, s, lat, cut: -1 };
+      }
       if (cut && cutOk && (Math.abs(lat) > road || overCannon || (useY && Math.abs(bestY - yHint) > 5))) {
         const c = track.locateCut(x, z);
         const cutMatchY = useY && Math.abs(track.cutAt(c.t).y - yHint) + 1.5 < Math.abs(bestY - yHint);
