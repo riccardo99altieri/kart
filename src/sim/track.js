@@ -855,7 +855,8 @@ export function buildTrack(def) {
       const l = Math.hypot(gx, gz) || 1;
       return { x: -gx / l, z: -gz / l };
     },
-    isRoad: (x, z, cutT = -1) => sample(def.shortcut?.paved && wallGrid(cutT) === dUnder ? dUnder : dAsphalt, x, z) <= 0.4,
+    // `pavedTo`: fin lì (frazione della sua lunghezza) la scorciatoia è liscia, dopo è terra
+    isRoad: (x, z, cutT = -1) => (cutT >= 0 && cutT < (def.shortcut?.pavedTo ?? 0)) || sample(def.shortcut?.paved && wallGrid(cutT) === dUnder ? dUnder : dAsphalt, x, z) <= 0.4,
 
     /**
      * La rampa sotto un punto, o null. `lift` è l'altezza del piano inclinato sopra la strada,

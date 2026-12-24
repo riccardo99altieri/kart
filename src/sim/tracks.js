@@ -931,5 +931,98 @@ export const LUNA = {
   },
 };
 
-export const TRACKS = [EIGHT, ISLAND, PEAK, LUNGOLARGO, ROYAL, BAGNO, LUNA];
+// --- Coppa 1, pista 8: Laguna Secca ----------------------------------------
+// Il tracciato vero di Laguna Seca (in scala circa 1:2, con le curve strette un po' esagerate), in senso
+// antiorario e con le sue salite, posato su una laguna prosciugata: argini, barene e barche in secca.
+//   - Traguardo sul dosso della curva 1, poi giù al tornante; lungo curvone in basso e la salita dei Trabocchi.
+//   - Cavatappi: sinistra-destra in picchiata dalla cima dell'isola.
+//   - Il Sorpasso (piccola, senza strumenti): a metà Cavatappi il parapetto interno manca e c'è un pontile
+//     spezzato. Chi lo prende dritto vola sulla strada di sotto; chi lo sbaglia finisce nel canale.
+//   - Il traghetto (grande, serve un turbo): alla penultima curva si tira dritto oltre il canale secco e si entra
+//     dal portellone di poppa nella nave arenata, che sbuca sul rettilineo del traguardo.
+export const LAGOON_BED = -6; // il fondo della laguna: chi cade si ferma lì
+
+export const LAGUNA = {
+  id: 'laguna',
+  name: 'Laguna Secca',
+  blurb: "Il Cavatappi in una laguna senz'acqua. Chi ha un turbo tira dritto e attraversa il traghetto arenato.",
+  theme: 'laguna',
+  hasVoid: true,
+  floorY: LAGOON_BED,
+  roadHalf: 10,
+  shoulder: 3.5,
+  pitch: 0.6,
+  path: [
+    { x: -183, z: 26, r: 1, y: 9 },          // traguardo, in cima al dosso
+    { x: -183, z: 113, r: 21, y: 1 },        // curva 2, il tornante a due corde
+    { x: -140, z: 113, r: 21, y: 0.5 },
+    { x: -141, z: -28, r: 25, y: 1.5 },      // curva 3
+    { x: -13, z: 3, r: 26, y: 0 },           // curva 4
+    { x: -7, z: 95, r: 90, y: 0.5 },
+    { x: -42, z: 246, r: 31, y: 2 },         // curva 5
+    { x: 12, z: 245, r: 60, y: 3.5 },
+    { x: 163, z: 219, r: 26, y: 9 },         // curva 6
+    { x: 185, z: 164, r: 70, y: 11 },
+    { x: 188, z: 100, r: 1, y: 19 },         // il dosso a metà salita
+    { x: 189, z: 78, r: 1, y: 19 },
+    { x: 192, z: -20, r: 19, y: 31 },        // Cavatappi: sinistra...
+    { x: 140, z: -24, r: 19, y: 23 },        // ...destra
+    { x: 141, z: -72, r: 1, y: 15 },
+    { x: 146, z: -140, r: 46, y: 13 },       // curva 9
+    { x: 30, z: -107, r: 27, y: 11 },        // curva 10: di qui si vola nel traghetto
+    { x: -42, z: -236, r: 20, y: 6 },        // curva 11
+    { x: -183, z: -12, r: 110, y: 7 },       // curva 1, quasi dritta
+  ],
+  // dove si vola nel traghetto l'asfalto arriva fino all'orlo
+  // (a sinistra); nel Cavatappi, a destra, la banchina si allarga per fare posto al pontile
+  shoulderProfile: (s) => ({ l: 3.5 - 3.3 * plateau(s, 1246, 1284, 12), r: 3.5 + 3 * plateau(s, 1042, 1054, 10) }),
+  openEdges: [
+    { from: 1036, to: 1134, side: 1 },  // Cavatappi: di qui si salta sulla strada di sotto
+    { from: 1244, to: 1294, side: -1 }, // curva 10: oltre l'orlo c'è il canale, e di là il traghetto
+  ],
+  shortcut: {
+    jump: true, // ci si entra solo in volo: senza turbo si finisce nel canale
+    dare: { think: 118, aim: 84, fire: 54, lock: 66 },
+    pavedTo: 0.56, // il ponte del traghetto è liscio, il fango dopo la prua no
+    half: 6.5,
+    ship: { from: 0.02, to: 0.52 }, // il tratto dentro la nave (serve al disegno)
+    from: { x: 16.6, z: -131 }, // oltre l'orlo: finché si vola non lo si è ancora passato
+    path: [
+      { x: -13, z: -94.2 },
+      { x: -125, z: -62, r: 50 },
+      { x: -164, z: -40 },
+    ],
+    profile: [[0, 0.8], [0.58, 0.8], [0.92, 6.8], [1, 6.9]],
+    boxes: [0.3],
+  },
+  // il pontile spezzato: b è l'orlo, puntato sulla strada che sta sotto
+  ramps: [{ a: { x: 171.2, z: -30.4 }, b: { x: 167, z: -36 }, half: 3.2, height: 2.1, vy: 9, minV: 30 }],
+  bankings: [{ from: 536, to: 664, fadeIn: 34, fadeOut: 38, side: 1, height: 3.4 }], // curva 5
+  tricks: [
+    { cueFrom: 0, from: 6, to: 20, vy: 7 },       // il dosso del traguardo
+    { cueFrom: 892, from: 902, to: 918, vy: 8 },  // il dosso a metà salita
+  ],
+  pads: [
+    { s: 590, lat: 6 }, { s: 622, lat: 6 },       // in alto sulla curva 5
+    { s: 866, lat: -5.5 }, { s: 866, lat: 5.5 },  // la salita dei Trabocchi
+    { s: 1452, lat: 5.5 },
+  ],
+  enemies: [
+    // granchi rimasti senz'acqua, e i rotolacampo che il vento spinge di traverso
+    { kind: 'patrol', r: 1.8, speed: 4, waypoints: [{ s: 404, lat: -11 }, { s: 404, lat: -4.5 }] },
+    { kind: 'patrol', r: 1.8, speed: 4.6, waypoints: [{ s: 426, lat: 11 }, { s: 426, lat: 4.5 }] },
+    { kind: 'patrol', style: 'tumble', effect: 'bounce', r: 1.7, speed: 8, waypoints: [{ s: 730, lat: 12 }, { s: 742, lat: -12 }, { s: 752, lat: -12 }, { s: 738, lat: 12 }] },
+    { kind: 'patrol', style: 'tumble', effect: 'bounce', r: 1.7, speed: 9.5, waypoints: [{ s: 1524, lat: 12 }, { s: 1536, lat: -12 }, { s: 1548, lat: 12 }] },
+  ],
+  boxRows: [
+    { s: 50, lats: [-7.2, -3.6, 0, 3.6, 7.2] },
+    { s: 300, lats: [-6, -2, 2, 6] },
+    { s: 700, lats: [-7.2, -3.6, 0, 3.6, 7.2] },
+    { x: 157.5, z: -48.5, y: 24, aerial: true }, // sospeso sul canale: lo prende solo chi salta dal pontile
+    { s: 1140, lats: [-6, -2, 2, 6] },           // l'ultima occasione per un turbo prima del traghetto
+    { s: 1480, lats: [-7.2, -3.6, 0, 3.6, 7.2] },
+  ],
+};
+
+export const TRACKS = [EIGHT, ISLAND, PEAK, LUNGOLARGO, ROYAL, BAGNO, LUNA, LAGUNA];
 export const trackById = (id) => TRACKS.find((t) => t.id === id) ?? TRACKS[0];

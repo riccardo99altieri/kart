@@ -4,6 +4,7 @@ import { BATH_THEME, buildBathroomView } from './bathroomView.js';
 import { buildRoyalView, ROYAL_THEME } from './royalView.js';
 import { buildSpaceView, SPACE } from './spaceView.js';
 import { buildLunaView, LUNA_THEME } from './lunaView.js';
+import { buildLagunaView, LAGUNA_THEME } from './lagunaView.js';
 import { buildFarmView, FARM_THEME } from './farmView.js';
 
 const THEMES = {
@@ -14,6 +15,7 @@ const THEMES = {
   bagno: BATH_THEME,  // Bagno: costruito a parte, in bathroomView.js
   luna: LUNA_THEME,   // Notti al Luna Park: costruito a parte, in lunaView.js
   isola: MONZA_THEME, // Isola di Monza: costruita a parte, in monzaView.js
+  laguna: LAGUNA_THEME, // Laguna Secca: costruita a parte, in lagunaView.js
 };
 
 export const themeOf = (track) => THEMES[track.def.theme] ?? FARM_THEME;
@@ -84,6 +86,7 @@ export function buildTrackView(track) {
     case 'isola': return buildMonzaView(track);
     case 'bagno': return buildBathroomView(track);
     case 'luna': return buildLunaView(track);
+    case 'laguna': return buildLagunaView(track);
     default: return buildFarmView(track);
   }
 }

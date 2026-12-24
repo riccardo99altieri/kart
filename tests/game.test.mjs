@@ -11,7 +11,7 @@ import { makeRng, wrapAngle } from '../src/sim/util.js';
 import { checkCollection, checkKart } from '../tools/check-kart.mjs';
 import { runRace, track } from '../tools/sim.mjs';
 import { buildTrack, segDist } from '../src/sim/track.js';
-import { BAGNO, EIGHT, ISLAND, LUNA, LUNGOLARGO, PEAK, ROYAL, TRACKS } from '../src/sim/tracks.js';
+import { BAGNO, EIGHT, ISLAND, LAGUNA, LUNA, LUNGOLARGO, PEAK, ROYAL, TRACKS } from '../src/sim/tracks.js';
 import { createAi } from '../src/sim/ai.js';
 import { autoDrive } from '../src/devdrive.js';
 
@@ -1736,7 +1736,7 @@ test('Bagno: J2 atterra sulla sua rampa se l\'inclinazione è giusta, se no si c
 
 test('cadute: il drone riporta in pista su ogni circuito dove si cade, senza regalare strada', () => {
   // dove uscire: circuito, da che punto, verso che lato, con che angolo
-  const spots = [[LUNGOLARGO, 500, 1, 0.65], [ROYAL, 920, 1, 0.65], [BAGNO, 0, 0, 0], [PEAK, 0, 0, 0], [LUNA, 500, -1, 0.65], [ISLAND, 394, -1, 0.65]];
+  const spots = [[LUNGOLARGO, 500, 1, 0.65], [ROYAL, 920, 1, 0.65], [BAGNO, 0, 0, 0], [PEAK, 0, 0, 0], [LUNA, 500, -1, 0.65], [ISLAND, 394, -1, 0.65], [LAGUNA, 1262, -1, 0.65]];
   for (const [def, s0, side, ang] of spots) {
     const t = buildTrack(def);
     const k = moving();
@@ -2022,4 +2022,120 @@ test('Monza: il salto del porto riesce da ogni corsia, anche a chi riparte quasi
   }
   const slow = onMonza(1229, 0, 5); // la rampa spinge comunque: nessuno resta bloccato al porto
   assert.ok(!run(slow.race, 4).some((e) => e.type === 'splash') && slow.k.s > 1255);
+});
+
+// --- Laguna Secca -----------------------------------------------------------
+const laguna = buildTrack(LAGUNA);
+/** Un kart solo sulla Laguna: `turn` lo gira rispetto alla strada. */
+function onLaguna(s, lat = 0, v = 33, turn = 0) {
+  const k = createKart(0, EVEN), p = laguna.at(s, lat);
+  const race = createRace({ track: laguna, karts: [k], seed: 1, countdown: 0 });
+  race.boxes.length = race.obstacles.length = race.enemies.length = 0;
+  Object.assign(k, { x: p.x, z: p.z, gy: p.y, h: p.a + turn, mh: p.a + turn, s, prog: s, lat, v, idx: -1 });
+  return { k, race };
+}
+/** Sterza verso un punto con la stessa scala di comandi di un giocatore. */
+function steerTo(k, aim) {
+  const a = wrapAngle(Math.atan2(aim.x - k.x, aim.z - k.z) - k.mh);
+  const w = steerFor((-2 * Math.max(k.v, 12) * Math.sin(a)) / Math.hypot(aim.x - k.x, aim.z - k.z));
+  k.dir = Math.abs(w - k.steer) > 0.06 ? Math.sign(w - k.steer) : Math.abs(w) < 0.08 ? 0 : k.dir;
+  k.driftCmd = false;
+}
+/** Tira verso il traghetto dalla corsia `lat`, accendendo (o no) un turbo prima dell'orlo. */
+function ferryLeap(lat, turbo) {
+  const { k, race } = onLaguna(1200, lat), m = laguna.cutAt(0.02), ev = [];
+  const to = { x: m.x - Math.cos(m.a) * lat, z: m.z + Math.sin(m.a) * lat };
+  let lit = false;
+  for (let T = 0; T < 5 && !(k.cut >= 0 && !k.air) && !ev.includes('fall'); T += TICK) {
+    steerTo(k, to);
+    if (turbo && !lit && k.s > 1236) { boost(k, ...turbo); lit = true; }
+    stepRace(race);
+    ev.push(...race.events.map((e) => e.type));
+    race.events.length = 0;
+  }
+  return k.cut >= 0 && !k.air;
+}
+
+test('Laguna Secca: è il giro di Laguna Seca, antiorario, col Cavatappi che scende di 15 metri', () => {
+  const { pts, ds, n } = laguna;
+  let area = 0;
+  for (let i = 0; i < n; i++) { const a = pts[i], b = pts[(i + 1) % n]; area += a.x * b.z - b.x * a.z; }
+  assert.ok(area < 0, 'si gira in senso antiorario');
+  const top = pts.reduce((m, p, i) => (p.y > pts[m].y ? i : m), 0) * ds;
+  assert.ok(top > 1000 && top < 1060, `il punto più alto è l'ingresso del Cavatappi (s=${top.toFixed(0)})`);
+  assert.ok(laguna.at(top).y - laguna.at(top + 110).y > 14, 'il Cavatappi precipita');
+  assert.ok(laguna.turnAhead(1020, 45) * laguna.turnAhead(1064, 36) < 0, 'una curva da una parte e subito una dall\'altra');
+});
+
+test('Laguna Secca: nel traghetto si entra solo col turbo', () => {
+  for (const lat of [-5, 0, 5]) {
+    assert.ok(!ferryLeap(lat, null), `corsia ${lat}: senza turbo si deve cadere`);
+    assert.ok(ferryLeap(lat, [1.25, 1.42]), `corsia ${lat}: col nitro si deve entrare`);
+  }
+});
+
+test('Laguna Secca: il traghetto fa guadagnare un paio di secondi', () => {
+  const time = (cut) => {
+    const { k, race } = onLaguna(1180);
+    let lit = false;
+    while (k.prog < laguna.length + 20) {
+      if (!lit && k.s > 1236) { boost(k, 1.25, 1.42); lit = true; }
+      const u = k.cut + (7 + k.v * 0.36) / laguna.cut.length;
+      if (cut && k.cut < 0 && k.s < 1300) steerTo(k, laguna.cutAt(0.02));
+      else if (k.cut >= 0) steerTo(k, u < 1 ? laguna.cutAt(u) : laguna.at(laguna.cutTo + (u - 1) * laguna.cut.length, 2));
+      else steerAuto(k, race);
+      stepRace(race);
+      race.events.length = 0;
+      assert.ok(race.time < 40, 'non arriva');
+    }
+    return race.time;
+  };
+  const gain = time(false) - time(true);
+  assert.ok(gain > 1.5 && gain < 3.5, `il traghetto fa guadagnare ${gain.toFixed(2)} s`);
+});
+
+test('Laguna Secca: il pontile del Cavatappi si prende senza strumenti e conviene di poco', () => {
+  const r = laguna.ramps[0];
+  const time = (jumping) => {
+    const { k, race } = onLaguna(940);
+    let flew = false, back = !jumping;
+    while (k.prog < 1200) {
+      const along = (k.x - r.a.x) * r.ux + (k.z - r.a.z) * r.uz; // prima l'imbocco della rampa, poi dritto oltre l'orlo
+      if (back) steerAuto(k, race);
+      else if (k.s < 980 && !flew) steerTo(k, laguna.at(k.s + 14, 0));
+      else steerTo(k, along < -3 ? r.a : { x: r.b.x + r.ux * 20, z: r.b.z + r.uz * 20 });
+      if (k.air && !back) { flew = true; requestTrick(k); } else if (flew) back = true;
+      stepRace(race);
+      assert.ok(!race.events.some((e) => e.type === 'fall'), 'cade nel canale');
+      race.events.length = 0;
+      assert.ok(race.time < 30, 'non arriva');
+    }
+    assert.equal(flew, jumping);
+    return race.time;
+  };
+  const gain = time(false) - time(true);
+  assert.ok(gain > 0.2 && gain < 1.2, `il pontile fa guadagnare ${gain.toFixed(2)} s`);
+});
+
+test('Laguna Secca: ogni muro ha la sua palizzata, e dove manca si cade', async () => {
+  await import('../src/render/trackView.js'); // prima di lagunaView: i due si importano a vicenda
+  const { railSegments } = await import('../src/render/lagunaView.js');
+  const segs = railSegments(laguna);
+  const railAt = (p) => segs.some((g) => segDist(p.x, p.z, g.a, g.b).d < 2.2 && Math.abs((g.a.y + g.b.y) / 2 - p.y) < 3);
+  for (let s = 0; s < laguna.length; s += 3) {
+    for (const side of [1, -1]) {
+      const p = laguna.at(s, side * (laguna.roadHalfAt(s) + laguna.shoulderAt(s)[side < 0 ? 'l' : 'r']));
+      if (laguna.wallDist(p.x, p.z) < -1.2) continue; // qui sbuca la pista del traghetto
+      const open = LAGUNA.openEdges.find((e) => e.side === side && s > e.from - 12 && s < e.to + 12);
+      if (!open) assert.ok(railAt(p), `muro invisibile a s=${s}, lato ${side}`);
+      else if (s > open.from + 5 && s < open.to - 5) assert.ok(!railAt(p), `palizzata nel tratto aperto a s=${s}`);
+      if (s % 9) continue;
+      const { k, race } = onLaguna(s, side * 7, 30, -side * 1.2);
+      const fell = run(race, 1.6).some((e) => e.type === 'fall');
+      if (!open) assert.ok(!fell, `si cade attraverso la palizzata a s=${s}, lato ${side}`);
+      else if (s > open.from + 8 && s < open.to - 40) assert.ok(fell || k.cut >= 0 || k.air || k.s > s + 30, `a s=${s} non si cade`);
+    }
+  }
+  // dentro la nave e sulla pista di fango i lati sono chiusi, il portellone di poppa no
+  for (const u of [0.1, 0.3, 0.5, 0.7]) for (const side of [1, -1]) { const p = laguna.cutAt(u), l = side * laguna.cutHalf; assert.ok(railAt({ x: p.x - Math.cos(p.a) * l, y: p.y, z: p.z + Math.sin(p.a) * l }), `murata mancante a ${u}`); }
 });

@@ -299,8 +299,21 @@ export class Effects {
     return grp;
   }
 
+  /** Rotolacampo: un groviglio di rami secchi che rotola nel verso in cui va. */
+  makeTumbleweed() {
+    const grp = new THREE.Group(), ball = new THREE.Mesh(merge([
+      part(new THREE.IcosahedronGeometry(1.15, 0), '#9a6a38'),
+      ...Array.from({ length: 11 }, (_, i) => part(new THREE.TorusGeometry(1.3 + (i % 3) * 0.16, 0.09, 4, 11), ['#d9a659', '#b9803f', '#f0c987'][i % 3], { r: [i * 1.1, i * 0.7, i * 1.9], p: [Math.sin(i * 2) * 0.16, Math.cos(i * 3) * 0.16, 0] })),
+    ]), toon());
+    ball.position.y = 1.5;
+    grp.add(ball);
+    grp.userData = { kind: 'patrol', legs: [], ball };
+    return grp;
+  }
+
   makePatrol(e) {
     if (e.style === 'bumper') return this.makeBumper(e);
+    if (e.style === 'tumble') return this.makeTumbleweed();
     const slow = e.style === 'slow';
     const shellCol = slow ? '#27c6f5' : '#ff4d6d';
     const trimCol = slow ? '#8a4fff' : '#ffd21f';
@@ -626,6 +639,10 @@ export class Effects {
         m.position.set(e.x, e.y, e.z);
         m.rotation.y = e.stun > 0 ? t * 10 : e.a;
         m.scale.set(1, e.stun > 0 ? 0.35 : 1, 1);
+        if (m.userData.ball) {
+          m.userData.ball.rotation.x = e.walkT * 2.6;
+          m.userData.ball.position.y = 1.5 + Math.abs(Math.sin(e.walkT * 1.7)) * 0.7;
+        }
         for (const l of m.userData.legs) {
           l.mesh.rotation.z = Math.sin(e.walkT * 4 + l.idx * 2.1 + (l.side > 0 ? 0 : Math.PI)) * 0.35 - 0.3;
         }
