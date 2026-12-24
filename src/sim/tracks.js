@@ -166,7 +166,7 @@ export const ISLAND = {
     ],
     profile: [[0, -8.5], [0.06, -9], [0.58, -9], [0.88, 6.8], [1, 7.2]],
     boxes: [0.3, 0.52],
-    pads: [0.16, 0.42], // due pannelli turbo: chi ha osato esce dal Biscione lanciato
+    pads: [0.62, 0.72], // due pannelli turbo
   },
   // Ascari: il prato all'interno, da saltare col cordolo
   areas: [{ poly: [{ x: 2, z: -88 }, { x: -12, z: -84 }, { x: -36, z: -30 }, { x: -24, z: -18 }, { x: 8, z: -44 }] }],
@@ -1024,5 +1024,118 @@ export const LAGUNA = {
   ],
 };
 
-export const TRACKS = [EIGHT, ISLAND, PEAK, LUNGOLARGO, ROYAL, BAGNO, LUNA, LAGUNA];
+// --- Monza Centro -------------------------------------------------------
+// Il centro storico di Monza in scala 1:1, ricalcato dalla cartina (OpenStreetMap). Nord in alto; lo zero è
+// a due passi da piazza Duomo. Le strade sono solo più larghe del vero.
+//   - Via Italia dal largo Mazzini, poi a sinistra in piazza Trento e Trieste, davanti al Monumento ai Caduti;
+//   - piazza Roma attorno all'Arengario, via Carlo Alberto, via De Amicis;
+//   - ponte di San Gerardino e discesa lungo il Lambro, dove verso il fiume la ringhiera manca;
+//   - ponte dei Leoni, via Lambro sotto la Torre di Teodolinda, piazza Duomo;
+//   - via San Martino, spalto Piodo, il ponte accanto alla Torretta Viscontea e di nuovo largo Mazzini.
+// Scorciatoia: si resta dritti su via Italia e si passa sotto gli archi dell'Arengario. Il ciottolato frena:
+//   serve un turbo.
+// Per chi è bravo (senza strumenti): dal dosso di San Gerardino si vola a destra oltre il Lambro, come il santo
+//   sul suo mantello, e si atterra già sul lungofiume.
+export const CENTRO = {
+  id: 'centro',
+  name: 'Monza Centro',
+  blurb: "Il centro di Monza, via per via. Chi ha un turbo tira dritto in via Italia e passa sotto l'Arengario. Cartina © OpenStreetMap.",
+  theme: 'centro',
+  laps: 2,
+  hasVoid: true,
+  sea: true, // chi cade fa un tuffo nel Lambro
+  floorY: -4.5,
+  seaY: -4.5,
+  roadHalf: 8.5,
+  shoulder: 2.5,
+  pitch: 0.5,
+  path: [
+    { x: -61.5, z: 214, r: 1 },          // traguardo, via Italia
+    { x: -58, z: 150, r: 60 },           // Santa Maria in Strada
+    { x: -50, z: 98, r: 30 },            // a sinistra, in piazza Trento e Trieste
+    { x: -82, z: 68, r: 30 },
+    { x: -82, z: -7, r: 24 },            // davanti al Municipio
+    { x: -44, z: -21, r: 24 },           // largo IV Novembre
+    { x: -42, z: -103, r: 22 },
+    { x: 48, z: -117, r: 24 },           // piazza Roma, dietro l'Arengario
+    { x: 63, z: -180, r: 90 },           // via Carlo Alberto
+    { x: 74, z: -252, r: 24 },
+    { x: 190, z: -238, r: 70 },          // via De Amicis
+    { x: 270, z: -200, r: 50 },
+    { x: 311, z: -194, r: 1, y: 4.4 },   // ponte di San Gerardino
+    { x: 346, z: -190, r: 24, y: 1 },
+    { x: 318, z: -134, r: 1 },
+    { x: 281, z: -52, r: 1 },            // lungo il Lambro
+    { x: 268, z: -28, r: 24, y: 0.6 },
+    { x: 240, z: -31, r: 1, y: 2.4 },    // ponte dei Leoni
+    { x: 206, z: -20, r: 60 },
+    { x: 12, z: -17, r: 21 },            // via Lambro, poi piazza Duomo puntando verso la facciata
+    { x: 38, z: 62, r: 60 },
+    { x: 47, z: 96, r: 60 },
+    { x: 44, z: 140, r: 90 },            // via San Martino
+    { x: 24, z: 242, r: 26 },
+    { x: 98, z: 262, r: 1, y: 2.2 },     // ponte di Santa Maddalena
+    { x: 134, z: 271, r: 24 },
+    { x: 102, z: 340, r: 60 },           // spalto Piodo
+    { x: 101, z: 388, r: 25 },
+    { x: 66, z: 402, r: 1, y: 2.4 },     // accanto alla Torretta Viscontea
+    { x: 0, z: 430, r: 60 },
+    { x: -108, z: 424, r: 28 },          // largo Mazzini
+    { x: -94, z: 338, r: 80 },
+    { x: -70, z: 262, r: 90 },
+  ],
+  shortcut: {
+    half: 5.5,
+    dare: { aim: 40 }, // la CPU punta dritto prima che la strada pieghi
+    path: [
+      { x: -50, z: 100 },
+      { x: -39, z: 38, r: 60 },
+      { x: 18, z: -44, r: 40 },
+      { x: 32, z: -76, r: 60 },
+      { x: 41, z: -92, r: 30 },
+      { x: 52, z: -134 },
+    ],
+    boxes: [0.44],
+    pads: [0.62, 0.72], // due pannelli turbo
+  },
+  // verso il Lambro la ringhiera manca: chi esce largo fa il bagno
+  openEdges: [
+    { from: 800, to: 878, side: 1 },   // ponte di San Gerardino e i primi metri del lungofiume
+    { from: 918, to: 960, side: 1 },   // lungo il Lambro
+    { from: 1621, to: 1663, side: 1 }, // spalto Piodo
+  ],
+  // i ponti sono a schiena d'asino: in cima si fa l'acrobazia
+  tricks: [
+    { cueFrom: 778, from: 794, to: 816, vy: 9 },
+    { cueFrom: 1012, from: 1024, to: 1042, vy: 8 },
+    { cueFrom: 1539, from: 1551, to: 1569, vy: 8 },
+    { cueFrom: 1747, from: 1761, to: 1779, vy: 8 },
+  ],
+  pads: [
+    { s: 212, lat: -4 }, { s: 212, lat: 4 },   // piazza Trento e Trieste
+    { s: 646, lat: 0 },                        // via De Amicis
+    { s: 1118, lat: 0 },                       // dopo la Torre di Teodolinda
+    { s: 1831, lat: -4 }, { s: 1831, lat: 4 }, // via Azzone Visconti
+  ],
+  enemies: [
+    // i piccioni di piazza Duomo e di piazza Trento e Trieste: grossi, tondi e per niente spaventati
+    ...[
+      [[176, -5], [190, 5]],
+      [[262, 5], [248, -4]],
+      [[1253, 5], [1271, -4]],
+      [[1283, -5], [1267, 3], [1277, 6]],
+    ].map((w, i) => ({ kind: 'patrol', style: 'pigeon', effect: 'bounce', r: 1.5, speed: 3 + (i % 3) * 0.6, waypoints: w.map(([s, lat]) => ({ s, lat })) })),
+  ],
+  boxRows: [
+    { s: 24, lats: [-6, -3, 0, 3, 6] },          // in tempo per il bivio
+    { s: 378, lats: [-4.8, -1.6, 1.6, 4.8] },    // piazza Roma
+    { s: 722, lats: [-6, -3, 0, 3, 6] },         // piazza Garibaldi
+    { x: 322, z: -174, y: 3, aerial: true },     // sospeso sul Lambro: solo per chi vola
+    { s: 1166, lats: [-4.8, -1.6, 1.6, 4.8] },   // via Lambro
+    { s: 1433, lats: [-6, -3, 0, 3, 6] },        // via San Martino
+    { s: 1869, lats: [-6, -3, 0, 3, 6] },        // largo Mazzini
+  ],
+};
+
+export const TRACKS = [EIGHT, ISLAND, PEAK, LUNGOLARGO, ROYAL, BAGNO, LUNA, LAGUNA, CENTRO];
 export const trackById = (id) => TRACKS.find((t) => t.id === id) ?? TRACKS[0];

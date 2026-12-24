@@ -12,9 +12,9 @@ export function autoDrive(m, race) {
   const toCut = t.cut ? (t.distAhead ? t.distAhead(m.s, t.cutFrom) : t.wrapS(t.cutFrom - m.s)) : Infinity;
   const boost = !!t.def.shortcut?.boost;
   // sulla rampa sospesa, una volta sopra, si va fino in fondo
-  const cutting = !!t.cut && (globalThis.kartCut || (boost && m.cut >= 0.08)) && (m.cut >= 0 || toCut < (boost ? 26 : 14));
+  const cutting = !!t.cut && (globalThis.kartCut || (boost && m.cut >= 0.08)) && (m.cut >= 0 || toCut < (boost ? 26 : t.def.shortcut.jump ? 14 : t.def.shortcut.dare?.aim ?? 14));
   const near = cutting ? 0 : t.turnAhead(m.s, 26);
-  const side = t.def.shortcut?.boost ? t.cutSide * 4 : -5.5; // la rampa turbo si apre a destra
+  const side = (t.def.shortcut?.boost ? 4 : 5.5) * t.cutSide; // dal lato da cui si apre
   let lane = t.cut && globalThis.kartCut && toCut < 45 ? side : Math.max(-5, Math.min(5, near * 4.5));
   if (boost && !globalThis.kartCut && t.wrapS(m.s - t.cutFrom + 25) < 60) lane = t.cutSide > 0 ? Math.min(lane, 0) : Math.max(lane, 0);
   for (const r of t.ramps ?? []) {

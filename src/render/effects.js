@@ -311,9 +311,27 @@ export class Effects {
     return grp;
   }
 
+  /** Un piccione di piazza grosso come un kart: le zampe camminano, la testa va avanti e indietro. */
+  makePigeon() {
+    const grp = new THREE.Group(), mat = toon(), ball = (r, c, p, s, r0) => part(new THREE.SphereGeometry(r, 12, 9), c, { p, s, r: r0 });
+    grp.add(new THREE.Mesh(merge([
+      ball(1.35, '#8f9bb5', [0, 1.75, -0.1], [0.95, 0.86, 1.2]), ball(1, '#aab5cc', [0, 1.55, 0.5], [0.95, 0.85, 0.9]),
+      ...[-1, 1].flatMap((d) => [ball(1, '#7683a3', [d * 1.08, 1.85, -0.35], [0.3, 0.62, 1.25]), part(new THREE.BoxGeometry(0.12, 0.2, 1.1), '#3c4560', { p: [d * 1.4, 1.75, -0.6] }), part(new THREE.BoxGeometry(0.12, 0.2, 0.9), '#3c4560', { p: [d * 1.36, 1.35, -0.7] })]),
+      part(new THREE.BoxGeometry(1.1, 0.2, 1.3), '#5c6788', { p: [0, 1.7, -1.9], r: [-0.2, 0, 0] }), part(new THREE.BoxGeometry(1.14, 0.22, 0.3), '#3c4560', { p: [0, 1.82, -2.45], r: [-0.2, 0, 0] }),
+      ball(0.62, '#4f9c83', [0, 2.55, 0.85], [1, 1.1, 0.95]), ball(0.6, '#8a6fb0', [0, 2.2, 0.82], [1.1, 0.6, 1]),
+      ball(0.56, '#7f8bab', [0, 3.2, 1.05]), part(new THREE.ConeGeometry(0.17, 0.55, 7), '#f2b8a0', { p: [0, 3.12, 1.72], r: [Math.PI / 2 + 0.2, 0, 0] }), ball(0.17, '#ffffff', [0, 3.27, 1.52]),
+      ...[-1, 1].flatMap((d) => [ball(0.19, '#ff8a3c', [d * 0.42, 3.32, 1.32]), ball(0.11, '#241b3d', [d * 0.5, 3.33, 1.42])]),
+    ]), mat));
+    const leg = merge([part(new THREE.CylinderGeometry(0.1, 0.1, 0.9, 6), '#e8636b', { p: [0, -0.45, 0] }), ...[-0.35, 0, 0.35].map((a) => part(new THREE.BoxGeometry(0.12, 0.1, 0.6), '#e8636b', { p: [Math.sin(a) * 0.25, -0.88, 0.22], r: [0, a, 0] }))]);
+    const legs = [-1, 1].map((side, idx) => { const mesh = new THREE.Mesh(leg, mat); mesh.position.set(side * 0.45, 0.95, 0.1); grp.add(mesh); return { mesh, side, idx, walk: true }; });
+    grp.userData = { kind: 'patrol', legs };
+    return grp;
+  }
+
   makePatrol(e) {
     if (e.style === 'bumper') return this.makeBumper(e);
     if (e.style === 'tumble') return this.makeTumbleweed();
+    if (e.style === 'pigeon') return this.makePigeon();
     const slow = e.style === 'slow';
     const shellCol = slow ? '#27c6f5' : '#ff4d6d';
     const trimCol = slow ? '#8a4fff' : '#ffd21f';
@@ -644,6 +662,7 @@ export class Effects {
           m.userData.ball.position.y = 1.5 + Math.abs(Math.sin(e.walkT * 1.7)) * 0.7;
         }
         for (const l of m.userData.legs) {
+          if (l.walk) { l.mesh.rotation.x = Math.sin(e.walkT * 5 + (l.side > 0 ? 0 : Math.PI)) * 0.6; continue; }
           l.mesh.rotation.z = Math.sin(e.walkT * 4 + l.idx * 2.1 + (l.side > 0 ? 0 : Math.PI)) * 0.35 - 0.3;
         }
       }

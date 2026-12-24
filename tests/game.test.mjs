@@ -11,7 +11,7 @@ import { makeRng, wrapAngle } from '../src/sim/util.js';
 import { checkCollection, checkKart } from '../tools/check-kart.mjs';
 import { runRace, track } from '../tools/sim.mjs';
 import { buildTrack, segDist } from '../src/sim/track.js';
-import { BAGNO, EIGHT, ISLAND, LAGUNA, LUNA, LUNGOLARGO, PEAK, ROYAL, TRACKS } from '../src/sim/tracks.js';
+import { BAGNO, CENTRO, EIGHT, ISLAND, LAGUNA, LUNA, LUNGOLARGO, PEAK, ROYAL, TRACKS } from '../src/sim/tracks.js';
 import { createAi } from '../src/sim/ai.js';
 import { autoDrive } from '../src/devdrive.js';
 
@@ -2138,4 +2138,112 @@ test('Laguna Secca: ogni muro ha la sua palizzata, e dove manca si cade', async 
   }
   // dentro la nave e sulla pista di fango i lati sono chiusi, il portellone di poppa no
   for (const u of [0.1, 0.3, 0.5, 0.7]) for (const side of [1, -1]) { const p = laguna.cutAt(u), l = side * laguna.cutHalf; assert.ok(railAt({ x: p.x - Math.cos(p.a) * l, y: p.y, z: p.z + Math.sin(p.a) * l }), `murata mancante a ${u}`); }
+});
+
+// --- Monza Centro -----------------------------------------------------------
+const centro = buildTrack(CENTRO);
+function inCentro(s, lat = 0, v = 33) {
+  const k = createKart(0, EVEN), p = centro.at(s, lat);
+  const race = createRace({ track: centro, karts: [k], seed: 1, countdown: 0 });
+  race.boxes.length = race.enemies.length = race.obstacles.length = 0;
+  Object.assign(k, { x: p.x, z: p.z, gy: p.y, h: p.a, mh: p.a, s, prog: s, lat, v, idx: -1 });
+  return { k, race };
+}
+
+test('Monza Centro: il giro passa dai posti veri, nell\'ordine e dal lato giusto', () => {
+  // [nome, x, z sulla cartina, lato rispetto alla marcia]
+  let last = -1;
+  for (const [name, x, z, side] of [
+    ['Santa Maria in Strada', -38, 164, 1], ['Monumento ai Caduti', -103, 25, -1], ['Municipio', -86, -60, -1], ['Fontana delle Rane', 14, -90, 1],
+    ['ponte di San Gerardino', 311, -194, 0], ['ponte dei Leoni', 238, -30, 0], ['Torre di Teodolinda', 166, -20, 0], ['campanile del Duomo', 63, 13, -1],
+    ['ponte di Santa Maddalena', 98, 262, 0], ['Torretta Viscontea', 59, 380, 1], ['Rinascente', -58, 380, 1],
+  ]) {
+    const q = centro.locate(x, z, -1, false);
+    assert.ok(q.s > last, `${name}: fuori ordine`);
+    assert.ok(side ? q.lat * side > 11 && q.lat * side < 45 : Math.abs(q.lat) < 6, `${name}: a ${q.lat.toFixed(0)} m`);
+    last = q.s;
+  }
+  const c = centro.locateCut(34.2, -80); // la scorciatoia passa sotto l'Arengario
+  assert.ok(c.dist < 3 && c.t > 0.65 && c.t < 0.85);
+});
+
+test('Monza Centro: nessun palazzo e nessun monumento invade la strada, la scorciatoia o il fiume', async () => {
+  const { houses } = await import('../src/render/centroMap.js');
+  const { makeWater } = await import('../src/render/centroWater.js');
+  const water = makeWater(centro);
+  const list = houses();
+  assert.ok(list.length > 300);
+  for (const { ring } of list) ring.forEach((a, i) => {
+    const b = ring[(i + 1) % ring.length];
+    for (const f of [0, 0.25, 0.5, 0.75]) {
+      const x = a.x + (b.x - a.x) * f, z = a.z + (b.z - a.z) * f;
+      assert.ok(centro.wallDist(x, z) > 1.2, `palazzo in strada a ${x.toFixed(0)}, ${z.toFixed(0)}`);
+      assert.ok(centro.locateCut(x, z).dist - centro.cutHalf > 1.2, `palazzo nella scorciatoia a ${x.toFixed(0)}, ${z.toFixed(0)}`);
+      assert.ok(water(x, z) > 0.5, `palazzo nel Lambro a ${x.toFixed(0)}, ${z.toFixed(0)}`);
+    }
+  });
+});
+
+test('Monza Centro: dove si vede il parapetto c\'è un muro, dove manca si finisce nel Lambro', async () => {
+  await import('../src/render/trackView.js');
+  const { wallShown } = await import('../src/render/centroView.js');
+  let dives = 0;
+  for (let s = 0; s < centro.length; s += 4) for (const side of [1, -1]) {
+    const p = centro.at(s, side * (centro.roadHalfAt(s) + centro.shoulderAt(s)[side < 0 ? 'l' : 'r']));
+    if (centro.wallDist(p.x, p.z) < -1.2) continue; // gli imbocchi della scorciatoia
+    const { k, race } = inCentro(s, side * 7, 30);
+    k.h = k.mh = k.h - side * 1.2;
+    let fell = false;
+    for (let T = 0; T < 1.6 && !fell; T += TICK) { stepRace(race); fell = race.events.some((e) => ['fall', 'splash'].includes(e.type)); race.events.length = 0; }
+    const open = CENTRO.openEdges.find((e) => e.side === side && s > e.from - 12 && s < e.to + 12);
+    if (!open) {
+      assert.ok(wallShown(centro, p.x, p.z), `muro invisibile a s=${s}, lato ${side}`);
+      assert.ok(!fell, `si cade attraverso il parapetto a s=${s}, lato ${side}`);
+    } else if (s > open.from + 4 && s < open.to - 12) {
+      assert.ok(!wallShown(centro, p.x, p.z), `parapetto nel tratto aperto a s=${s}`);
+      if (fell) dives++; else assert.ok(k.s > 838, `a s=${s} non si cade`); // dal ponte si può anche atterrare di là
+    }
+  }
+  assert.ok(dives > 15, `${dives} tuffi`);
+});
+
+test('Monza Centro: tirare dritto in via Italia conviene solo con un turbo', () => {
+  const time = (cut, nitro) => {
+    const { k, race } = inCentro(40);
+    globalThis.kartCut = cut;
+    let fired = false;
+    try {
+      while (k.prog < 520) {
+        steerAuto(k, race);
+        if (nitro && !fired && (cut ? k.cut > 0.1 : k.s > 240)) { give(race, k, 'nitro'); fired = true; }
+        stepRace(race);
+        assert.ok(!race.events.some((e) => ['splash', 'fall'].includes(e.type)));
+        race.events.length = 0;
+        assert.ok(race.time < 40, 'bloccato');
+      }
+    } finally { globalThis.kartCut = false; }
+    return race.time;
+  };
+  const lost = time(true) - time(false), gain = time(false, true) - time(true, true);
+  assert.ok(lost > 0.1, `senza turbo il taglio costa solo ${lost.toFixed(2)} s`);
+  assert.ok(gain > 0.6 && gain < 2.5, `col nitro il taglio fa guadagnare ${gain.toFixed(2)} s`);
+});
+
+test('Monza Centro: dal dosso di San Gerardino si salta il Lambro senza strumenti, ma solo col tempo giusto', () => {
+  const fly = (cue) => {
+    const { k, race } = inCentro(762, 3);
+    let done = false;
+    for (let T = 0; T < 5; T += TICK) {
+      k.dir = k.s > 782 && !k.air ? 1 : 0;
+      k.driftCmd = k.dir === 1;
+      if (cue && !done && k.s > cue && !k.air) { requestTrick(k); done = true; }
+      stepRace(race);
+      if (race.events.some((e) => ['splash', 'fall'].includes(e.type))) return false;
+      race.events.length = 0;
+      if (k.s > 842 && !k.air) return true;
+    }
+    return false;
+  };
+  assert.ok(fly(796), 'con l\'acrobazia in cima al dosso si arriva di là');
+  assert.ok(!fly(0), 'senza acrobazia si fa il bagno');
 });

@@ -155,7 +155,7 @@ export function thinkAi(race, k, dt) {
     const laneScale = wide ? 1.65 : (track.road > 9.5 ? 0.85 : 0.6);
     let lat = m.lane * laneScale + clamp(curve * 4.5, -5, 5);
     if (tub) lat = tubLane(track, m, k, lat, maxLat);
-    if (m.useCut && toCut < 45) lat = track.def.shortcut.boost ? 4 * track.cutSide : -5.5;
+    if (m.useCut && toCut < 45) lat = (track.def.shortcut.boost ? 4 : 5.5) * track.cutSide;
     // la rampa sospesa si apre di fianco alla pista: chi non la vuole resta dall'altra parte
     if (track.def.shortcut?.boost && !m.useCut && track.wrapS(k.s - track.cutFrom + 25) < 60) {
       lat = track.cutSide > 0 ? Math.min(lat, 0.5) : Math.max(lat, -0.5);
