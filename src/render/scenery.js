@@ -356,7 +356,7 @@ export function arrowBoards(track, list, { bg = '#e8364a', fg = '#fff6ea', d = 1
   const paint = new FlatPaint();
   for (const [s, sd, turn] of list) for (let k = -1; k <= 1; k++) {
     const p = outside(track, s + k * 5, sd, d), o = track.at(s - 26, 0), b = Math.atan2(o.x - p.x, o.z - p.z), ux = Math.cos(b), uz = -Math.sin(b);
-    const Q = (l, h) => [p.x - ux * l * turn, p.y + y + h, p.z - uz * l * turn], R = (l, h) => { const q = Q(l, h); return [q[0] + Math.sin(b) * 0.08, q[1], q[2] + Math.cos(b) * 0.08]; };
+    const Q = (l, h) => [p.x + ux * l * turn, p.y + y + h, p.z + uz * l * turn], R = (l, h) => { const q = Q(l, h); return [q[0] + Math.sin(b) * 0.08, q[1], q[2] + Math.cos(b) * 0.08]; };
     paint.quad(Q(-1.9, -1.3), Q(1.9, -1.3), Q(1.9, 1.3), Q(-1.9, 1.3), bg);
     paint.quad(R(-1.1, 1), R(-0.1, 1), R(1, 0), R(0, 0), fg);
     paint.quad(R(0, 0), R(1, 0), R(-0.1, -1), R(-1.1, -1), fg);

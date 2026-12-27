@@ -640,7 +640,7 @@ function paddock(track, land, cloth, anim) {
     for (let k = -1; k <= 1; k++) {
       const p = at(s + k * 5, side(s + k * 5, sd, 1.6)), b = Math.atan2(at(s - 26, 0).x - p.x, at(s - 26, 0).z - p.z);
       const ux = Math.cos(b), uz = -Math.sin(b); // destra di chi guarda il pannello
-      const Q = (l, y) => [p.x - ux * l * turn, p.y + 2.6 + y, p.z - uz * l * turn], R = (l, y) => { const q = Q(l, y); return [q[0] + Math.sin(b) * 0.08, q[1], q[2] + Math.cos(b) * 0.08]; };
+      const Q = (l, y) => [p.x + ux * l * turn, p.y + 2.6 + y, p.z + uz * l * turn], R = (l, y) => { const q = Q(l, y); return [q[0] + Math.sin(b) * 0.08, q[1], q[2] + Math.cos(b) * 0.08]; };
       arrows.quad(Q(-1.9, -1.3), Q(1.9, -1.3), Q(1.9, 1.3), Q(-1.9, 1.3), C.red);
       arrows.quad(R(-1.1, 1), R(-0.1, 1), R(1, 0), R(0, 0), C.white);
       arrows.quad(R(0, 0), R(1, 0), R(-0.1, -1), R(-1.1, -1), C.white);
