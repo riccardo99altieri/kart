@@ -54,9 +54,10 @@
         <button data-step="driver"><b>1</b><span>Personaggio</span></button>
         <button data-step="kart"><b>2</b><span>Kart</span></button>
         <button data-step="setup"><b>3</b><span>Assetto</span></button>
+        <button data-step="track"><b>4</b><span>Circuito</span></button>
       </nav>
     </header>
-    <div id="tracks" role="radiogroup" aria-label="Circuito"></div>
+    <div id="setup-who" aria-live="polite"></div>
     <div id="builds" aria-label="Assetti salvati"></div>
     <dl id="totals" aria-label="Statistiche"></dl>
     <div class="panel pick">
@@ -68,10 +69,41 @@
       </footer>
     </div>
     <div class="panel setup">
-      <p id="points"><b id="points-left">0</b> <span id="points-word">punti da spendere</span></p>
+      <div id="points" role="status" aria-live="polite">
+        <div class="points-head">
+          <span class="points-badge"><b id="points-used">0</b>/<span id="points-max">20</span></span>
+          <div class="points-copy">
+            <strong id="points-title">20 punti da assegnare</strong>
+            <small id="points-sub">Assegna tutti e 20 i punti dove preferisci</small>
+          </div>
+        </div>
+        <div class="points-bar" aria-hidden="true"><i id="points-fill"></i></div>
+      </div>
       <div id="stats"></div>
       <footer>
+        <button id="reset-stats" class="plain" aria-label="Azzera i punti">Azzera</button>
         <button id="save" class="plain" aria-label="Salva assetto">Salva</button>
+        <button id="setup-next" class="main">Avanti</button>
+      </footer>
+    </div>
+    <div id="track-screen">
+      <div class="track-hero" id="track-hero">
+        <img id="track-hero-img" alt="">
+        <div class="track-hero-shade"></div>
+        <button class="track-nav prev" id="track-prev" type="button" aria-label="Circuito precedente">‹</button>
+        <button class="track-nav next" id="track-next" type="button" aria-label="Circuito successivo">›</button>
+        <div class="track-hero-top">
+          <span id="track-meta"></span>
+          <span id="track-record" hidden></span>
+        </div>
+        <div id="track-map-badge" aria-hidden="true"></div>
+        <div class="track-hero-info">
+          <div class="track-wordart" id="track-wordart"><span id="track-wordart-text"></span></div>
+          <p id="track-blurb"></p>
+        </div>
+      </div>
+      <div id="tracks" role="radiogroup" aria-label="Circuito"></div>
+      <footer class="track-footer">
         <div id="level" role="group" aria-label="Avversari">
           <button value="easy">Facile</button><button value="normal">Normale</button><button value="hard">Difficile</button>
         </div>

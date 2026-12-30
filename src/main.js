@@ -80,6 +80,8 @@ const garage = new Garage({
     $('#back').textContent = step !== 'driver' ? '‹ Indietro' : mode === 'online' ? '‹ Stanza' : '‹ Menu';
   },
   portraits: () => portraitsOf(online.color),
+  isOnline: () => mode === 'online',
+  isTime: () => mode === 'time',
 });
 const online = new Online({ getBuild: () => garage.build, onStart: startOnline, onLobby: () => { if (game) openOnline(); }, onLeave: openOnline, onColor: repaintKart });
 
@@ -101,7 +103,8 @@ function openScreen(name) {
   document.body.dataset.mode = mode;
   showroom.focus(false);
   $('#garage-title').textContent = { time: 'Prova a tempo', online: 'Il mio kart' }[mode] ?? 'Garage';
-  $('#start').textContent = mode === 'online' ? 'Fatto' : 'Corri';
+  $('#setup-next').textContent = mode === 'online' ? 'Fatto' : 'Avanti';
+  $('#start').textContent = 'Corri';
   show(name);
 }
 function openHome() {

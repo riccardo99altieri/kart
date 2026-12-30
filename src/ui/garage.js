@@ -2,7 +2,9 @@ import { STAT_KEYS, STAT_MAX, STAT_POINTS } from '../sim/config.js';
 import { DRIVERS, driverById, KARTS, kartById } from '../sim/roster.js';
 import { buildMods, pointsUsed, sanitizePoints, totalStats } from '../sim/stats.js';
 import { TRACKS } from '../sim/tracks.js';
+import { formatTime } from './hud.js';
 import { store } from './store.js';
+import { TRACK_ART } from './trackArt.js';
 import { trackIcon } from './trackIcon.js';
 
 const $ = (s) => document.querySelector(s);
@@ -16,9 +18,10 @@ const LABEL = {
 
 const SHORT = { weight: 'Peso', speed: 'Vel', accel: 'Acc', drift: 'Der' };
 const signed = (n) => (n > 0 ? `+${n}` : `−${-n}`);
+const ptsWord = (n) => (n === 1 ? 'punto' : 'punti');
 
-// i tre passi della scelta; i primi due sono un elenco di schede
-export const STEPS = ['driver', 'kart', 'setup'];
+// i quattro passi della scelta; i primi due sono un elenco di schede, poi assetto e infine circuito
+export const STEPS = ['driver', 'kart', 'setup', 'track'];
 const PICK = {
   driver: { list: DRIVERS, label: 'Personaggio' },
   kart: { list: KARTS, label: 'Kart' },
@@ -26,12 +29,15 @@ const PICK = {
 
 export class Garage {
   /** `onStep(passo)`: si è passati a un'altra scelta; `portraits()`: le foto per le schede. */
-  constructor({ onChange, onStart, onStep, portraits }) {
+  constructor({ onChange, onStart, onStep, portraits, isOnline = () => false, isTime = () => false }) {
     this.build = store.current;
     this.step = 'driver';
     this.onChange = onChange;
+    this.onStart = onStart;
     this.onStep = onStep;
     this.portraits = portraits;
+    this.isOnline = isOnline;
+    this.isTime = isTime;
     this.paintTracks();
     this.rows = {};
     const box = $('#stats');
@@ -40,7 +46,7 @@ export class Garage {
       const row = document.createElement('div');
       row.className = `stat ${k}`;
       row.innerHTML = `
-        <div class="stat-name"><strong>${name}</strong><em></em><span>${what}</span></div>
+        <div class="stat-name"><strong>${name}</strong><em class="mod"></em><span class="stat-src">${what}</span></div>
         <button class="step" data-d="-1" aria-label="Togli un punto a ${name}">−</button>
         <div class="pips" role="slider" tabindex="0" aria-label="${name}" aria-valuemin="0" aria-valuemax="${STAT_MAX}">${'<i></i>'.repeat(STAT_MAX)}</div>
         <button class="step" data-d="1" aria-label="Aggiungi un punto a ${name}">+</button>
@@ -61,9 +67,14 @@ export class Garage {
       });
     }
 
-    $('#totals').innerHTML = STAT_KEYS.map((k) => `<div class="${k}"><dt>${LABEL[k][0]}</dt><dd></dd></div>`).join('');
-    for (const b of document.querySelectorAll('#steps button')) b.addEventListener('click', () => this.goTo(b.dataset.step));
+    $('#totals').innerHTML = STAT_KEYS.map((k) => `<div class="${k}"><dt>${LABEL[k][0]}</dt><dd></dd><small class="neg-tag">sotto 0</small></div>`).join('');
+    $('#points-max').textContent = STAT_POINTS;
+    for (const b of document.querySelectorAll('#steps button')) b.addEventListener('click', () => this.tryGoTo(b.dataset.step));
     $('#next').addEventListener('click', () => this.goTo(STEPS[STEPS.indexOf(this.step) + 1]));
+    $('#setup-next').addEventListener('click', () => this.finishSetup());
+    $('#reset-stats').addEventListener('click', () => this.resetPoints());
+    $('#track-prev').addEventListener('click', () => this.stepTrack(-1));
+    $('#track-next').addEventListener('click', () => this.stepTrack(1));
     $('#start').addEventListener('click', onStart);
     $('#save').addEventListener('click', () => this.askName());
     $('#name-form').addEventListener('submit', (e) => {
@@ -72,13 +83,49 @@ export class Garage {
     for (const b of document.querySelectorAll('#level button')) {
       b.addEventListener('click', () => { store.level = b.value; this.paintLevel(); });
     }
+    window.addEventListener('keydown', (e) => {
+      if (document.body.dataset.screen !== 'garage' || this.step !== 'track') return;
+      if (e.target.closest?.('#tracks')) return;
+      if (e.key === 'ArrowLeft') { e.preventDefault(); this.stepTrack(-1); }
+      else if (e.key === 'ArrowRight') { e.preventDefault(); this.stepTrack(1); }
+    });
     this.paintLevel();
     this.paint();
     this.paintBuilds();
   }
 
-  /** Apre uno dei tre passi: personaggio, kart o assetto. */
+  /** Impedisce di aprire la scelta del circuito finché non sono stati assegnati tutti i punti. */
+  tryGoTo(step) {
+    if (step === 'track') {
+      if (this.isOnline()) return;
+      const left = STAT_POINTS - pointsUsed(this.build);
+      if (left > 0) {
+        if (this.step !== 'setup') this.goTo('setup');
+        this.warnPointsLeft(left);
+        return;
+      }
+    }
+    this.goTo(step);
+  }
+
+  finishSetup() {
+    const left = STAT_POINTS - pointsUsed(this.build);
+    if (left > 0) {
+      this.warnPointsLeft(left);
+      return;
+    }
+    if (this.isOnline()) this.onStart();
+    else this.goTo('track');
+  }
+
+  warnPointsLeft(left) {
+    this.nudge();
+    toast(`Assegna ancora ${left} ${ptsWord(left)} (tutti e ${STAT_POINTS}) per proseguire`);
+  }
+
+  /** Apre uno dei quattro passi: personaggio, kart, assetto o circuito. */
   goTo(step) {
+    if (step === 'track' && this.isOnline()) step = 'setup';
     this.step = step;
     $('#garage').dataset.step = step;
     for (const b of document.querySelectorAll('#steps button')) {
@@ -86,9 +133,12 @@ export class Garage {
       else b.removeAttribute('aria-current');
     }
     if (PICK[step]) this.paintCards();
-    else {
-      this.paintTracks(true);
+    else if (step === 'setup') {
+      this.paint();
       this.paintBuilds();
+    } else if (step === 'track') {
+      this.paintLevel();
+      this.paintTracks(true);
     }
     this.onStep(step);
   }
@@ -139,29 +189,77 @@ export class Garage {
     $('#pick-mods').innerHTML = modTags(mods, Object.fromEntries(STAT_KEYS.map((k) => [k, LABEL[k][0]]))) || 'Non cambia le statistiche';
   }
 
-  /** Scelta del circuito: una mappina per ciascuno. */
-  /** `reveal`: porta in vista quello scelto (l'elenco era nascosto). */
+  stepTrack(d) {
+    const i = TRACKS.findIndex((t) => t.id === store.track);
+    const next = TRACKS[(i + d + TRACKS.length) % TRACKS.length];
+    store.track = next.id;
+    this.paintTracks(true);
+  }
+
+  /** Scelta del circuito: anteprima grande stile Mario Kart + striscia di miniature sotto. */
+  /** `reveal`: porta in vista quello scelto (l'elenco era nascosto o si è usato le frecce). */
   paintTracks(reveal = false) {
     const box = $('#tracks');
     const prevScroll = box.scrollLeft;
     const hadChildren = box.childElementCount > 0;
     let selected = null;
+    const current = TRACKS.find((t) => t.id === store.track) ?? TRACKS[0];
+    this.paintTrackHero(current);
     box.replaceChildren(...TRACKS.map((t) => {
       const b = document.createElement('button');
       b.className = 'track';
       b.type = 'button';
       b.setAttribute('role', 'radio');
-      b.innerHTML = `${trackIcon(t)}<b></b>`;
-      b.lastChild.textContent = t.name;
+      b.dataset.track = t.id;
+      const img = document.createElement('img');
+      img.src = TRACK_ART[t.id];
+      img.alt = '';
+      img.loading = 'lazy';
+      img.decoding = 'async';
+      const label = document.createElement('span');
+      label.className = 'track-thumb-name';
+      label.dataset.track = t.id;
+      label.textContent = t.name;
+      b.append(img, label);
       b.title = t.blurb ?? t.name;
-      b.addEventListener('click', () => { store.track = t.id; this.paintTracks(); });
-      const active = t.id === store.track;
+      b.addEventListener('click', () => {
+        store.track = t.id;
+        this.paintTracks(false);
+        b.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });
+      });
+      const active = t.id === current.id;
       b.setAttribute('aria-checked', active);
       if (active) selected = b;
       return b;
     }));
     if (hadChildren && !reveal) box.scrollLeft = prevScroll;
-    else selected?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    else selected?.scrollIntoView({ block: 'nearest', inline: 'center' });
+  }
+
+  paintTrackHero(track) {
+    const hero = $('#track-hero');
+    const img = $('#track-hero-img');
+    const changed = hero.dataset.track !== track.id;
+    hero.dataset.track = track.id;
+    if (img.getAttribute('src') !== TRACK_ART[track.id]) img.src = TRACK_ART[track.id];
+    img.alt = track.name;
+    const wa = $('#track-wordart');
+    wa.dataset.track = track.id;
+    const waText = $('#track-wordart-text');
+    waText.textContent = track.name;
+    waText.dataset.text = track.name;
+    if (changed) {
+      wa.classList.remove('pop');
+      void wa.offsetWidth;
+      wa.classList.add('pop');
+    }
+    $('#track-blurb').textContent = track.blurb ?? '';
+    $('#track-meta').textContent = track.open ? '1 giro · 3 sezioni' : `${track.laps ?? 3} giri`;
+    const best = this.isTime() ? store.bestTime(track.id) : null;
+    const rec = $('#track-record');
+    rec.hidden = best === null;
+    if (best !== null) rec.textContent = `Record ${formatTime(best)}`;
+    $('#track-map-badge').innerHTML = trackIcon(track, 124, 72);
   }
 
   set(key, value) {
@@ -176,7 +274,16 @@ export class Garage {
     this.onChange(this.build);
   }
 
-  /** Punti finiti: fa sobbalzare il contatore invece di non reagire. */
+  resetPoints() {
+    if (pointsUsed(this.build) === 0) return;
+    this.build = { ...this.build, weight: 0, speed: 0, accel: 0, drift: 0 };
+    store.current = this.build;
+    this.paint();
+    this.paintBuilds();
+    this.onChange(this.build);
+  }
+
+  /** Punti finiti o non ancora tutti assegnati: fa sobbalzare il contatore. */
   nudge() {
     const p = $('#points');
     p.classList.remove('nudge');
@@ -185,30 +292,101 @@ export class Garage {
   }
 
   paint() {
-    const left = STAT_POINTS - pointsUsed(this.build);
-    $('#points-left').textContent = left;
-    $('#points-word').textContent = left === 1 ? 'punto da spendere' : 'punti da spendere';
+    const used = pointsUsed(this.build);
+    const left = STAT_POINTS - used;
+    const ready = left === 0;
+    $('#points-used').textContent = used;
+    $('#points-title').textContent = ready
+      ? `Tutti e ${STAT_POINTS} i punti assegnati!`
+      : `${left} ${ptsWord(left)} da assegnare`;
+    $('#points-sub').textContent = ready
+      ? `Assetto pronto! Premi ${this.isOnline() ? 'Fatto' : 'Avanti'}.`
+      : `Assegna tutti e ${STAT_POINTS} i punti dove preferisci`;
+    $('#points-fill').style.width = `${(used / STAT_POINTS) * 100}%`;
     $('#points').classList.toggle('has', left > 0);
-    const mods = buildMods(this.build), totals = totalStats(this.build);
+    $('#points').classList.toggle('done', ready);
+    $('#setup-next').setAttribute('aria-disabled', !ready);
+    $('#reset-stats').disabled = used === 0;
+
+    const driver = driverById(this.build.driver);
+    const kart = kartById(this.build.kart);
+    const mods = buildMods(this.build);
+    const totals = totalStats(this.build);
+
+    // riepilogo compatto di personaggio + kart sulla sinistra mentre si assegnano i punti
+    const negCount = STAT_KEYS.filter((k) => totals[k] < 0).length;
+    const who = $('#setup-who');
+    const modHtml = modTags(mods, SHORT);
+    who.innerHTML = `<div class="who-names"><strong></strong><span>+</span><strong></strong></div>
+      <div class="who-mods">${modHtml || '<em class="neutral">Nessun bonus o malus</em>'}</div>
+      ${negCount ? `<div class="who-alert">⚠ ${negCount === 1 ? '1 statistica è sotto zero' : `${negCount} statistiche sono sotto zero`}</div>` : ''}`;
+    const names = who.querySelectorAll('strong');
+    names[0].textContent = driver.name;
+    names[1].textContent = kart.name;
+    who.classList.toggle('has-neg', negCount > 0);
+
     for (const k of STAT_KEYS) {
       const v = this.build[k];
       const row = this.rows[k];
-      const mod = mods[k], total = totals[k];
-      // i punti spesi, più le tacche che pilota e kart aggiungono (chiare) o si mangiano (vuote)
+      const dMod = driver.mods[k] ?? 0;
+      const kMod = kart.mods[k] ?? 0;
+      const mod = mods[k];
+      const total = totals[k];
+      const isNeg = total < 0;
+      const isOver = total > STAT_MAX;
+      row.classList.toggle('is-neg', isNeg);
+      row.classList.toggle('is-over', isOver);
+
+      // tacche: piene (assegnate), tratteggiate colore (bonus pilota/kart),
+      // rigate rosse (punti assegnati mangiati dal malus), rosse tratteggiate (punti sotto lo zero!)
+      const negCountBars = isNeg ? Math.min(STAT_MAX, -total) : 0;
       row.querySelectorAll('.pips i').forEach((p, i) => {
-        p.className = i < v ? (i < total ? 'on' : 'lost') : i < total ? 'gain' : '';
+        if (i < v) p.className = i < total ? 'on' : 'lost';
+        else if (i < total) p.className = 'gain';
+        else if (isNeg && i < v + negCountBars) p.className = 'neg';
+        else p.className = '';
       });
+
       const pips = row.querySelector('.pips');
       pips.setAttribute('aria-valuenow', v);
-      pips.setAttribute('aria-valuetext', mod ? `${v} punti, ${signed(mod)} da pilota e kart: totale ${total}` : `${v}`);
-      row.querySelector('.stat-name em').textContent = mod ? signed(mod) : '';
-      const extreme = total > STAT_MAX ? 'over' : total < 0 ? 'under' : '';
-      const text = total < 0 ? `−${-total}` : total;
-      row.querySelector('output').textContent = text;
-      row.querySelector('output').className = extreme;
-      const dd = $(`#totals .${k} dd`);
-      dd.innerHTML = `${text}${mod ? `<sup>${signed(mod)}</sup>` : ''}`;
+      const sources = [];
+      if (dMod) sources.push(`${driver.name} ${signed(dMod)}`);
+      if (kMod) sources.push(`${kart.name} ${signed(kMod)}`);
+      pips.setAttribute('aria-valuetext', mod ? `${v} punti, ${signed(mod)} (${sources.join(', ')}): totale ${total}` : `${v}`);
+
+      const modEl = row.querySelector('.stat-name .mod');
+      modEl.textContent = mod ? signed(mod) : '';
+      modEl.className = `mod${mod > 0 ? ' pos' : mod < 0 ? ' neg' : ''}`;
+
+      const srcEl = row.querySelector('.stat-name .stat-src');
+      if (isNeg) {
+        srcEl.textContent = `⚠ Sotto zero (${sources.join(', ')})`;
+        srcEl.className = 'stat-src neg';
+      } else if (mod < 0) {
+        srcEl.textContent = `${sources.join(', ')}`;
+        srcEl.className = 'stat-src neg';
+      } else if (mod > 0) {
+        srcEl.textContent = `${sources.join(', ')}`;
+        srcEl.className = 'stat-src pos';
+      } else {
+        srcEl.textContent = LABEL[k][1];
+        srcEl.className = 'stat-src';
+      }
+
+      const extreme = isOver ? 'over' : isNeg ? 'under' : '';
+      const text = isNeg ? `−${-total}` : total;
+      const out = row.querySelector('output');
+      out.textContent = text;
+      out.className = extreme;
+      out.title = isNeg ? `Punteggio negativo (${sources.join(', ')})` : isOver ? `Oltre il massimo (${sources.join(', ')})` : '';
+
+      const box = $(`#totals .${k}`);
+      box.classList.toggle('is-neg', isNeg);
+      box.classList.toggle('is-over', isOver);
+      const dd = box.querySelector('dd');
+      dd.innerHTML = `${text}${mod ? `<sup class="${mod < 0 ? 'neg' : 'pos'}">${signed(mod)}</sup>` : ''}`;
       dd.className = extreme;
+
       const [minus, plus] = row.querySelectorAll('.step');
       minus.disabled = v === 0;
       plus.disabled = v === STAT_MAX || left === 0;

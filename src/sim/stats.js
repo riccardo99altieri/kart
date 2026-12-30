@@ -3,7 +3,7 @@ import { driverById, kartById } from './roster.js';
 import { clamp, lerp } from './util.js';
 
 // Una build è l'assetto (i 20 punti: weight, speed, accel, drift) più chi guida (`driver`) e su cosa (`kart`).
-export const DEFAULT_BUILD = { weight: 5, speed: 5, accel: 5, drift: 5, driver: 'pilota', kart: 'basico' };
+export const DEFAULT_BUILD = { weight: 0, speed: 0, accel: 0, drift: 0, driver: 'pilota', kart: 'basico' };
 
 export const pointsUsed = (b) => STAT_KEYS.reduce((n, k) => n + b[k], 0);
 
