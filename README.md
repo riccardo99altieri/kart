@@ -4,7 +4,7 @@ Gioco di kart per smartphone, installabile come app. Versione beta: dieci circui
 
 **Per giocare:** https://riccardo99altieri.github.io/kart/
 
-Dal telefono si installa col pulsante "Installa" nella schermata iniziale (su iPhone: Condividi, poi Aggiungi alla schermata Home). Dopo la prima apertura funziona anche senza rete. Su PC si usano frecce (o A/D) per sterzare, Q/E o Shift/↓ per derapare, spazio per lo strumento, B per lanciarlo all'indietro, Esc per la pausa.
+Dal telefono si installa col pulsante "Installa" nella schermata iniziale (su iPhone: Condividi, poi Aggiungi alla schermata Home). Dopo la prima apertura funziona anche senza rete. Su PC si usano frecce (o A/D) per sterzare, Q/E o Shift/↓ per derapare, spazio per lo strumento, B per lanciarlo all'indietro, V per lanciarlo in avanti, Esc per la pausa.
 
 **Controller** (Xbox, PlayStation, Switch…, collegato al PC o al telefono): si comporta come i pulsanti sullo schermo, quindi i kart vanno allo stesso modo. Basta premere un tasto perché il gioco lo riconosca.
 
@@ -12,12 +12,12 @@ Dal telefono si installa col pulsante "Installa" nella schermata iniziale (su iP
 | --- | --- |
 | levetta sinistra (o croce) | frecce normali |
 | grilletto destro tenuto + levetta | frecce DRIFT |
-| grilletto sinistro | strumento (con una levetta in giù: lancio all'indietro) |
+| grilletto sinistro | strumento (con una levetta in giù o in su: lancio indietro o avanti) |
 | uno qualsiasi tra A B X Y | acrobazia |
 | Start | pausa |
 | nei menu: levetta o croce, A, B | spostarsi, scegliere, tornare indietro |
 
-Il pulsante dello strumento si tocca per usarlo; i laser (verde e rosso) si possono anche lanciare all'indietro trascinando il pulsante verso il basso e rilasciando: il rosso, lanciato così, non insegue nessuno e va dritto come un verde. Lo scudo è una bolla che dura 30 secondi e para un colpo (olio, laser, fulmine, ostacoli); lo scudo forte, più raro, dura 60 secondi e ne para due.
+Il pulsante dello strumento si tocca per usarlo; i laser (verde e rosso) si possono anche lanciare all'indietro trascinando il pulsante verso il basso e rilasciando: il rosso, lanciato così, non insegue nessuno e va dritto come un verde. La macchia d'olio con un tocco si butta per terra appena dietro al kart; trascinando il pulsante verso l'alto si lancia in avanti: vola in parabola e si spiaccica una ventina di metri più avanti (da lì in poi ci si può scivolare anche da sé). Lo scudo è una bolla che dura 30 secondi e para un colpo (olio, laser, fulmine, ostacoli); lo scudo forte, più raro, dura 60 secondi e ne para due.
 
 **Prima di correre** si sceglie in tre passi: il personaggio, il kart e l'assetto (20 punti da distribuire, anche partendo da un assetto salvato). Personaggi e kart spostano qualche punto da una statistica all'altra, sempre a somma zero; così una statistica può superare 10 o scendere sotto 0.
 

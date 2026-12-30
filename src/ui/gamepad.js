@@ -1,7 +1,7 @@
 // Controller (Xbox, PlayStation, Switch, da PC o telefono). In gara fa le stesse identiche cose delle dita:
 //   levetta sinistra (o croce)    = freccia della curva normale
 //   levetta + grilletto destro    = freccia DRIFT
-//   grilletto sinistro            = pulsante dello strumento (con una levetta in giù: lancio all'indietro)
+//   grilletto sinistro            = pulsante dello strumento (con una levetta in giù o in su: lancio indietro o avanti)
 //   uno qualsiasi tra A B X Y     = pulsante dell'acrobazia
 //   Start                         = pausa
 // Nei menu: levetta o croce per spostarsi, A per scegliere, B per tornare indietro.
@@ -12,13 +12,13 @@ const $ = (s) => document.querySelector(s);
 const STICK = [0.35, 0.25];
 const TRIGGER = [0.35, 0.2];
 const MOVE = [0.6, 0.4]; // nei menu
-const DOWN = 0.5; // levetta in giù per il lancio all'indietro
+const AIM = 0.5; // levetta in giù o in su per il lancio indietro o avanti
 const REPEAT = [420, 150]; // menu, levetta tenuta: attesa prima di ripetere e poi tra un passo e l'altro (ms)
 const RESULTS_GUARD = 900; // chi martella A all'arrivo non deve saltare la classifica (ms)
 
 const past = (value, was, [on, off]) => value > (was ? off : on);
 
-export const IDLE = Object.freeze({ dir: 0, drift: false, item: false, back: false, trick: false, start: false, ok: false, cancel: false, move: '' });
+export const IDLE = Object.freeze({ dir: 0, drift: false, item: false, back: false, ahead: false, trick: false, start: false, ok: false, cancel: false, move: '' });
 
 /** Traduce lo stato grezzo di un controller in comandi. `was`: i comandi della lettura precedente. */
 export function readPad(gp, was = IDLE) {
@@ -50,7 +50,8 @@ export function readPad(gp, was = IDLE) {
     drift: past(rt, was.drift, TRIGGER),
     item: past(lt, was.item, TRIGGER),
     // più in giù che di lato: sterzando a fondo non si lancia indietro per sbaglio
-    back: (y > DOWN && y > Math.abs(x)) || (standard && axis(3) > DOWN),
+    back: (y > AIM && y > Math.abs(x)) || (standard && axis(3) > AIM),
+    ahead: (-y > AIM && -y > Math.abs(x)) || (standard && axis(3) < -AIM),
     trick: [0, 1, 2, 3].some((i) => button(i) > 0.5),
     start: button(9) > 0.5,
     ok: button(0) > 0.5,
@@ -118,7 +119,7 @@ export class GamepadControls {
     this.stayAwake(racing && this.using, now);
     if (racing) {
       this.menu.scope = null;
-      if (pressed('item')) this.onItem(s.back);
+      if (pressed('item')) this.onItem(s.back, s.ahead);
       if (pressed('trick')) this.onTrick();
       if (pressed('start')) this.onPause();
     } else if (this.using) {

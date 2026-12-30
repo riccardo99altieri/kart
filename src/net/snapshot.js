@@ -29,6 +29,7 @@ const FLIGHT = {
 };
 const THWOMP = ['dropY', 'timer', 'bobT', 'stun'];
 const PATROL = ['x', 'y', 'z', 'a', 'walkT', 'stun'];
+const OIL = ['x', 'y', 'z', 't', 'air', 'vx', 'vz'];
 const LASER = ['x', 'y', 'z', 'a', 'speed', 't', 'dive', 'cruise', 'lu', 'll'];
 
 export const SNAPSHOT = 2; // primo byte del pacchetto
@@ -91,7 +92,7 @@ export function writeSnapshot(race, raceId, tick) {
   for (const [i, t] of cool) { w.u8(i); w.ms(t); }
 
   w.u8(race.oils.length);
-  for (const o of race.oils) { w.u32(o.id); w.i8(o.owner); for (const f of ['x', 'y', 'z', 't']) w.f32(o[f]); }
+  for (const o of race.oils) { w.u32(o.id); w.i8(o.owner); w.u8(o.lob ? 1 : 0); for (const f of OIL) w.f32(o[f] ?? 0); }
 
   w.u8(race.lasers.length);
   for (const l of race.lasers) {
@@ -160,7 +161,11 @@ export function applySnapshot(race, buf) {
   for (let n = r.u8(); n > 0; n--) { const i = r.u8(); race.boxes[i].cool = r.ms(); }
 
   race.oils = [];
-  for (let n = r.u8(); n > 0; n--) race.oils.push({ id: r.u32(), owner: r.i8(), x: r.f32(), y: r.f32(), z: r.f32(), t: r.f32() });
+  for (let n = r.u8(); n > 0; n--) {
+    const o = { id: r.u32(), owner: r.i8(), lob: !!r.u8() };
+    for (const f of OIL) o[f] = r.f32();
+    race.oils.push(o);
+  }
 
   race.lasers = [];
   for (let n = r.u8(); n > 0; n--) {

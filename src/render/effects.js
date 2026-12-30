@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { merge, part, toon } from './geo.js';
+import { createItemMesh } from './itemModels.js';
 import { Bolts, makeDim } from './lightning.js';
 
 const hidden = new THREE.Matrix4().makeScale(0, 0, 0);
@@ -10,6 +11,8 @@ const S = new THREE.Vector3();
 const UP = new THREE.Vector3(0, 1, 0);
 const C = new THREE.Color();
 const C3 = new THREE.Vector3();
+const SPOT = new THREE.Vector3(), FWD = new THREE.Vector3(), OVER = new THREE.Vector3(), WORLD = new THREE.Vector3();
+const HELD = new THREE.Quaternion(), WORLD_Q = new THREE.Quaternion();
 
 /** Particelle in un'unica mesh istanziata: una sola chiamata di disegno per tipo. */
 class Particles {
@@ -55,7 +58,14 @@ class Particles {
 
 export const LASER_COLOR = { green: '#2dff6a', red: '#ff2d4a', blue: '#2f8bff' };
 
-const OIL_H = 1.0; // altezza della macchia d'olio al centro (m)
+const OIL_H = 1.0; // altezza della macchia d'olio al centro (m), prima di rimpicciolirla
+const OIL_SIZE = [0.72, 0.85, 0.72]; // quanto è grande davvero: larghezza e altezza
+// La macchia lasciata dietro, in secondi da quando si usa: l'ampolla lascia la mano, vola fino a terra e si spiaccica.
+// La propria resta un attimo lì, appena dietro al kart, e solo dopo scivola via verso il suo posto vero: lasciata
+// subito dov'è uscirebbe dall'inquadratura in un decimo di secondo e sembrerebbe sparire.
+const OIL_TOSS = { release: 0.12, land: 0.42, stay: 1.05, gone: 1.35 };
+const OIL_LAND_OTHERS = 0.25; // le altre si vedono per quello che sono: subito al loro posto
+const OIL_NEAR = 1.45; // metri dietro al centro del proprio kart dove si spiaccica
 
 // fulmine dal cielo sul kart colpito, e archi che girano attorno a chi è rimpicciolito
 const BOLT_H = 46; // altezza da cui cala
@@ -105,6 +115,7 @@ export class Effects {
     const g = this.group;
     this.smoke = new Particles(g, new THREE.IcosahedronGeometry(1, 0), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.42, depthWrite: false }), 220);
     this.sparks = new Particles(g, new THREE.OctahedronGeometry(1, 0), new THREE.MeshBasicMaterial({ blending: THREE.AdditiveBlending, transparent: true, depthWrite: false }), 320);
+    this.drops = new Particles(g, new THREE.IcosahedronGeometry(1, 0), new THREE.MeshBasicMaterial(), 160); // gocce d'olio, piene
 
     // sgommate: rettangoli scuri a terra, riusati a rotazione
     const mark = new THREE.PlaneGeometry(0.26, 1).rotateX(-Math.PI / 2);
@@ -409,7 +420,113 @@ export class Effects {
       blob(0.42, '#3a2580', [0.12, H - SINK + 0.1, -0.05], [1, 1.35, 1]), // la goccia in cima
       blob(0.2, '#c9b8ff', [-0.2, H - SINK + 0.28, -0.22], [1.2, 0.7, 0.8]), // riflesso lucido
       blob(0.13, '#19b5c9', [-0.62, H * 0.62 - SINK, -0.5], [1.3, 0.6, 0.9]), // riflesso azzurro sul fianco
-    ]);
+    ]).scale(...OIL_SIZE);
+  }
+
+  /** La macchia (per terra) e l'ampolla (finché è in aria). */
+  makeOilDrop() {
+    const grp = new THREE.Group();
+    const pool = new THREE.Mesh(this.oilGeo, this.oilMat ??= toon());
+    const flask = createItemMesh('oil');
+    grp.add(pool, flask);
+    grp.userData = { pool, flask };
+    return grp;
+  }
+
+  /**
+   * Lasciata dietro, l'ampolla parte dalla mano e si spiaccica sulla strada; lanciata avanti, vola roteando
+   * (la posizione la dà la simulazione). Toccata terra la pozza si allarga di colpo, schizza gocce e un anello.
+   */
+  placeOil(m, o) {
+    const { pool, flask } = m.userData;
+    m.position.set(o.x, o.y ?? 0, o.z);
+    m.userData.on ??= this.onLoop(o) ?? 0;
+    if (m.userData.on) this.stick(m, m.userData.on, o.id);
+    else m.rotation.set(0, o.id, 0);
+
+    // `who`: chi l'ha appena buttata; `mine`: sono io, e la macchia la accompagno finché non si è vista bene
+    const who = !o.lob && o.t < OIL_TOSS.gone ? this.thrower?.(o.owner) : null;
+    const mine = !!who?.mine;
+    const land = o.lob ? 0 : mine ? OIL_TOSS.land : OIL_LAND_OTHERS;
+    const since = o.t - land; // secondi da quando ha toccato terra
+    const air = o.air > 0 || since < 0;
+    flask.visible = air && (o.air > 0 || o.t >= OIL_TOSS.release);
+    pool.visible = !air;
+
+    WORLD.copy(m.position);
+    WORLD_Q.copy(m.quaternion);
+    if (mine) this.besideKart(who, o.t - land); // SPOT e HELD: il punto appena dietro al mio kart
+    else {
+      SPOT.copy(WORLD);
+      HELD.copy(WORLD_Q);
+    }
+
+    if (air) {
+      flask.position.set(0, 0, 0);
+      flask.rotation.set(o.t * 14, 0, o.t * 5);
+      flask.scale.setScalar(4.2);
+      if (o.air > 0) {
+        if (Math.random() < 0.8) this.drops.add(o.x, o.y, o.z, { size: 0.14, life: 0.25, g: 9, floor: o.y - 4, color: '#4b2f8f' });
+        return;
+      }
+      const u = Math.max(0, (o.t - OIL_TOSS.release) / (land - OIL_TOSS.release));
+      m.quaternion.identity();
+      if (who) {
+        // dalla mano, con una bella parabola; cresce in volo per leggersi bene
+        const { root } = who.view;
+        m.userData.from ??= who.view.handPos(new THREE.Vector3()).sub(root.position);
+        m.position.copy(root.position).add(m.userData.from).lerp(SPOT, u).addScaledVector(OVER.set(0, 1, 0).applyQuaternion(root.quaternion), 3 * u * (1 - u));
+        flask.scale.setScalar(1.4 + 1.2 * u);
+      } else m.position.copy(SPOT).y += 1.5 * (1 - u * u);
+      return;
+    }
+
+    let near = 0; // 1 = è la mia, appena buttata: schiacciata e più stretta, o coprirebbe il kart
+    if (mine) {
+      // resta lì un attimo, poi il kart la lascia indietro
+      const w = Math.max(0, (o.t - OIL_TOSS.stay) / (OIL_TOSS.gone - OIL_TOSS.stay)) ** 2;
+      near = 1 - Math.min(1, w);
+      m.position.copy(SPOT).lerp(WORLD, w);
+      m.quaternion.copy(HELD).slerp(WORLD_Q, w);
+    }
+    if (!m.userData.splashed) {
+      m.userData.splashed = true;
+      if (since < 0.3) this.splash(m, mine ? who.kart : null);
+    }
+    // si allarga schiacciata, rimbalza un attimo, poi respira appena
+    const grow = Math.min(1, 0.35 + since * 7);
+    const bounce = since < 0.6 ? Math.sin(since * 17) * Math.exp(-since * 7) * 0.45 : 0;
+    const rise = Math.min(1, 0.3 + since * 4);
+    const wide = grow * (1 - bounce * 0.55) * (1 - 0.22 * near);
+    pool.scale.set(wide, grow * rise * (1 + bounce + 0.025 * Math.sin(this.t * 3 + o.id)) * (1 - 0.62 * near), wide);
+  }
+
+  /** Il punto sulla strada appena dietro al proprio kart, al centro dell'inquadratura (in `SPOT` e `HELD`). */
+  besideKart({ view, kart }, since) {
+    const { root } = view;
+    OVER.set(0, 1, 0).applyQuaternion(root.quaternion);
+    // "dietro" è verso la telecamera, non dove punta il muso: così in derapata non finisce di lato
+    this.camera.getWorldDirection(FWD).addScaledVector(OVER, -FWD.dot(OVER)).normalize();
+    const slip = 0.4 * Math.max(0, Math.min(1, since / (OIL_TOSS.stay - OIL_TOSS.land)));
+    SPOT.copy(root.position).addScaledVector(FWD, -(OIL_NEAR + slip));
+    if (kart.flight?.kind !== 'loop') SPOT.y -= kart.y; // in salto la macchia va comunque per terra
+    SPOT.y += 0.04;
+    HELD.copy(root.quaternion);
+  }
+
+  /** `k`: kart che la sta accompagnando; schizzi e anello vanno con lui. */
+  splash(m, k) {
+    const { x, y, z } = m.position;
+    const cx = k ? Math.sin(k.mh) * k.v : 0, cz = k ? Math.cos(k.mh) * k.v : 0;
+    for (let i = 0; i < 18; i++) {
+      const a = (i / 18) * 6.28 + Math.random() * 0.3, v = 2.5 + Math.random() * 3;
+      this.drops.add(x, y + 0.3, z, {
+        floor: y + 0.05, vx: cx + Math.cos(a) * v, vz: cz + Math.sin(a) * v, vy: 3 + Math.random() * 4,
+        g: 17, size: (k ? 0.06 : 0.14) + Math.random() * (k ? 0.07 : 0.14), life: 0.4 + Math.random() * 0.25, color: i % 4 ? '#4b2f8f' : '#19b5c9',
+      });
+    }
+    this.ring(x, z, k ? 1.6 : 3, '#c9b8ff', y + 0.12);
+    if (k) this.rings.at(-1).follow = m;
   }
 
   skid(key, x, y, z) {
@@ -581,16 +698,7 @@ export class Effects {
     });
     if (this.boxGlass) this.boxGlass.instanceMatrix.needsUpdate = this.boxMark.instanceMatrix.needsUpdate = true;
 
-    this.sync(this.oils, race.oils, () => new THREE.Mesh(this.oilGeo, this.oilMat ??= toon()), (m, o) => {
-      // quando cade si schiaccia e rimbalza un attimo, poi resta lì a respirare appena
-      const grow = Math.min(1, 0.3 + o.t * 4);
-      const bounce = o.t < 0.7 ? Math.sin(o.t * 15) * Math.exp(-o.t * 6) * 0.3 : 0;
-      m.position.set(o.x, o.y ?? 0, o.z);
-      m.userData.on ??= this.onLoop(o) ?? 0;
-      if (m.userData.on) this.stick(m, m.userData.on, o.id);
-      else m.rotation.y = o.id;
-      m.scale.set(grow * (1 - bounce * 0.4), grow * (1 + bounce + 0.025 * Math.sin(t * 3 + o.id)), grow * (1 - bounce * 0.4));
-    });
+    this.sync(this.oils, race.oils, () => this.makeOilDrop(), (m, o) => this.placeOil(m, o));
 
     this.sync(this.lasers, race.lasers, (l) => {
       const color = LASER_COLOR[l.type];
@@ -682,6 +790,7 @@ export class Effects {
         r.m.material.dispose();
         return false;
       }
+      if (r.follow) r.m.position.copy(r.follow.position).y += 0.12;
       r.m.scale.setScalar(r.radius * (0.2 + 0.8 * Math.sqrt(u)));
       r.m.material.opacity = 1 - u;
       return true;
@@ -689,6 +798,7 @@ export class Effects {
 
     this.smoke.update(dt);
     this.sparks.update(dt);
+    this.drops.update(dt);
   }
 
   /** Il piano dell'anello sotto a un punto, se quel punto ci sta sopra. */

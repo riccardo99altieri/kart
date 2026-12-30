@@ -639,7 +639,15 @@ body:not([data-mode='online']) :is([data-go='leave'], [data-go='lobby']), [data-
 @keyframes pull-hint { from { translate: 0 -3px; } to { translate: 0 3px; } }
 #item-icon { display: block; transition: rotate .12s; }
 #item.pulled { background: var(--sun); border-color: var(--cream); box-shadow: 0 0 0 4px var(--ink), 0 0 22px rgb(255 210 31 / .7); }
-#item.pulled #item-icon { rotate: 180deg; } /* l'icona si capovolge: parte all'indietro */
+#item.pulled:not(.ahead) #item-icon { rotate: 180deg; } /* l'icona si capovolge: parte all'indietro */
+#item.ahead #item-icon { scale: 1.18; }
+/* la macchia d'olio si lancia anche in avanti: la freccetta sta sopra il pulsante */
+#item.liftable::before {
+  content: ''; position: absolute; left: 50%; top: -17px; width: 13px; height: 13px; margin-left: -9px;
+  border-left: 5px solid var(--cream); border-top: 5px solid var(--cream); border-radius: 3px 0 0 0; rotate: 45deg;
+  filter: drop-shadow(2px 2px 0 var(--ink)); animation: pull-hint .9s ease-in-out infinite alternate;
+}
+.pulling.liftable::before { animation: none; opacity: .4; }
 #item-count { position: absolute; right: -6px; bottom: -6px; font: 400 28px/1 var(--title); color: var(--sun); -webkit-text-stroke: 6px var(--ink); paint-order: stroke fill; }
 
 /* ruote: fuori drift torna fluido al centro; in derapata mostra la carica e la zona centrale per uscire */

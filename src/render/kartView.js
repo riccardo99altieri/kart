@@ -234,11 +234,11 @@ export class KartView {
     return this.handMount.getWorldPosition(out);
   }
 
-  /** Avvia l'animazione di lancio/uso dello strumento; `back`: lo lancia all'indietro. */
-  playUse(type, back = false) {
+  /** Avvia l'animazione di lancio/uso dello strumento; `back` o `ahead`: lo lancia all'indietro o in avanti. */
+  playUse(type, back = false, ahead = false) {
     this.useAnim = {
       type,
-      style: back ? 'back' : (ITEM_USE_STYLE[type] ?? 'up'),
+      style: back ? 'back' : ahead ? 'forward' : (ITEM_USE_STYLE[type] ?? 'up'),
       t: 0,
       dur: 0.42,
       releaseAt: 0.13,

@@ -7,8 +7,9 @@ import { clamp, lerp, wrapAngle } from './util.js';
 // Peso di estrazione lungo la classifica: [primo, metà gruppo, ultimo].
 // I "tripli" sono voci a parte, così si regolano da soli.
 // `back`: si può anche lanciare all'indietro (trascinando il pulsante verso il basso).
+// `ahead`: si può anche lanciare in avanti (trascinando il pulsante verso l'alto).
 export const ITEMS = {
-  oil: { name: "Macchia d'olio", triple: true, odds: [34, 8, 0], odds3: [12, 6, 0] },
+  oil: { name: "Macchia d'olio", triple: true, ahead: true, odds: [34, 8, 0], odds3: [12, 6, 0] },
   green: { name: 'Laser verde', triple: true, back: true, odds: [28, 13, 2], odds3: [6, 8, 3] },
   red: { name: 'Laser rosso', triple: true, back: true, odds: [0, 17, 6], odds3: [0, 6, 9] },
   blue: { name: 'Laser blu', triple: true, odds: [0, 2, 5], odds3: [0, 0, 1.5] },
@@ -48,15 +49,22 @@ const front = (k, d) => ({ x: k.x + Math.sin(k.h) * d, z: k.z + Math.cos(k.h) * 
 /** Lo strumento in mano si può lanciare anche all'indietro? */
 export const canThrowBack = (item) => !!item && !!ITEMS[item.type]?.back;
 
-/** Usa un'unità dello strumento in mano; `back`: lanciala all'indietro (se si può, altrimenti si usa normalmente). */
-export function useItem(race, k, back = false) {
+/** Lo strumento in mano si può lanciare anche in avanti, invece di usarlo come sempre? */
+export const canThrowAhead = (item) => !!item && !!ITEMS[item.type]?.ahead;
+
+/**
+ * Usa un'unità dello strumento in mano; `back` o `ahead`: lanciala all'indietro o in avanti
+ * (se si può, altrimenti si usa normalmente).
+ */
+export function useItem(race, k, back = false, ahead = false) {
   if (!k.item || k.roulette > 0 || k.spin > 0 || k.plane > 0 || k.finish) return false;
   const type = k.item.type;
   // sparati dal cannone o in caduta dal ponte: aereo e molle aspettano l'atterraggio
   if (k.flight && (type === 'spring' || (type === 'plane' && k.flight.kind !== 'loop'))) return false;
   back = back && canThrowBack(k.item);
-  (back ? BACK : USE)[type](race, k);
-  race.emit({ type: 'use', kart: k.id, item: type, back });
+  ahead = ahead && canThrowAhead(k.item);
+  (back ? BACK : ahead ? AHEAD : USE)[type](race, k);
+  race.emit({ type: 'use', kart: k.id, item: type, back, ahead });
   if (--k.item.count <= 0) k.item = null;
   return true;
 }
@@ -81,13 +89,11 @@ const USE = {
     if (k.flight?.kind === 'loop') {
       // sull'anello la macchia resta attaccata alla strada, anche a testa in giù
       const q = race.track.loop.at(k.flight.u - 2.8, k.flight.lat, 0.02);
-      race.oils.push({ id: race.nextId++, owner: k.id, x: q.x, y: q.y, z: q.z, t: 0 });
-      if (race.oils.length > 30) race.oils.shift();
+      addOil(race, k, q);
       return;
     }
     if (race.track.wallDist(p.x, p.z, k.cut) > -0.5) Object.assign(p, { x: k.x, z: k.z });
-    race.oils.push({ id: race.nextId++, owner: k.id, x: p.x, y: k.gy + 0.02, z: p.z, t: 0 });
-    if (race.oils.length > 30) race.oils.shift();
+    addOil(race, k, { x: p.x, y: k.gy + 0.02, z: p.z });
   },
   green: (race, k) => laser(race, k, 'green', ITEM.greenSpeed, { bounces: 0 }),
   red(race, k) {
@@ -139,6 +145,40 @@ const BACK = {
   red: (race, k) => laser(race, k, 'red', ITEM.greenSpeed, { target: -1, straight: true, bounces: 0 }, true),
 };
 
+/** `air`: secondi di volo che restano (0 = per terra). `lob`: lanciata in avanti. */
+function addOil(race, k, { x, y, z }, more) {
+  race.oils.push({ id: race.nextId++, owner: k.id, x, y, z, t: 0, air: 0, vx: 0, vz: 0, lob: false, ...more });
+  if (race.oils.length > 30) race.oils.shift();
+}
+
+/** Lanci in avanti: la macchia parte davanti al muso, fa una parabola e si spiaccica sulla strada. */
+const AHEAD = {
+  oil(race, k) {
+    const loop = race.track.loop;
+    if (k.flight?.kind === 'loop') {
+      // sull'anello niente parabola: si attacca più avanti, o appena dopo l'uscita
+      const u = k.flight.u + 16, lat = k.flight.lat;
+      let q;
+      if (u < loop.len) q = loop.at(u, lat, 0.02);
+      else {
+        const e = loop.exit, fx = Math.sin(loop.a), fz = Math.cos(loop.a), past = u - loop.len;
+        q = { x: e.x + fx * past - fz * lat, y: e.y + 0.02, z: e.z + fz * past + fx * lat };
+      }
+      addOil(race, k, q, { lob: true });
+      return;
+    }
+    const p = front(k, 1.5), v = Math.max(0, k.v) + ITEM.oilThrow.speed;
+    const air = ITEM.oilThrow.t;
+    addOil(race, k, { x: p.x, y: k.gy + oilHeight({ air }), z: p.z }, { air, vx: Math.sin(k.h) * v, vz: Math.cos(k.h) * v, lob: true, idx: k.idx });
+  },
+};
+
+/** Quanto sta sopra la strada una macchia in volo: parte dalla mano del pilota e finisce a terra. */
+export function oilHeight({ air }) {
+  const left = air / ITEM.oilThrow.t, u = 1 - left;
+  return left * 1.1 + 4 * u * left * ITEM.oilThrow.height;
+}
+
 /** Il blu cerca il primo; se è chi l'ha lanciato a essere primo, il secondo. */
 function blueTarget(race, owner) {
   const t = race.order.find((o) => o.id !== owner && !o.finish);
@@ -188,11 +228,15 @@ export function stepItems(race, dt) {
   // macchie d'olio
   for (const o of race.oils) {
     o.t += dt;
+    if (o.air > 0) {
+      flyOil(race, o, dt);
+      continue;
+    }
     if (o.t > ITEM.oilLife) o.dead = true;
     for (const k of karts) {
-      if (o.dead || k.y > 0.6 || (o.owner === k.id && o.t < 0.6)) continue;
+      if (o.dead || k.y > 0.6 || (o.owner === k.id && o.t < (o.lob ? ITEM.oilThrow.safe : 0.6))) continue;
       if (track.loop && Math.abs(k.gy + k.y - (o.y ?? 0)) > 2.2) continue; // la strada passa anche sopra e sotto
-      if ((k.x - o.x) ** 2 + (k.z - o.z) ** 2 < 4) {
+      if ((k.x - o.x) ** 2 + (k.z - o.z) ** 2 < ITEM.oilRadius ** 2) {
         o.dead = true;
         hitKart(k, emit, karts[o.owner], 'oil');
       }
@@ -202,6 +246,79 @@ export function stepItems(race, dt) {
   for (const l of race.lasers) stepLaser(race, l, dt);
   race.oils = race.oils.filter((o) => !o.dead);
   race.lasers = race.lasers.filter((l) => !l.dead);
+}
+
+/**
+ * Quota della strada sotto a una cosa che vola (laser o macchia lanciata), a partire da quella dove stava (`y`);
+ * `loc` è il punto della pista più vicino, `gap` dice se lì c'è il vuoto.
+ */
+function roadUnder(track, o, y) {
+  const loc = track.locate(o.x, o.z, o.idx ?? -1, true, track.layers ? y : undefined);
+  o.idx = loc.i;
+  const gap = !!track.hasVoid && !track.surface(o.x, o.z, loc.s, loc.lat, loc.cut);
+  let road = track.pipeAt && loc.cut >= 0 ? track.pipeAt(o.x, o.z).y : loc.cut >= 0 ? track.cutAt(loc.cut).y : track.heightAt(loc.s, loc.lat);
+  road += track.rampAt?.(o.x, o.z, road)?.lift ?? 0; // sale sulle rampe come un kart
+  return { loc, gap, y: road };
+}
+
+/** Muri e barriere a distanza minore di `r`: di quanto spostare `o` e in che direzione (null se è libero). */
+function obstacleAt(track, o, loc, y, r) {
+  let hit = null;
+  const s = loc ? loc.s : (track.hasWallAt ? track.locate(o.x, o.z, o.idx).s : 0);
+  const cut = loc ? loc.cut : -1;
+  if (!track.noWalls && (!track.hasWallAt || track.hasWallAt(s, loc?.lat, cut))) {
+    const d = track.wallDist(o.x, o.z, cut);
+    if (d > -r) hit = { n: track.wallNormal(o.x, o.z, cut), depth: d + r };
+  }
+  for (const b of track.barriers) {
+    if (b.broken > 0) continue;
+    const q = segDist(o.x, o.z, b.a, b.b);
+    const pen = b.r + r - q.d;
+    if (pen > 0 && b.y0 !== undefined) {
+      const base = b.y0 + ((b.y1 ?? b.y0) - b.y0) * q.t;
+      if (y < base - 0.8 || y > base + b.h + 0.8) continue; // barriera a un'altra quota
+    }
+    if (pen > 0) hit = { n: { x: (o.x - q.px) / (q.d || 1), z: (o.z - q.pz) / (q.d || 1) }, depth: pen };
+  }
+  return hit;
+}
+
+/** La macchia in volo: va dritta, si ferma contro i muri, prende chi trova ad altezza di kart e poi si posa. */
+function flyOil(race, o, dt) {
+  const { track, karts, emit } = race;
+  let ground = o.y - oilHeight(o);
+  o.air = Math.max(0, o.air - dt);
+  o.x += o.vx * dt;
+  o.z += o.vz * dt;
+  let under = null;
+  if (!track.flat) {
+    under = roadUnder(track, o, ground);
+    ground = under.y;
+  }
+  const wall = obstacleAt(track, o, under?.loc, ground + 0.6, 1);
+  if (wall) {
+    // cade ai piedi del muro
+    o.x += wall.n.x * wall.depth;
+    o.z += wall.n.z * wall.depth;
+    o.vx = o.vz = 0;
+  }
+  const height = oilHeight(o);
+  o.y = ground + height;
+  if (height < 1.8) {
+    for (const k of karts) {
+      if (o.dead || o.owner === k.id || Math.abs(k.gy + k.y - o.y) > 2) continue;
+      if ((k.x - o.x) ** 2 + (k.z - o.z) ** 2 > (ITEM.oilRadius + 0.3) ** 2) continue;
+      o.dead = true;
+      hitKart(k, emit, karts[o.owner], 'oil');
+    }
+  }
+  if (o.air > 0 || o.dead) return;
+  if (under?.gap) {
+    o.dead = true; // finita nel vuoto
+    return;
+  }
+  o.y = ground + 0.02;
+  o.t = 0; // la vita della macchia comincia quando tocca terra
 }
 
 function burst(race, l) {
@@ -223,38 +340,15 @@ function stepLaser(race, l, dt) {
   let loc = null;
   if (!track.flat) {
     // il laser segue la strada su e giù; sopra il vuoto si perde
-    loc = track.locate(l.x, l.z, l.idx, true, track.layers ? l.y - 0.6 : undefined);
-    l.idx = loc.i;
-    if (track.hasVoid && !track.surface(l.x, l.z, loc.s, loc.lat, loc.cut)) return burst(race, l);
-    l.y = (track.pipeAt && loc.cut >= 0 ? track.pipeAt(l.x, l.z).y : loc.cut >= 0 ? track.cutAt(loc.cut).y : track.heightAt(loc.s, loc.lat)) + 0.6;
-    l.y += track.rampAt?.(l.x, l.z, l.y - 0.6)?.lift ?? 0; // sale sulle rampe come un kart
+    const under = roadUnder(track, l, l.y - 0.6);
+    if (under.gap) return burst(race, l);
+    loc = under.loc;
+    l.y = under.y + 0.6;
   }
 
-  // muri e barriere
-  let n = null, depth = 0;
-  const laserS = loc ? loc.s : (track.hasWallAt ? track.locate(l.x, l.z, l.idx).s : 0);
-  const lcut = loc ? loc.cut : -1;
-  if (!track.noWalls && (!track.hasWallAt || track.hasWallAt(laserS, loc?.lat, lcut))) {
-    const d = track.wallDist(l.x, l.z, lcut);
-    if (d > -0.35) {
-      n = track.wallNormal(l.x, l.z, lcut);
-      depth = d + 0.35;
-    }
-  }
-  for (const b of track.barriers) {
-    if (b.broken > 0) continue;
-    const q = segDist(l.x, l.z, b.a, b.b);
-    const pen = b.r + 0.35 - q.d;
-    if (pen > 0 && b.y0 !== undefined) {
-      const base = b.y0 + ((b.y1 ?? b.y0) - b.y0) * q.t;
-      if (l.y < base - 0.8 || l.y > base + b.h + 0.8) continue; // barriera a un'altra quota
-    }
-    if (pen > 0) {
-      n = { x: (l.x - q.px) / (q.d || 1), z: (l.z - q.pz) / (q.d || 1) };
-      depth = pen;
-    }
-  }
-  if (n) {
+  const wall = obstacleAt(track, l, loc, l.y, 0.35);
+  if (wall) {
+    const { n, depth } = wall;
     if (homing || l.bounces >= ITEM.greenBounces) return burst(race, l);
     l.x += n.x * depth;
     l.z += n.z * depth;
@@ -270,7 +364,7 @@ function stepLaser(race, l, dt) {
 
   // l'olio brucia e ferma il laser: è la difesa di chi sta davanti
   for (const o of race.oils) {
-    if (!o.dead && (o.x - l.x) ** 2 + (o.z - l.z) ** 2 < 2.2) {
+    if (!o.dead && !o.air && (o.x - l.x) ** 2 + (o.z - l.z) ** 2 < 1.6) {
       o.dead = true;
       return burst(race, l);
     }
@@ -326,7 +420,7 @@ function loopLaser(race, l, homing, dt) {
   Object.assign(l, { x: p.x, y: p.y, z: p.z });
   if (l.t > (homing ? ITEM.redLife : ITEM.greenLife)) return burst(race, l), true;
   for (const o of race.oils) {
-    if (!o.dead && (o.x - l.x) ** 2 + (o.y - l.y) ** 2 + (o.z - l.z) ** 2 < 2.6) {
+    if (!o.dead && !o.air && (o.x - l.x) ** 2 + (o.y - l.y) ** 2 + (o.z - l.z) ** 2 < 2) {
       o.dead = true;
       return burst(race, l), true;
     }

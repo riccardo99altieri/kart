@@ -20,13 +20,13 @@ const ERR_MAX = 9; // oltre questi metri si salta e basta
 
 export const NO_INPUT = { dir: 0, drift: false, item: 0, trick: false };
 
-/** Comandi di un pilota per un passo. `item`: 0 niente, 1 usa lo strumento, 2 lancialo all'indietro. */
+/** Comandi di un pilota per un passo. `item`: 0 niente, 1 usa lo strumento, 2 lancialo all'indietro, 3 in avanti. */
 export function applyInput(race, k, { dir, drift, item, trick }) {
   k.dir = dir;
   k.driftCmd = drift;
   if (race.time < 0) return aimBeforeStart(k);
   if (race.time === 0) return;
-  if (item) useItem(race, k, item === 2);
+  if (item) useItem(race, k, item === 2, item === 3);
   if (trick) requestTrick(k);
 }
 
@@ -40,7 +40,7 @@ function aimBeforeStart(k) {
 }
 
 const pack = ({ dir, drift, item, trick }) => (dir + 1) | (drift ? 4 : 0) | (item << 3) | (trick ? 32 : 0);
-const unpack = (b) => ({ dir: Math.min(1, (b & 3) - 1), drift: !!(b & 4), item: Math.min(2, (b >> 3) & 3), trick: !!(b & 32) });
+const unpack = (b) => ({ dir: Math.min(1, (b & 3) - 1), drift: !!(b & 4), item: (b >> 3) & 3, trick: !!(b & 32) });
 
 /** Tutti i comandi non ancora confermati: se un pacchetto si perde, il prossimo li contiene di nuovo. */
 export function writeInputs(raceId, pending) {

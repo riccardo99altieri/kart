@@ -23,7 +23,7 @@ import { GpMenu, starRow } from './ui/gpMenu.js';
 import { formatTime, Hud } from './ui/hud.js';
 import { medalIcon, UI } from './ui/icons.js';
 import { bindItemButton, Input } from './ui/input.js';
-import { canThrowBack } from './sim/items.js';
+import { canThrowAhead, canThrowBack } from './sim/items.js';
 import { setupInstall } from './ui/install.js';
 import { Online, takeInvite } from './ui/online.js';
 import { store } from './ui/store.js';
@@ -43,8 +43,9 @@ const trackFor = (id) => {
   return built.get(id);
 };
 const input = new Input($('#pad'), {
-  onItem: () => fire(false),
-  onItemBack: () => fire(true),
+  onItem: () => fire(),
+  onItemBack: () => fire('back'),
+  onItemAhead: () => fire('ahead'),
   onTrick: doTrick,
   onPause: () => pause(!game?.paused),
   zones: { turnL: $('#arrow-l'), driftL: $('#drift-l'), turnR: $('#arrow-r'), driftR: $('#drift-r') },
@@ -53,7 +54,7 @@ let game = null; // gara in corso, null = home o garage
 const pad = new GamepadControls({
   input,
   racing: () => !!game && !game.paused && !game.over,
-  onItem: fire,
+  onItem: (back, ahead) => fire(back ? 'back' : ahead ? 'ahead' : ''),
   onTrick: doTrick,
   onPause: () => pause(true),
   onConnect: () => toast('Controller collegato'),
@@ -346,9 +347,9 @@ function pause(on) {
   $('#paused').classList.toggle('on', on);
 }
 
-/** `back`: lancia lo strumento all'indietro (solo quelli che si possono lanciare così). */
-function fire(back = false) {
-  if (game && !game.paused && game.race.time > 0) game.item = back ? 2 : 1;
+/** `aim`: 'back' o 'ahead' lanciano lo strumento indietro o avanti (solo quelli che si possono lanciare così). */
+function fire(aim = '') {
+  if (game && !game.paused && game.race.time > 0) game.item = aim === 'back' ? 2 : aim === 'ahead' ? 3 : 1;
 }
 
 function doTrick() {
@@ -528,7 +529,10 @@ async function goFullscreen() {
 
 $('#trick').addEventListener('pointerdown', (e) => { e.preventDefault(); doTrick(); });
 bindItemButton($('#item'), {
-  canPull: () => !!game && !game.paused && !game.me.ai && game.me.roulette <= 0 && canThrowBack(game.me.item),
+  canPull: () => {
+    if (!game || game.paused || game.me.ai || game.me.roulette > 0) return '';
+    return canThrowBack(game.me.item) ? 'back' : canThrowAhead(game.me.item) ? 'ahead' : '';
+  },
   onFire: fire,
 });
 $('#pause').addEventListener('click', () => pause(true));

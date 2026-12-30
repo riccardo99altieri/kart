@@ -72,6 +72,10 @@ export const ITEM = {
   roulette: 1.1,
   boxRespawn: 3,
   oilLife: 45,
+  oilRadius: 1.6, // chi passa a meno di così dal centro della macchia va in testacoda
+  // lancio in avanti: si aggiunge `speed` a quella del kart, vola per `t` secondi fino a `height` metri di campata;
+  // chi l'ha lanciata ci passa sopra indenne per `safe` secondi da quando tocca terra (poi vale anche per lui)
+  oilThrow: { speed: 20, t: 0.8, height: 2.6, safe: 1.5 },
   greenSpeed: 64,
   greenLife: 5,
   greenBounces: 7,

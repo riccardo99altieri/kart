@@ -1,5 +1,5 @@
 import { DRIFT, ITEM } from '../sim/config.js';
-import { canThrowBack, ITEMS } from '../sim/items.js';
+import { canThrowAhead, canThrowBack, ITEMS } from '../sim/items.js';
 import { canCueTrick } from '../sim/kart.js';
 import { wrapAngle } from '../sim/util.js';
 import { ICONS } from './icons.js';
@@ -182,6 +182,7 @@ export class Hud {
       this.toldItem = true;
       const t = this.me.item?.type;
       if (canThrowBack(this.me.item)) this.hint(byHand('Tocca il pulsante per lanciare avanti, trascinalo in basso per lanciare indietro', 'Grilletto sinistro per lanciare avanti; con la levetta in giù lanci indietro'), 6);
+      else if (canThrowAhead(this.me.item)) this.hint(byHand('Tocca il pulsante per lasciare la macchia, trascinalo in su per lanciarla avanti', 'Grilletto sinistro per lasciare la macchia; con la levetta in su la lanci avanti'), 6);
       else if (t === 'shield' || t === 'shield2') this.hint(byHand('Tocca il pulsante: la bolla ti protegge finché non vieni colpito', 'Premi il grilletto sinistro: la bolla ti protegge finché non vieni colpito'), 5);
       else this.hint(byHand('Tocca il pulsante a destra per usare lo strumento', 'Premi il grilletto sinistro per usare lo strumento'), 4);
     } else if (mine && e.type === 'trick' && !this.toldTrick && this.lesson < 90 && this.hintT <= 0) {
@@ -219,6 +220,7 @@ export class Hud {
     set(el.item, '.ready', !!me.item && me.roulette <= 0);
     set(el.item, '.rolling', me.roulette > 0);
     set(el.item, '.pullable', !me.ai && me.roulette <= 0 && canThrowBack(me.item)); // freccetta: si può trascinare in basso
+    set(el.item, '.liftable', !me.ai && me.roulette <= 0 && canThrowAhead(me.item)); // freccetta sopra: si può trascinare in alto
     set(el.trick, '.ready', !me.ai && canCueTrick(me, race.track));
     set(el.trick, '.active', !!me.tricking);
 

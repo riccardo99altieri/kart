@@ -266,6 +266,58 @@ test('laser blu: solo il primo, sorvolando gli altri', () => {
   assert.deepEqual(ev.filter((e) => e.type === 'hit').map((e) => e.kart), [order[0].id]);
 });
 
+test('olio lanciato in avanti: vola, si posa ben davanti al kart e resta lì', () => {
+  const race = lineUp(1);
+  const k = race.karts[0];
+  const from = { x: k.x, z: k.z };
+  k.item = { type: 'oil', count: 1 };
+  assert.ok(useItem(race, k, false, true));
+  const o = race.oils[0];
+  assert.ok(o.air > 0 && o.lob);
+  run(race, ITEM.oilThrow.t + 0.1, () => { k.v = 0; });
+  assert.equal(o.air, 0);
+  const d = Math.hypot(o.x - from.x, o.z - from.z);
+  assert.ok(d > 12 && d < 22, `caduta a ${d.toFixed(1)} m`);
+  assert.ok(Math.abs(o.y - 0.02) < 0.3, `quota ${o.y}`);
+  assert.equal(race.oils.length, 1);
+});
+
+test('olio lanciato in avanti: prende chi sta davanti, non chi l\'ha lanciato mentre ci passa', () => {
+  const race = lineUp(2, 16);
+  const [first, second] = race.order;
+  second.item = { type: 'oil', count: 1 };
+  assert.ok(useItem(race, second, false, true));
+  run(race, 1.5, () => { first.v = second.v = 0.01; });
+  assert.equal(first.stats.hits, 1);
+
+  const solo = lineUp(1);
+  const k = solo.karts[0];
+  k.item = { type: 'oil', count: 1 };
+  useItem(solo, k, false, true);
+  run(solo, 1.6, () => { k.v = 32; });
+  assert.equal(k.stats.hits, 0);
+});
+
+test('olio lanciato in avanti: su ogni circuito finisce in pista o nel vuoto, mai oltre i muri', () => {
+  for (const def of TRACKS) {
+    const road = buildTrack(def);
+    for (let i = 0; i < 24; i++) {
+      const s = (i / 24) * road.length, p = road.at(s, 0);
+      const karts = [createKart(0, EVEN)];
+      const race = createRace({ track: road, karts, seed: 1, countdown: 0 });
+      const k = karts[0];
+      Object.assign(k, { x: p.x, z: p.z, gy: p.y ?? 0, h: p.a + 0.5, mh: p.a + 0.5, v: 32, idx: -1 });
+      k.item = { type: 'oil', count: 1 };
+      useItem(race, k, false, true);
+      for (let t = 0; t < 1; t += TICK) stepRace(race);
+      for (const o of race.oils) {
+        assert.ok([o.x, o.y, o.z].every(Number.isFinite), `${def.id} a ${s.toFixed(0)} m`);
+        assert.equal(o.air, 0, `${def.id} a ${s.toFixed(0)} m: ancora in volo`);
+      }
+    }
+  }
+});
+
 test('i tripli hanno tre unità da usare quando si vuole', () => {
   const race = lineUp(1);
   const k = race.karts[0];

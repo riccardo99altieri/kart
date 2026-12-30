@@ -201,6 +201,9 @@ export class RaceView {
       return tag;
     });
     this.fx = new Effects(this.scene, race.track, race.boxes.length);
+    // la macchia lasciata dietro parte dalla mano di chi la butta: agli effetti servono i kart e la telecamera
+    this.fx.camera = stage.camera;
+    this.fx.thrower = (id) => ({ view: this.karts[id], kart: race.karts[id], mine: id === this.player.id });
     this.prev = new Map();
     this.camA = player.h;
     this.camY = player.gy ?? 0;
@@ -420,7 +423,7 @@ export class RaceView {
       case 'use': {
         const v = this.karts[e.kart];
         if (e.item === 'lightning') this.stormT = 0; // il cielo si scurisce per tutti, chiunque lo usi
-        v.playUse(e.item, e.back);
+        v.playUse(e.item, e.back, e.ahead);
         if (k.plane <= 0) {
           const p = v.handPos(new THREE.Vector3());
           fx.explode(p.x, p.y - 0.4, p.z, ITEM_COLOR[e.item] ?? '#fff3d6', 8, 4.5, k);

@@ -11,42 +11,46 @@ const KEYS = {
   KeyE: { dir: 1, drift: true },
 };
 
-/** Quanto va trascinato il pulsante verso il basso (px) perché lo strumento parta all'indietro. */
+/** Quanto va trascinato il pulsante (px) perché lo strumento venga lanciato invece che usato. */
 const PULL_MIN = 30;
 
 /**
- * Pulsante dello strumento: un tocco lo usa in avanti, trascinato verso il basso (e rilasciato) lo lancia all'indietro.
- * Gli strumenti che non si lanciano all'indietro partono subito al tocco, senza aspettare il rilascio.
- * `canPull()`: lo strumento in mano si può lanciare all'indietro? `onFire(back)`: usalo.
+ * Pulsante dello strumento: un tocco lo usa; trascinato (e rilasciato) lo lancia nell'altro verso, se si può:
+ * in basso all'indietro (i laser), in alto in avanti (la macchia d'olio).
+ * Gli strumenti che non si lanciano partono subito al tocco, senza aspettare il rilascio.
+ * `canPull()`: 'back', 'ahead' oppure '' per lo strumento in mano. `onFire(aim)`: usalo, con lo stesso codice.
  */
 export function bindItemButton(btn, { canPull, onFire }) {
-  let g = null; // trascinamento in corso: { id, y0, pulled }
+  let g = null; // trascinamento in corso: { id, y0, aim, pulled }
   const setPull = (dy, pulled) => {
     btn.style.setProperty('--pull', `${dy.toFixed(1)}px`);
-    btn.classList.toggle('pulling', dy > 4);
+    btn.classList.toggle('pulling', Math.abs(dy) > 4);
     btn.classList.toggle('pulled', pulled);
+    btn.classList.toggle('ahead', pulled && g?.aim === 'ahead');
   };
   const end = (fire) => {
     if (!g) return;
-    const { pulled } = g;
+    const { pulled, aim } = g;
     g = null;
     setPull(0, false);
-    if (fire) onFire(pulled);
+    if (fire) onFire(pulled ? aim : '');
   };
 
   btn.addEventListener('pointerdown', (e) => {
     e.preventDefault();
-    if (!canPull()) return onFire(false);
+    const aim = canPull();
+    if (!aim) return onFire('');
     end(false);
-    g = { id: e.pointerId, y0: e.clientY, pulled: false };
+    g = { id: e.pointerId, y0: e.clientY, aim, pulled: false };
     try { btn.setPointerCapture(e.pointerId); } catch { /* il dito è già altrove: pazienza */ }
   });
   btn.addEventListener('pointermove', (e) => {
     if (!g || e.pointerId !== g.id) return;
-    const dy = Math.max(0, e.clientY - g.y0);
-    // una volta tirato non basta tornare un po' su: serve risalire quasi del tutto per annullare
-    g.pulled = dy >= PULL_MIN || (g.pulled && dy >= PULL_MIN * 0.5);
-    setPull(Math.min(dy, PULL_MIN * 1.3) * 0.5, g.pulled); // il pulsante scende solo un po': deve restare tutto sullo schermo
+    const sign = g.aim === 'back' ? 1 : -1;
+    const d = Math.max(0, (e.clientY - g.y0) * sign);
+    // una volta tirato non basta tornare un po' indietro: serve tornare quasi del tutto per annullare
+    g.pulled = d >= PULL_MIN || (g.pulled && d >= PULL_MIN * 0.5);
+    setPull(Math.min(d, PULL_MIN * 1.3) * 0.5 * sign, g.pulled); // il pulsante si sposta solo un po': deve restare tutto sullo schermo
   });
   btn.addEventListener('pointerup', (e) => { if (g && e.pointerId === g.id) end(true); });
   btn.addEventListener('pointercancel', (e) => { if (g && e.pointerId === g.id) end(false); });
@@ -54,11 +58,12 @@ export function bindItemButton(btn, { canPull, onFire }) {
 }
 
 export class Input {
-  constructor(pad, { onItem, onItemBack, onTrick, onPause, zones } = {}) {
+  constructor(pad, { onItem, onItemBack, onItemAhead, onTrick, onPause, zones } = {}) {
     this.fingers = []; // [{ id, dir, drift, key }], l'ultimo comanda
     this.driftMods = new Set();
     this.onItem = onItem;
     this.onItemBack = onItemBack;
+    this.onItemAhead = onItemAhead;
     this.onTrick = onTrick;
     this.onPause = onPause;
     this.zones = zones;
@@ -88,6 +93,7 @@ export class Input {
       else if (DRIFT_MODS.has(e.code)) this.driftMods.add(e.code);
       else if (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'KeyW') this.onItem();
       else if (e.code === 'KeyB') this.onItemBack?.();
+      else if (e.code === 'KeyV') this.onItemAhead?.();
       else if (e.code === 'KeyF' || e.code === 'KeyR' || e.code === 'KeyX') this.onTrick?.();
       else if (e.code === 'Escape' || e.code === 'KeyP') this.onPause();
       else return;

@@ -46,6 +46,13 @@ test("controller: all'indietro solo con la levetta più in giù che di lato", ()
   assert.ok(!readPad(pad([0, -1], { 6: 1 })).back);
 });
 
+test('controller: in avanti solo con la levetta più in su che di lato', () => {
+  assert.ok(readPad(pad([0, -1], { 6: 1 })).ahead);
+  assert.ok(readPad(pad([1, 0, 0, -1], { 6: 1 })).ahead, 'levetta destra, sterzando con la sinistra');
+  assert.ok(!readPad(pad([0.85, -0.55], { 6: 1 })).ahead);
+  assert.ok(!readPad(pad([0, 1], { 6: 1 })).ahead);
+});
+
 test('controller sconosciuto al browser: valgono anche i dorsali e gli assi storti non fanno danni', () => {
   const s = readPad(pad([0, 0, -1, 1], { 5: 1 }, ''));
   assert.ok(s.drift && !s.back && !s.item);
