@@ -315,6 +315,13 @@ function avoid(race, k, lat, look, wide = false, maxLat = 6.4) {
     const side = -dx * fz + dz * fx; // positivo = olio a destra
     if (Math.abs(side) < 2.6 && k.ai.skill > 0.45) return k.lat + (side > 0 ? -4 : 4);
   }
+  if (race.time < 4) { // al via qualcuno può essere fermo col motore rotto
+    for (const o of race.karts) {
+      if (o.stall <= 0 || o === k) continue;
+      const dx = o.x - k.x, dz = o.z - k.z, f = dx * fx + dz * fz, side = -dx * fz + dz * fx;
+      if (f > 1 && f < 22 && Math.abs(side) < 2.4) return o.lat > 0 ? o.lat - 3.6 : o.lat + 3.6;
+    }
+  }
   if ((wide || track.road > 9.5) && k.ai.skill > 0.35) {
     for (const o of race.obstacles ?? []) {
       if (o.broken > 0) continue;

@@ -1,8 +1,9 @@
-import { ITEM, LAPS, TICK } from './config.js';
+import { ITEM, LAPS, START, TICK } from './config.js';
 import { thinkAi } from './ai.js';
 import { hitHazardsByShockwave, initHazards, stepHazards } from './hazards.js';
 import { stepItems, useItem } from './items.js';
 import { collideKarts, hitKart, respawn, stepKart, syncGround } from './kart.js';
+import { aiGas, launch, stepRev } from './start.js';
 import { makeRng, wrapAngle } from './util.js';
 
 /**
@@ -10,7 +11,7 @@ import { makeRng, wrapAngle } from './util.js';
  * `karts` arrivano già in ordine di griglia.
  * `trial`: prova a tempo. Via i cubi strumento, e ogni kart parte con gli scatti di `ITEM.trialStart` in mano.
  */
-export function createRace({ track, karts, seed = 1, laps = track.def?.laps ?? LAPS, countdown = 3, trial = false }) {
+export function createRace({ track, karts, seed = 1, laps = track.def?.laps ?? LAPS, countdown = START.countdown, trial = false }) {
   const race = {
     track, karts, laps, trial,
     sections: track.def?.sections ?? 0,
@@ -57,11 +58,16 @@ export function stepRace(race, dt = TICK) {
   const before = race.time;
   race.time += dt;
   if (race.time < 0) {
-    if (Math.ceil(-before) !== Math.ceil(-race.time)) emit({ type: 'count', n: Math.ceil(-race.time) });
-    // durante il conto alla rovescia si può già inclinare le ruote, ma non partire
+    const n = Math.ceil(-race.time);
+    if (n <= 3 && Math.ceil(-before) !== n) emit({ type: 'count', n });
+    // durante il conto alla rovescia si dà gas da fermi (chi gioca: `applyInput` in netplay.js)
+    if (!race.guest) for (const k of karts) if (k.ai) stepRev(k, aiGas(race, k), dt);
     return;
   }
-  if (before < 0) emit({ type: 'go' });
+  if (before < 0) {
+    emit({ type: 'go' });
+    for (const k of karts) launch(k, emit);
+  }
 
   for (const b of track.barriers) if (b.broken > 0) b.broken = Math.max(0, b.broken - dt);
   // `guest`: gara prevista sul telefono di un amico, i piloti della CPU li muove solo chi ospita

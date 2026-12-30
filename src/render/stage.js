@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { ITEM } from '../sim/config.js';
+import { ITEM, START } from '../sim/config.js';
 import { wrapAngle } from '../sim/util.js';
 import { Effects, LASER_COLOR } from './effects.js';
 import { part, merge, toon } from './geo.js';
@@ -126,6 +126,7 @@ export class GarageView {
 }
 
 const LOOK = new THREE.Vector3();
+const LAUNCH = ['', '#f2f59a', '#a4ec74', '#2dff55']; // colori della partenza: gli stessi della lancetta
 const NO_ERR = { x: 0, y: 0, z: 0, h: 0, mh: 0 };
 /**
  * Dove disegnare un kart: la sua altezza è relativa alla strada, che può essere in quota.
@@ -282,6 +283,21 @@ export class RaceView {
       case 'hit':
         fx.explode(e.x, e.y, e.z, LASER_COLOR[e.kind] ?? '#ffc31f');
         fx.puff(e.x, (k?.gy ?? 0) + 0.5, e.z, 6, '#e9e2ff', 5);
+        if (mine) this.shake = 1;
+        break;
+      case 'launch':
+        for (const i of [0, 1]) {
+          const p = this.karts[e.kart].rearWheel(i, new THREE.Vector3());
+          fx.explode(p.x, p.y, p.z, LAUNCH[e.level], 4 + e.level * 5, 4 + e.level * 2, k);
+          fx.puff(p.x, p.y + 0.15, p.z, 2 + e.level * 3, '#ffffff', 3);
+        }
+        if (e.level === 3) fx.ring(k.x, k.z, 3.6, LAUNCH[3], k.gy + 0.15);
+        break;
+      case 'stall': // il motore scoppia: botto, scintille e una nuvola nera
+        fx.explode(k.x, k.gy + 0.5, k.z, '#ff6a1f', 34, 9);
+        fx.explode(k.x, k.gy + 0.5, k.z, '#ffd21f', 14, 6);
+        fx.ring(k.x, k.z, 4.2, '#ff6a1f', k.gy + 0.15);
+        for (let i = 0; i < 16; i++) this.soot(this.karts[e.kart], 1.7);
         if (mine) this.shake = 1;
         break;
       case 'miniturbo':
@@ -453,8 +469,42 @@ export class RaceView {
     }
   }
 
+  /** Uno sbuffo di fumo nero dal motore. */
+  soot(view, spread = 0.8) {
+    const p = view.exhaust(0, new THREE.Vector3());
+    const back = view.exhaust(1, new THREE.Vector3());
+    if (back) p.lerp(back, Math.random());
+    const g = 0.12 + Math.random() * 0.16;
+    this.fx.smoke.add(p.x, p.y + 0.25, p.z, {
+      floor: p.y - 0.3, vx: (Math.random() - 0.5) * spread, vz: (Math.random() - 0.5) * spread, vy: 1.3 + Math.random() * 1.7,
+      size: 0.2 + Math.random() * 0.14, grow: 0.6, life: 0.8 + Math.random() * 0.6, color: new THREE.Color(g, g * 0.92, g * 1.1),
+    });
+  }
+
+  /** In griglia gli scarichi sbuffano sempre più forte; nel rosso esce fumo nero con qualche scintilla. */
+  revving(k, view, dt) {
+    const red = k.rev >= START.red;
+    if (Math.random() < dt * (5 + 26 * k.rev)) {
+      const p = view.exhaust(Math.random() < 0.5 ? 0 : 1, new THREE.Vector3()) ?? view.exhaust(0, new THREE.Vector3());
+      const v = 1.2 + 2.6 * k.rev;
+      this.fx.smoke.add(p.x, p.y, p.z, {
+        floor: p.y - 0.3, vx: -Math.sin(k.h) * v + (Math.random() - 0.5), vz: -Math.cos(k.h) * v + (Math.random() - 0.5), vy: 0.3 + Math.random() * 0.6,
+        size: 0.06 + 0.07 * k.rev, grow: 0.2 + 0.15 * k.rev, life: 0.3 + Math.random() * 0.25, color: red ? '#4a4355' : '#e8e4f2',
+      });
+    }
+    if (!red) return;
+    if (Math.random() < dt * 22) this.soot(view);
+    if (Math.random() < dt * 30) {
+      const p = view.exhaust(0, new THREE.Vector3());
+      this.fx.sparks.add(p.x, p.y, p.z, { floor: k.gy + 0.05, vx: (Math.random() - 0.5) * 4, vz: (Math.random() - 0.5) * 4, vy: 1.5 + Math.random() * 3, g: 14, size: 0.07, life: 0.35, color: '#ff8a1f' });
+    }
+    if (k === this.player) this.shake = Math.max(this.shake, 0.4);
+  }
+
   trails(k, view, dt) {
     const { fx } = this;
+    if (k.rev > 0) this.revving(k, view, dt);
+    if (k.stall > 0 && Math.random() < dt * 34) this.soot(view);
     if (k.plane > 0) {
       fx.puff(k.x - Math.sin(k.h) * 1.8, k.y + k.gy + 0.4, k.z - Math.cos(k.h) * 1.8, 1, '#ffffff', 1);
       return;

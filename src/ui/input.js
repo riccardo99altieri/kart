@@ -68,7 +68,13 @@ export class Input {
     this.onPause = onPause;
     this.zones = zones;
     this.enabled = false;
+    this.gasKeys = new Set(); // cosa sta premendo sul gas prima del via
+    this.onGrid = false;
 
+    // sulla griglia tutto lo schermo è l'acceleratore, pulsanti compresi (tranne la pausa)
+    window.addEventListener('pointerdown', (e) => {
+      if (this.enabled && this.onGrid && !e.target.closest?.('#pause, .sheet')) this.gasKeys.add(`p${e.pointerId}`);
+    }, true);
     pad.addEventListener('pointerdown', (e) => {
       e.preventDefault();
       const { dir, drift } = this.classify(e.clientX, e.clientY);
@@ -89,7 +95,8 @@ export class Input {
 
     window.addEventListener('keydown', (e) => {
       if (!this.enabled || e.repeat) return;
-      if (KEYS[e.code]) this.press(e.code, KEYS[e.code].dir, KEYS[e.code].drift, true);
+      if (this.onGrid && (KEYS[e.code] || DRIFT_MODS.has(e.code) || ['Space', 'ArrowUp', 'KeyW', 'Enter'].includes(e.code))) this.gasKeys.add(e.code);
+      else if (KEYS[e.code]) this.press(e.code, KEYS[e.code].dir, KEYS[e.code].drift, true);
       else if (DRIFT_MODS.has(e.code)) this.driftMods.add(e.code);
       else if (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'KeyW') this.onItem();
       else if (e.code === 'KeyB') this.onItemBack?.();
@@ -117,7 +124,7 @@ export class Input {
   }
 
   press(id, dir, drift = false, key = false) {
-    if (!this.enabled) return;
+    if (!this.enabled || this.onGrid) return;
     this.release(id);
     this.fingers.push({ id, dir, drift, key });
   }
@@ -131,12 +138,34 @@ export class Input {
   }
 
   release(id) {
+    this.gasKeys.delete(id);
     this.fingers = this.fingers.filter((f) => f.id !== id);
   }
 
   reset() {
     this.fingers = [];
     this.driftMods.clear();
+    this.gasKeys.clear();
+  }
+
+  /**
+   * In griglia (prima del via) premere dà gas e non sterza. Al via chi sta ancora premendo parte dritto:
+   * quel dito torna a guidare solo quando si rialza e si riappoggia.
+   */
+  set grid(on) {
+    if (on === this.onGrid) return;
+    this.onGrid = on;
+    this.reset();
+  }
+
+  /** Il controller in griglia: grilletti e tasti A B X Y sono il gas. */
+  padGas(on) {
+    if (on && this.enabled && this.onGrid) this.gasKeys.add('pad');
+    else this.gasKeys.delete('pad');
+  }
+
+  get gas() {
+    return this.gasKeys.size > 0;
   }
 
   get dir() {

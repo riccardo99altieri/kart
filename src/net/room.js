@@ -62,7 +62,7 @@ const validTrack = (id) => (TRACKS.some((t) => t.id === id) ? id : TRACKS[0].id)
  */
 export class HostRoom {
   constructor({ code, me, settings, on }) {
-    Object.assign(this, { code, on, settings: { cpu: 'normal', ...settings }, phase: 'lobby', raceId: 0, grid: null, net: null, host: true, slot: 0, closed: false });
+    Object.assign(this, { code, on, settings: { cpu: 'normal', ...settings }, phase: 'lobby', raceId: 0, grid: null, net: null, missing: [], host: true, slot: 0, closed: false });
     this.players = [{ slot: 0, pid: me.pid, name: cleanName(me.name), build: sanitizeBuild(me.build), host: true, link: null, away: false, ready: true }];
   }
 
@@ -168,6 +168,7 @@ export class HostRoom {
 
   start() {
     this.net = null;
+    this.missing = [];
     this.raceId = (this.raceId + 1) & 255;
     this.phase = 'race';
     const players = this.players.filter((p) => !p.away);
@@ -191,8 +192,8 @@ export class HostRoom {
   tryGo(late = false) {
     const { net } = this;
     if (this.phase !== 'race' || !net || net.running) return;
-    const waiting = this.players.some((p) => p.link && !p.ready && this.grid.karts.some((k) => k.slot === p.slot && k.human));
-    if (waiting && !late) return;
+    this.missing = this.players.filter((p) => p.link && !p.ready && this.grid.karts.some((k) => k.slot === p.slot && k.human)).map((p) => p.name);
+    if (this.missing.length && !late) return this.broadcast({ t: 'wait', names: this.missing }); // chi è già in griglia sa chi si aspetta
     clearTimeout(this.goTimer);
     net.running = true;
     for (const p of this.players) if (p.ready) p.link?.send({ t: 'go', r: this.raceId });
@@ -242,7 +243,7 @@ export const REASONS = {
  */
 export class GuestRoom {
   constructor({ code, me, connect, on, retryFor = RETRY_FOR, retryEvery = 2500 }) {
-    Object.assign(this, { code, me, connect, on, retryFor, retryEvery, host: false, slot: -1, state: null, link: null, net: null, raceId: -1, closed: false });
+    Object.assign(this, { code, me, connect, on, retryFor, retryEvery, missing: [], host: false, slot: -1, state: null, link: null, net: null, raceId: -1, closed: false });
   }
 
   async join() {
@@ -284,9 +285,11 @@ export class GuestRoom {
     } else if (m.t === 'start') {
       // tornati dopo una caduta con la gara ancora montata: si riparte con una gara nuova di zecca, la fotografia fa il resto
       this.net = null;
+      this.missing = [];
       this.raceId = m.grid.raceId;
       this.on.start(m.grid);
     } else if (m.t === 'go') { if (this.net?.raceId === m.r) this.net.running = true; }
+    else if (m.t === 'wait') this.missing = Array.isArray(m.names) ? m.names.slice(0, RACERS).map(cleanName) : [];
     else if (m.t === 'ev') this.net?.onEvents(m.r, m.e);
     else if (m.t === 'deny') this.end(m.why);
     else if (m.t === 'bye') this.end('host');

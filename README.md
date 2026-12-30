@@ -17,6 +17,10 @@ Dal telefono si installa col pulsante "Installa" nella schermata iniziale (su iP
 | Start | pausa |
 | nei menu: levetta o croce, A, B | spostarsi, scegliere, tornare indietro |
 
+Alla partenza c'è il conto alla rovescia (3, 2, 1, via): tenendo premuto lo schermo (o un tasto qualsiasi di guida, o A sul controller) sale la lancetta dei giri, lasciando scende. Al via conta dov'è: più è alta e più il turbo è forte, col massimo nel verde scuro; nel rosso il motore scoppia e si resta fermi quasi due secondi. Vale anche per la CPU. In rete il conto parte quando tutti hanno caricato la gara (al massimo 15 secondi). I numeri sono in `START` (`src/sim/config.js`), le regole in `src/sim/start.js`.
+
+Il fulmine rimpicciolisce e manda in testacoda tutti gli altri.
+
 Il pulsante dello strumento si tocca per usarlo; i laser (verde e rosso) si possono anche lanciare all'indietro trascinando il pulsante verso il basso e rilasciando: il rosso, lanciato così, non insegue nessuno e va dritto come un verde. La macchia d'olio con un tocco si butta per terra appena dietro al kart; trascinando il pulsante verso l'alto si lancia in avanti: vola in parabola e si spiaccica una ventina di metri più avanti (da lì in poi ci si può scivolare anche da sé). Lo scudo è una bolla che dura 30 secondi e para un colpo (olio, laser, fulmine, ostacoli); lo scudo forte, più raro, dura 60 secondi e ne para due.
 
 **Prima di correre** si sceglie in tre passi: il personaggio, il kart e l'assetto (20 punti da distribuire, anche partendo da un assetto salvato). Personaggi e kart spostano qualche punto da una statistica all'altra, sempre a somma zero; così una statistica può superare 10 o scendere sotto 0.

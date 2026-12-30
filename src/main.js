@@ -2,10 +2,11 @@ import '@fontsource/lilita-one/latin-400.css';
 import '@fontsource/nunito/latin-800.css';
 import './style.css';
 import { finishOrder, GrandPrix, STAR_GAPS } from './gp.js';
-import { RACERS, TICK } from './sim/config.js';
+import { RACERS, START, TICK } from './sim/config.js';
 import { createAi } from './sim/ai.js';
 import { createKart } from './sim/kart.js';
 import { createRace, stepRace } from './sim/race.js';
+import { stepRev } from './sim/start.js';
 import { buildTrack } from './sim/track.js';
 import { sanitizeBuild } from './sim/stats.js';
 import { trackById } from './sim/tracks.js';
@@ -226,7 +227,7 @@ function startRound() {
   clearStage();
   const seed = (Math.random() * 2 ** 31) | 0, rng = makeRng(seed);
   const karts = gp.grid.map((r) => (r.isPlayer ? createKart(0, r.build, { name: r.name, color: r.color, isPlayer: true }) : makeRival(rng, r)));
-  const me = karts.find((k) => k.isPlayer), taught = store.taught;
+  const me = karts.find((k) => k.isPlayer), taught = store.taught && store.revved;
   beginRace({ race: createRace({ track: trackFor(gp.track), karts, seed }), me });
   if (taught) game.hud.hint(`Gara ${gp.round + 1} di ${gp.rounds}: ${trackById(gp.track).name}`, 3.2);
 }
@@ -308,11 +309,10 @@ function startOnline(grid) {
     return k;
   });
   const me = karts.find((k) => k.isPlayer);
-  const race = createRace({ track: trackFor(grid.track), karts, seed: grid.seed });
+  const race = createRace({ track: trackFor(grid.track), karts, seed: grid.seed, countdown: START.online });
   const net = room.host ? new HostNet(race, me, grid.raceId) : new GuestNet(race, me, grid.raceId, { sendFast: (buf) => room.link?.sendFast(buf) });
   document.body.dataset.role = room.host ? 'host' : 'guest';
   beginRace({ race, me, net });
-  game.hud.hint('Aspetto gli altri piloti…', 60);
   if (room.host) keepRunning(true);
   // prima si disegna un fotogramma: così il circuito è davvero pronto quando si dà il via
   setTimeout(() => { if (game?.net === net) room.attach(net); }, 100);
@@ -320,11 +320,12 @@ function startOnline(grid) {
 
 function beginRace({ race, me, trial = false, best = null, net = null }) {
   game = {
-    race, me, trial, net, view: new RaceView(stage, race, me), hud: new Hud(race, me, { tutorial: !store.taught && !net, best }),
+    race, me, trial, net, view: new RaceView(stage, race, me), hud: new Hud(race, me, { tutorial: !store.taught && !net, best, rookie: !store.revved, waiting: !!net }),
     acc: 0, paused: false, over: false, listT: 0, result: null, item: 0, trick: false, waiting: !!net, stalled: 0,
   };
   input.reset();
   input.enabled = true;
+  input.grid = race.time < 0;
   show('race');
   $('#results').classList.remove('on');
   $('#paused').classList.remove('on');
@@ -430,13 +431,15 @@ function tick(raw) {
   if (!game.paused || net) {
     if (raw < 0.2 && !document.hidden) stage.watch(raw);
     if (net) watchNet(dt);
+    input.grid = race.time < 0;
     game.acc += dt;
     while (game.acc >= TICK) {
       view.savePrev();
-      const cmd = { dir: me.ai ? 0 : input.dir, drift: !me.ai && input.drift, item: me.ai ? 0 : game.item, trick: !me.ai && game.trick };
+      const cmd = { dir: me.ai ? 0 : input.dir, drift: !me.ai && input.drift, item: me.ai ? 0 : game.item, trick: !me.ai && game.trick, gas: !me.ai && input.gas };
       game.item = 0;
       game.trick = false;
       let events = race.events;
+      if (net && !net.running) stepRev(me, cmd.gas, TICK); // intanto che si aspettano gli altri si scalda il motore
       if (net) events = net.step(cmd);
       else {
         if (!me.ai) applyInput(race, me, cmd);
@@ -447,6 +450,7 @@ function tick(raw) {
         view.onEvent(e);
         hud.onEvent(e);
         if (e.type === 'finish' && e.kart === me.id) finishRace();
+        if (e.type === 'launch' && e.kart === me.id) store.revved = true;
       }
       events.length = 0;
     }
@@ -465,8 +469,10 @@ function watchNet(dt) {
   const { net, hud } = game;
   if (game.waiting && net.running) {
     game.waiting = false;
-    hud.hint('', 0.01);
+    game.me.rev = game.me.revV = 0; // si riparte da zero per tutti, col conto alla rovescia
+    hud.ready();
   }
+  if (game.waiting) hud.waitFor(online.room?.missing ?? []);
   if (net.stalled) {
     if ((game.stalled += dt) > 0.4) hud.hint('Connessione lenta: aspetto chi ospita…', 0.5);
   } else game.stalled = 0;

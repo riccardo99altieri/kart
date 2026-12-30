@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { DRIFT, ITEM, STAT_KEYS, STAT_POINTS, STEER, TICK, TRICK } from '../src/sim/config.js';
+import { DRIFT, ITEM, START, STAT_KEYS, STAT_POINTS, STEER, TICK, TRICK } from '../src/sim/config.js';
 import { ITEMS, rollItem, useItem } from '../src/sim/items.js';
 import { canCueTrick, collideKarts, createKart, hitKart, jump, raiseShield, requestTrick, stepKart, steerFor, boost } from '../src/sim/kart.js';
 import { createRace, stepRace } from '../src/sim/race.js';
+import { stepRev } from '../src/sim/start.js';
 import { DRIVERS, KARTS } from '../src/sim/roster.js';
 import { buildLook, buildParams, pointsUsed, sanitizeBuild, sanitizePoints, totalStats } from '../src/sim/stats.js';
 import { rivalBuild } from '../src/net/room.js';
@@ -2478,4 +2479,63 @@ test('Nello Spazio: la scorciatoia si prende senza strumenti, ma il salto è str
   for (let s = 915; s <= 985; s += 5) if (jumpAt(s)) good.push(s);
   assert.ok(good.length >= 1, 'non ci si arriva mai');
   assert.ok(good.length <= 7, `troppo facile: ${good}`);
+});
+
+// --- partenza ---
+
+test('partenza: più la lancetta è alta più si scatta, nel rosso si resta fermi e poi si riparte', () => {
+  const start = (rev) => {
+    const k = createKart(0, EVEN), race = createRace({ track, karts: [k], seed: 1, countdown: 0.05 });
+    k.rev = rev;
+    const at = [], ev = [];
+    for (let t = 0; t < 4; t += TICK) {
+      stepRace(race);
+      ev.push(...race.events.splice(0));
+      if (at.length < Math.floor(t)) at.push(k.prog);
+    }
+    return { at, ev, k };
+  };
+  const [none, low, mid, best, bust] = [0.1, 0.4, 0.6, 0.76, 0.9].map(start);
+  assert.ok(none.at[1] < low.at[1] && low.at[1] < mid.at[1] && mid.at[1] < best.at[1]);
+  assert.ok(best.at[2] - none.at[2] > 12, 'la partenza perfetta si sente');
+  assert.ok(bust.ev.some((e) => e.type === 'stall'));
+  assert.ok(Math.abs(bust.at[0] + 6) < 0.01, 'fermo in griglia');
+  assert.ok(bust.k.v > 10, 'poi riparte');
+});
+
+test('partenza: col gas la lancetta sale fino al rosso, senza scende; il conto fa 3, 2, 1, via', () => {
+  const k = createKart(0, EVEN), race = createRace({ track, karts: [k], seed: 1 });
+  for (let t = 0; t < 2; t += TICK) stepRev(k, true, TICK);
+  assert.ok(k.rev >= START.red && k.rev <= 1);
+  for (let t = 0; t < 2.5; t += TICK) stepRev(k, false, TICK);
+  assert.equal(k.rev, 0);
+  const ev = [];
+  for (let t = 0; t < 4.1; t += TICK) { stepRace(race); ev.push(...race.events.splice(0)); }
+  assert.deepEqual(ev.map((e) => e.n ?? e.type), [3, 2, 1, 'go']);
+});
+
+test('partenza: la CPU brava parte meglio di quella scarsa, e ogni tanto qualcuno rompe il motore', () => {
+  const tally = (skill) => {
+    let sum = 0, bust = 0;
+    for (let seed = 1; seed <= 60; seed++) {
+      const rng = makeRng(seed), karts = [0, 1, 2, 3].map(() => createKart(0, EVEN, { ai: createAi(rng, skill) }));
+      const race = createRace({ track, karts, seed });
+      while (race.time < 0) stepRace(race);
+      for (const e of race.events) if (e.type === 'launch') sum += e.level; else if (e.type === 'stall') bust++;
+    }
+    return { mean: sum / 240, bust: bust / 240 };
+  };
+  const easy = tally(0.3), hard = tally(0.95);
+  assert.ok(hard.mean > easy.mean + 0.4, `${hard.mean} ${easy.mean}`);
+  assert.ok(easy.bust > 0 && easy.bust < 0.15 && hard.bust < 0.08, `${easy.bust} ${hard.bust}`);
+});
+
+test('fulmine: chi viene colpito va in testacoda e perde quasi tutta la velocità', () => {
+  const race = lineUp(3);
+  const [a, , c] = race.order;
+  a.v = 30;
+  give(race, c, 'lightning');
+  assert.ok(a.spin > 0 && a.shrink > 0);
+  run(race, 1);
+  assert.ok(a.v < 5, `${a.v}`);
 });

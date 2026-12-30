@@ -9,11 +9,11 @@ const PHASES = ['hover', 'warn', 'slam', 'rest', 'rise'];
 
 const FLOATS = [
   'x', 'y', 'z', 'vy', 'gy', 'h', 'mh', 'v', 'ex', 'ez', 'steer', 'omega', 'slide', 'slope', 'roadA', 'roadSlope', 'roadBank', 'airCos',
-  'boostMul', 's', 'lat', 'cut', 'prog', 'charge', 'trickT', 'shrinkMax', 'shieldMax', 'finish',
+  'boostMul', 's', 'lat', 'cut', 'prog', 'charge', 'trickT', 'shrinkMax', 'shieldMax', 'finish', 'rev', 'revV',
 ];
 /** Conti alla rovescia in secondi: bastano i millesimi. */
 const TIMERS = [
-  'boostT', 'spin', 'immune', 'shrink', 'energy', 'plane', 'plug', 'tyres', 'shield', 'shieldGrace',
+  'boostT', 'stall', 'spin', 'immune', 'shrink', 'energy', 'plane', 'plug', 'tyres', 'shield', 'shieldGrace',
   'trickBuf', 'trickCool', 'roulette', 'padT', 'stuck', 'wrong', 'scrape', 'flat',
 ];
 const SMALL = ['dir', 'driftDir', 'level', 'hops', 'shieldHits', 'trickStyle', 'trickDir', 'rank', 'lap', 'section'];

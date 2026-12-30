@@ -2,6 +2,7 @@ import { DRIFT, ITEM } from '../sim/config.js';
 import { canThrowAhead, canThrowBack, ITEMS } from '../sim/items.js';
 import { canCueTrick } from '../sim/kart.js';
 import { wrapAngle } from '../sim/util.js';
+import { RevGauge } from './revGauge.js';
 import { ICONS } from './icons.js';
 import { Storm } from './storm.js';
 
@@ -30,11 +31,12 @@ function set(el, key, value) {
 }
 
 export class Hud {
-  /** `best`: record del circuito in secondi (solo prova a tempo). */
-  constructor(race, player, { tutorial, best = null }) {
+  /** `best`: record del circuito in secondi (solo prova a tempo). `rookie`: va spiegato il gas; `waiting`: in rete, si aspettano gli altri. */
+  constructor(race, player, { tutorial, best = null, rookie = false, waiting = false }) {
     this.race = race;
     this.me = player;
     this.el = {
+      race: $('#race'),
       place: $('#place'), best: $('#best'), lap: $('#lap'), trick: $('#trick'), item: $('#item'), itemIcon: $('#item-icon'), itemCount: $('#item-count'),
       steer: $('#steer'), needle: $('#needle'), charge: $('#charge'), big: $('#big'), hint: $('#hint'),
       alarm: $('#alarm'), effects: $('#effects'), map: $('#map'), wrong: $('#wrong'),
@@ -49,13 +51,33 @@ export class Hud {
     this.el.big.textContent = '';
     this.el.steer.style.setProperty('--zone', DRIFT.straightZone);
     this.prepareMap();
-    if (tutorial) this.hint(byHand('Usa le frecce in basso per sterzare, quelle sopra per derapare', 'Sterza con la levetta; col grilletto destro premuto derapi'), 60);
+    this.rookie = rookie;
+    this.gauge = new RevGauge($('#rev'));
+    if (!waiting) this.ready();
     // prova a tempo: il cronometro prende il posto del piazzamento
     this.trial = race.trial;
     cache.delete(this.el.place); // il posto si scrive sia come testo che come html: la memoria non deve restare con la gara prima
     set(this.el.place, '.first', false);
     set(this.el.place, '.clock', this.trial);
     set(this.el.best, 'text', this.trial && best ? `Record ${formatTime(best)}` : '');
+  }
+
+  /** Comincia il conto alla rovescia. */
+  ready() {
+    if (this.rookie) this.hint(byHand('Tieni premuto lo schermo per dare gas: al via la lancetta dev\'essere nel verde scuro, nel rosso il motore scoppia', 'Tieni premuto A per dare gas: al via la lancetta dev\'essere nel verde scuro, nel rosso il motore scoppia'), 60);
+    else this.hintT = 0.01;
+  }
+
+  /** In rete, prima del conto alla rovescia: chi manca. */
+  waitFor(names) {
+    const list = names.length > 1 ? `${names.slice(0, -1).join(', ')} e ${names.at(-1)}` : names[0];
+    this.hint(list ? `Aspetto ${list}…` : 'Aspetto gli altri piloti…', 1);
+  }
+
+  /** Via: i comandi ora guidano. */
+  go() {
+    this.big('Via!', 'via', 900);
+    this.hintT = 0.01;
     if (this.trial) this.hint(byHand('Hai tre scatti: tocca il pulsante a destra per usarli', 'Hai tre scatti: premi il grilletto sinistro per usarli'), 4);
   }
 
@@ -157,18 +179,20 @@ export class Hud {
   teach(e) {
     if (this.lesson > 4) return;
     const mine = e.kart === this.me.id;
-    if (e.type === 'go' && this.lesson === 0) { this.lesson = 1; this.hint(byHand('Tocca la freccia derapata sopra quella normale per entrare in derapata', 'Tieni premuto il grilletto destro mentre sterzi per entrare in derapata'), 12); }
+    if (e.type === 'go' && this.lesson === 0) { this.lesson = 1; this.hint(byHand('Usa le frecce in basso per sterzare, quelle sopra per derapare', 'Sterza con la levetta; col grilletto destro premuto derapi'), 14); }
     else if (mine && e.type === 'drift' && this.lesson === 1) { this.lesson = 2; this.hint('Resta in derapata o fai zigzag: azzurro, giallo, viola', 9); }
     else if (mine && e.type === 'level' && this.lesson === 2) { this.lesson = 3; this.hint('Raddrizza le ruote al centro e rilascia: parte il mini turbo', 9); }
     else if (mine && e.type === 'miniturbo' && this.lesson <= 3) { this.lesson = 4; this.hint('Perfetto! Più la fiamma è accesa, più il turbo è forte', 4); }
   }
 
   onEvent(e) {
+    if (e.type === 'go') this.go();
     this.teach(e);
     const mine = e.kart === this.me.id;
     this.storm.onEvent(e, mine);
-    if (e.type === 'count') this.big(e.n, 'count', 950);
-    else if (e.type === 'go') this.big('Via!', 'go', 900);
+    if (e.type === 'count') this.big(e.n, `count n${e.n}`, 950);
+    else if (mine && e.type === 'launch') this.gauge.stop(e.level);
+    else if (mine && e.type === 'stall') this.gauge.stop(-1);
     else if (mine && e.type === 'section') {
       this.big(e.section === e.total ? 'Ultimo tratto!' : `Sezione ${e.section}/${e.total}`, 'lap', 1500);
       this.showSplit('Sezione', e.section - 2);
@@ -195,6 +219,10 @@ export class Hud {
     const { el, me, race } = this;
     this.t += dt;
     this.storm.update(dt);
+    const grid = race.time < 0;
+    set(el.race, '.grid', grid);
+    if (!grid && this.gauge.result === null) race.time < 0.5 ? this.gauge.stop(0) : this.gauge.hide(); // nascosta: si rientra a gara già partita
+    this.gauge.update(me.rev, dt);
     if (this.hintT > 0 && (this.hintT -= dt) <= 0) el.hint.classList.remove('on');
 
     if (this.trial) {

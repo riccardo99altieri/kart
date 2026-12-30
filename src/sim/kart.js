@@ -24,6 +24,7 @@ export function createKart(id, build, extra = {}) {
     roadA: 0, roadSlope: 0, roadBank: 0, airCos: 1, // orientamento reale della strada sotto le ruote e coseno in salto
     boostT: 0, boostMul: 1, boostSafe: false, // boostSafe: ignora il fuoristrada
     spin: 0, immune: 0, shrink: 0, shrinkMax: 1,
+    rev: 0, revV: 0, stall: 0, // partenza (start.js): lancetta dei giri, la sua velocità, secondi fermi col motore rotto
     energy: 0, plane: 0, plug: 0, tyres: 0, hops: 0,
     shield: 0, shieldMax: 1, shieldHits: 0, shieldGrace: 0, // scudo: secondi rimasti, durata totale, colpi che può ancora parare
     trickBuf: 0, trickAir: false, tricking: false, trickT: 0, trickStyle: 0, trickDir: 1, trickCool: 0,
@@ -86,6 +87,14 @@ export function absorbHit(k, emit, by = null, kind = '') {
 export function hitKart(k, emit, by = null, kind = '') {
   if (isInvulnerable(k) || k.spin > 0) return false;
   if (absorbHit(k, emit, by, kind)) return false;
+  spinOut(k);
+  emit({ type: 'hit', kart: k.id, by: by?.id ?? -1, kind, x: k.x, y: k.y, z: k.z });
+  if (inLoop(k)) dropFromLoop(k, emit);
+  return true;
+}
+
+/** Il testacoda di chi viene colpito: si perde quasi tutta la velocità. */
+export function spinOut(k) {
   k.spin = HIT.spin;
   k.immune = 0;
   k.boostT = 0;
@@ -96,9 +105,6 @@ export function hitKart(k, emit, by = null, kind = '') {
   k.hops = 0;
   clearTrick(k);
   k.stats.hits++;
-  emit({ type: 'hit', kart: k.id, by: by?.id ?? -1, kind, x: k.x, y: k.y, z: k.z });
-  if (inLoop(k)) dropFromLoop(k, emit);
-  return true;
 }
 
 /** Schiacciato sotto un Thwomp: il kart resta piatto e lento per `t` secondi. Restituisce false se era protetto. */
@@ -354,7 +360,8 @@ export function stepKart(k, track, dt, emit) {
     target = 0;
     if (k.s > track.length + 105) k.v = 0;
   }
-  if (!spinning) {
+  if (k.stall > 0) k.v = 0; // motore rotto al via: si aspetta che riparta
+  else if (!spinning) {
     if (k.v < target) {
       const a = boosting || k.energy > 0 ? SPEED.boostAccel : (target - k.v) / k.p.tau + 1.2;
       k.v = Math.min(target, k.v + a * dt);
@@ -725,7 +732,7 @@ function stepRescue(k, track, dt, emit) {
 
 function tickTimers(k, dt, emit) {
   const shielded = k.shield > 0;
-  for (const t of ['scrape', 'flat', 'boostT', 'immune', 'shrink', 'energy', 'plug', 'tyres', 'trickBuf', 'trickCool', 'padT', 'shield', 'shieldGrace']) if (k[t] > 0) k[t] = Math.max(0, k[t] - dt);
+  for (const t of ['stall', 'scrape', 'flat', 'boostT', 'immune', 'shrink', 'energy', 'plug', 'tyres', 'trickBuf', 'trickCool', 'padT', 'shield', 'shieldGrace']) if (k[t] > 0) k[t] = Math.max(0, k[t] - dt);
   if (k.boostT === 0) k.boostSafe = false;
   if (shielded && k.shield <= 0) {
     k.shieldHits = 0; // scaduto da solo (se si è rotto per un colpo, `absorbHit` l'ha già annunciato)

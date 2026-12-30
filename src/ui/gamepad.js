@@ -116,6 +116,7 @@ export class GamepadControls {
 
     const racing = this.racing();
     this.input.stick(racing ? s.dir : 0, s.drift);
+    this.input.padGas(racing && (s.drift || s.item || s.trick));
     this.stayAwake(racing && this.using, now);
     if (racing) {
       this.menu.scope = null;

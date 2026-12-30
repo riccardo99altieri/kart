@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { HIT, TRICK } from '../sim/config.js';
+import { HIT, START, TRICK } from '../sim/config.js';
 import { buildLook, sanitizeBuild } from '../sim/stats.js';
 import { wrapAngle } from '../sim/util.js';
 import { loft, merge, part, toon } from './geo.js';
@@ -229,6 +229,12 @@ export class KartView {
     return this.wheels[2 + i].pivot.getWorldPosition(out);
   }
 
+  /** Posizione in mondo di uno scarico, o null se il kart ne ha uno solo. */
+  exhaust(i, out) {
+    const from = this.skin.flames[i];
+    return from ? this.chassis.localToWorld(out.set(from[0], from[1], -1.2)) : null;
+  }
+
   /** Posizione in mondo della mano destra del pilota. */
   handPos(out) {
     return this.handMount.getWorldPosition(out);
@@ -360,7 +366,7 @@ export class KartView {
     const lean = flying ? -k.steer * 0.7 : k.steer * (0.08 + 0.05 * slide);
     this.roll += (lean - this.roll) * (1 - Math.exp(-10 * dt));
 
-    const wantPitch = (!k.air && !k.flight && !flying && k.boostT > 0) ? -0.055 * Math.min(1, k.boostT * 3) : 0;
+    const wantPitch = (!k.air && !k.flight && !flying && k.boostT > 0) ? -0.055 * Math.min(1, k.boostT * 3) : k.rev * -0.035;
     this.pitch += (wantPitch - this.pitch) * (1 - Math.exp(-10 * dt));
 
     const spin = k.spin > 0 ? (1 - k.spin / HIT.spin) ** 0.6 * Math.PI * 4 : 0;
@@ -484,7 +490,10 @@ export class KartView {
     const flash = Math.max(jolt, blip);
     if (flash > 0) for (const m of [...this.paint, ...this.trim, ...this.frontMat, ...this.rearMat, this.planeMat]) m.emissive.setRGB(flash, flash * 0.94, flash * (jolt ? 0.55 : 0.9));
     const shake = jolt > 0 ? 0.13 * (1 - zapU) : 0;
-    this.tilt.position.set((Math.random() - 0.5) * shake, 0, (Math.random() - 0.5) * shake);
+    // in griglia il kart vibra coi giri del motore, nel rosso si scuote tutto
+    const buzz = shake + (k.rev > 0 ? 0.012 + 0.03 * k.rev * k.rev + (k.rev >= START.red ? 0.05 : 0) : 0);
+    this.tilt.position.set((Math.random() - 0.5) * buzz, Math.random() * (buzz - shake), (Math.random() - 0.5) * buzz);
+    if (k.stall > 0) this.stalled(START.stall - k.stall);
 
     // invulnerabilità dopo un colpo: lampeggia
     this.tilt.visible = !(k.immune > 0 && !k.finish && Math.sin(this.t * 38) > 0.35);
@@ -531,6 +540,23 @@ export class KartView {
       this.shadow.quaternion.copy(this.root.quaternion);
     }
     this.shadow.visible = (!k.flight || !!pose.loop) && !k.void;
+  }
+
+  /** Motore rotto al via: il botto fa saltare il kart, poi tossisce tre volte mentre il pilota si guarda intorno. */
+  stalled(t) {
+    if (t < 0.42) {
+      const u = Math.sin((t / 0.42) * Math.PI);
+      this.tilt.position.y += u * 0.55;
+      this.tilt.rotation.x += u * 0.3;
+      this.tilt.rotation.z += Math.sin(t * 30) * 0.1 * u;
+    } else {
+      const c = ((t - 0.42) % 0.46) / 0.46, jolt = Math.exp(-c * 7) * Math.sin(c * 30);
+      this.tilt.rotation.x += jolt * 0.07;
+      this.tilt.rotation.z += jolt * 0.06;
+      this.tilt.position.y += Math.abs(jolt) * 0.06;
+      this.driver.rotation.y += Math.sin((t - 0.42) * 5.5) * 0.5;
+      this.driver.rotation.x += 0.12;
+    }
   }
 
   addTo(scene) {

@@ -63,6 +63,21 @@ export const SPEED = {
   wallLoss: 0.5,
 };
 
+// Partenza: la lancetta dei giri va da 0 a 1. Al via, più è alta e più il turbo è forte; dal rosso in su il motore si rompe.
+export const START = {
+  countdown: 4,       // un secondo di attesa, poi 3, 2, 1, via
+  online: 5,          // in rete un secondo in più, perché il 3 lo vedano tutti
+  up: 2.6, down: 2.4, // quanto in fretta la lancetta prende velocità col gas e senza (1/s²)
+  rise: 0.62, fall: 0.75, // velocità massima della lancetta (1/s)
+  zones: [ // giallo, verde chiaro, verde scuro
+    { from: 0.32, t: 0.45, mul: 1.1 },
+    { from: 0.5, t: 0.8, mul: 1.18 },
+    { from: 0.68, t: 1.3, mul: 1.3 },
+  ],
+  red: 0.84,
+  stall: 1.8, // secondi fermi col motore rotto
+};
+
 export const HIT = { spin: 1.15, immune: 1.6 };
 
 // Urti tra kart: chi è più leggero viene sbalzato di più e perde più velocità.

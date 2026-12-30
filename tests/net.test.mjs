@@ -76,7 +76,7 @@ function netGame({ track = 'otto', delay = 4, jitter = 2, loss = 0.05, cpu = 'no
 }
 
 test('rete: i comandi attraversano il pacchetto senza cambiare', () => {
-  const pending = [{ seq: 7, dir: -1, drift: true, item: 2, trick: false }, { seq: 8, dir: 1, drift: false, item: 0, trick: true }, { seq: 9, ...NO_INPUT }];
+  const pending = [{ seq: 7, dir: -1, drift: true, item: 2, trick: false, gas: true }, { seq: 8, dir: 1, drift: false, item: 0, trick: true, gas: false }, { seq: 9, ...NO_INPUT }];
   assert.deepEqual(readInputs(writeInputs(4, pending)), { raceId: 4, list: pending });
   assert.equal(readInputs(new ArrayBuffer(3)), null);
 });
@@ -169,7 +169,26 @@ test('rete: gara intera, stesso ordine d\'arrivo e stessi tempi per tutti', () =
   assert.equal(mine('finish'), 1);
   assert.equal(mine('lap'), 2);
   assert.equal(game.seen.guest.filter((e) => e.type === 'go').length, 1);
-  assert.equal(game.seen.guest.filter((e) => e.type === 'count').length, 2);
+  assert.equal(game.seen.guest.filter((e) => e.type === 'count').length, 3);
+});
+
+test('rete: la partenza col gas dà lo stesso risultato a chi ospita e all\'amico', () => {
+  for (const [name, want, drive] of [
+    ['verde scuro', 'launch', (me) => ({ dir: 0, gas: me.rev + me.revV * 0.15 < 0.76 })],
+    ['rosso', 'stall', () => ({ dir: 0, gas: true })],
+  ]) {
+    const game = netGame({ seed: 4 });
+    game.run(4.8, { guestDrive: drive });
+    let still = 0;
+    game.run(1.2, { guestDrive: () => 0, each: () => { still = Math.max(still, game.h.race.karts.find((k) => k.slot === 1).stall); } });
+    const id = game.g.me.id;
+    for (const side of ['guest', 'host']) {
+      const mine = game.seen[side].filter((e) => ['launch', 'stall'].includes(e.type) && e.kart === id);
+      assert.deepEqual(mine.map((e) => e.type), [want], `${name}, ${side}`);
+      if (want === 'launch') assert.equal(mine[0].level, 3);
+    }
+    assert.equal(still > 0, want === 'stall');
+  }
 });
 
 test('rete: se l\'amico sparisce guida la CPU, se torna riprende i comandi', () => {
@@ -250,11 +269,14 @@ test('stanza: si entra, si vede chi c\'è, si parte quando tutti hanno caricato'
   host.room.attach(net);
   await tick();
   assert.ok(!net.running, 'si aspetta chi sta caricando');
+  assert.deepEqual(host.room.missing, ['Bea <b>']);
+  assert.deepEqual(bea.room.missing, ['Bea <b>']);
   const g = raceFrom(grid, 1, 'G', false);
   const gnet = new GuestNet(g.race, g.me, grid.raceId, bea.room.link);
   bea.room.attach(gnet);
   await tick();
   assert.ok(net.running && gnet.running);
+  assert.deepEqual(host.room.missing, []);
 
   // cade e torna: ritrova posto, gara e via
   bea.log.links[0].close();

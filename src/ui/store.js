@@ -49,6 +49,10 @@ export const store = {
   get level() { return ['easy', 'normal', 'hard'].includes(read('level')) ? read('level') : 'normal'; },
   set level(v) { write('level', v); },
 
+  /** Ha già fatto almeno una partenza col turbo: il suggerimento del gas non serve più. */
+  get revved() { return read('revved', false) === true; },
+  set revved(v) { write('revved', v); },
+
   /** Nome per il Multiplayer. */
   get name() { const n = read('name', ''); return typeof n === 'string' ? n.slice(0, 12) : ''; },
   set name(v) { write('name', v); },

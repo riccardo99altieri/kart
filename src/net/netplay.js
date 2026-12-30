@@ -5,6 +5,7 @@ import { createAi } from '../sim/ai.js';
 import { STEER, TICK } from '../sim/config.js';
 import { requestTrick } from '../sim/kart.js';
 import { stepRace, useItem } from '../sim/race.js';
+import { stepRev } from '../sim/start.js';
 import { wrapAngle } from '../sim/util.js';
 import { applySnapshot, readHeader, SNAPSHOT, withAck, writeSnapshot } from './snapshot.js';
 
@@ -18,13 +19,16 @@ const MAX_AHEAD = 50; // passi di anticipo massimi: oltre, la connessione è fer
 const ERR_DECAY = Math.exp(-10 * TICK); // le correzioni si vedono scivolare, non scattare
 const ERR_MAX = 9; // oltre questi metri si salta e basta
 
-export const NO_INPUT = { dir: 0, drift: false, item: 0, trick: false };
+export const NO_INPUT = { dir: 0, drift: false, item: 0, trick: false, gas: false };
 
-/** Comandi di un pilota per un passo. `item`: 0 niente, 1 usa lo strumento, 2 lancialo all'indietro, 3 in avanti. */
-export function applyInput(race, k, { dir, drift, item, trick }) {
+/** Comandi di un pilota per un passo. `item`: 0 niente, 1 usa lo strumento, 2 lancialo all'indietro, 3 in avanti. `gas`: acceleratore, conta solo prima del via. */
+export function applyInput(race, k, { dir, drift, item, trick, gas }) {
   k.dir = dir;
   k.driftCmd = drift;
-  if (race.time < 0) return aimBeforeStart(k);
+  if (race.time < 0) {
+    stepRev(k, gas, TICK);
+    return aimBeforeStart(k);
+  }
   if (race.time === 0) return;
   if (item) useItem(race, k, item === 2, item === 3);
   if (trick) requestTrick(k);
@@ -39,8 +43,8 @@ function aimBeforeStart(k) {
   }
 }
 
-const pack = ({ dir, drift, item, trick }) => (dir + 1) | (drift ? 4 : 0) | (item << 3) | (trick ? 32 : 0);
-const unpack = (b) => ({ dir: Math.min(1, (b & 3) - 1), drift: !!(b & 4), item: (b >> 3) & 3, trick: !!(b & 32) });
+const pack = ({ dir, drift, item, trick, gas }) => (dir + 1) | (drift ? 4 : 0) | (item << 3) | (trick ? 32 : 0) | (gas ? 64 : 0);
+const unpack = (b) => ({ dir: Math.min(1, (b & 3) - 1), drift: !!(b & 4), item: (b >> 3) & 3, trick: !!(b & 32), gas: !!(b & 64) });
 
 /** Tutti i comandi non ancora confermati: se un pacchetto si perde, il prossimo li contiene di nuovo. */
 export function writeInputs(raceId, pending) {
@@ -163,8 +167,9 @@ export class HostNet {
 /** Eventi del proprio kart mostrati subito, senza aspettare la conferma. I colpi subiti li decide sempre chi ospita. */
 const INSTANT = new Set([
   'drift', 'level', 'miniturbo', 'jump', 'trick', 'trickBoost', 'wall', 'pad', 'use', 'bump', 'cannon', 'landing', 'splash', 'fall',
-  'loopIn', 'respawn', 'smash', 'box', 'planeEnd', 'lap', 'section', 'shockwave', 'shieldEnd', 'smashObstacle', 'hitEnemy',
+  'loopIn', 'respawn', 'smash', 'box', 'planeEnd', 'lap', 'section', 'shockwave', 'shieldEnd', 'smashObstacle', 'hitEnemy', 'launch', 'stall',
 ]);
+const ONCE = new Set(['lap', 'section', 'launch', 'stall']); // succedono una volta sola: una correzione può farli ripassare
 const keyOf = (e) => (e.type === 'lap' ? `lap${e.lap}` : e.type === 'section' ? `section${e.section}` : e.type);
 
 /** Un amico: gara prevista in anticipo e corretta dalle fotografie. */
@@ -201,7 +206,7 @@ export class GuestNet {
     for (const e of race.events) {
       if (!INSTANT.has(e.type) || !this.isMine(e)) continue;
       const key = keyOf(e);
-      if ((e.type === 'lap' || e.type === 'section') && this.shown.has(key)) continue; // una correzione può far ripassare la linea
+      if (ONCE.has(e.type) && this.shown.has(key)) continue;
       this.shown.set(key, [...(this.shown.get(key) ?? []), this.clock]);
       out.push(e);
     }
@@ -220,7 +225,7 @@ export class GuestNet {
   alreadyShown(e) {
     if (!INSTANT.has(e.type) || !this.isMine(e)) return false;
     const key = keyOf(e);
-    const once = e.type === 'lap' || e.type === 'section';
+    const once = ONCE.has(e.type);
     const times = (this.shown.get(key) ?? []).filter((t) => once || this.clock - t < 1.5);
     const hit = times.length > 0;
     if (!once) this.shown.set(key, times.slice(1));
@@ -237,7 +242,9 @@ export class GuestNet {
       return;
     }
     const n = Math.ceil(-race.time);
-    if (n < this.count) out.push({ type: 'count', n: (this.count = n) });
+    if (n >= this.count) return;
+    this.count = n;
+    if (n <= 3) out.push({ type: 'count', n });
   }
 
   advance(input) {

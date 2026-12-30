@@ -1,6 +1,6 @@
 import { ITEM } from './config.js';
 import { hitHazardsByLaser } from './hazards.js';
-import { absorbHit, boost, dropFromLoop, hitKart, isInvulnerable, jump, raiseShield } from './kart.js';
+import { absorbHit, boost, dropFromLoop, hitKart, isInvulnerable, jump, raiseShield, spinOut } from './kart.js';
 import { segDist } from './track.js';
 import { clamp, lerp, wrapAngle } from './util.js';
 
@@ -129,6 +129,7 @@ const USE = {
       o.shrink = o.shrinkMax = lerp(ITEM.lightning.first, ITEM.lightning.last, f);
       o.item = null;
       o.roulette = 0;
+      if (o.spin <= 0) spinOut(o); // testacoda, come per ogni altro colpo
       race.emit({ type: 'struck', kart: o.id, by: k.id });
       if (o.flight?.kind === 'loop') dropFromLoop(o, race.emit); // colpito sul giro della morte: giù
     }
