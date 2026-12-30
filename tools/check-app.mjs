@@ -44,9 +44,13 @@ try {
   console.log('problemi di installazione:', JSON.stringify((await cdp('Page.getInstallabilityErrors')).installabilityErrors));
   await shot('home.png');
   console.log('parte dalla home:', await js('document.body.dataset.screen === "home"'));
-  await js('document.querySelector(".mode.soon").click()'); await wait(300);
-  console.log('modalità non pronta:', await js('document.querySelector("#toast").textContent'), '| resto in home:', await js('document.body.dataset.screen === "home"'));
-  await js('document.querySelector(".mode.go").click()'); await wait(700);
+  await js('document.querySelector("[data-mode=gp]").click()'); await wait(900);
+  await shot('gp-difficolta.png');
+  await js('document.querySelector("#gp-levels [value=normal]").click()'); await wait(1200);
+  await shot('gp-coppe.png');
+  console.log('Gran premi:', await js('[...document.querySelectorAll("#gp-tabs strong")].map((e) => e.textContent).join(", ")'), '| circuiti:', await js('document.querySelectorAll("#gp-tracks li").length'));
+  await js('document.querySelector("#gp-back").click(); document.querySelector("#gp-back").click()'); await wait(300);
+  await js('document.querySelector("[data-mode=quick]").click()'); await wait(700);
   await shot('garage-1-personaggio.png');
   await js('document.querySelector("[data-id=nonna]").click(); document.querySelector("#next").click()'); await wait(700);
   await js('document.querySelector("[data-id=nuvola]").click()'); await wait(200);
@@ -54,6 +58,11 @@ try {
   await js('document.querySelector("#next").click()'); await wait(700);
   await shot('garage-3-assetto.png');
   console.log('scelti:', await js('(() => { const b = JSON.parse(localStorage.getItem("kart.current")); return b.driver + " su " + b.kart; })()'));
+
+  // l'assetto parte da zero: senza tutti i punti assegnati non si prosegue
+  await js('for (let i = 0; i < 5; i++) for (const b of document.querySelectorAll("#garage button")) if (b.offsetParent && b.textContent.trim() === "+" && !b.disabled) b.click()');
+  await js('document.querySelector("#setup-next").click()'); await wait(700);
+  await shot('garage-4-circuito.png');
 
   // gara vera, con tocchi veri
   const b = await js('(() => { const r = document.querySelector("#start").getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()');

@@ -42,6 +42,15 @@ export const ICONS = {
     <path d="M32 21l3 6.500 7 .8-5.200 4.700 1.500 7L32 36.500 25.700 40l1.500-7L22 28.300l7-.8z" fill="#fff3d6" ${line(INK, 2)}/>`),
 };
 
+// medaglie: 1 oro, 2 argento, 3 bronzo; 0 è il posto ancora vuoto
+const METAL = [null, ['#ffd21f', '#fff3a8', '#b97a00'], ['#cfd8ea', '#ffffff', '#75809c'], ['#e2935a', '#ffd3ad', '#8a4a1e']];
+export const medalIcon = (place) => (place ? svg(`<path d="M18 4h12l6 22H26zM46 4H34l-6 22h10z" fill="#ff3d55" ${S}/><path d="M34 4h12l-8 22H28z" fill="#ff6f80" ${S}/>
+    <circle cx="32" cy="41" r="19" fill="${METAL[place][0]}" ${S}/><circle cx="32" cy="41" r="13" fill="none" stroke="${METAL[place][2]}" stroke-width="2.5"/>
+    <path d="M20 35a13.5 13.5 0 0 1 9-7" fill="none" ${line(METAL[place][1], 3.5)}/>
+    <text x="32" y="48.500" text-anchor="middle" font-family="'Parkir Liar','Lilita One',sans-serif" font-size="21" fill="${INK}">${place}</text>`)
+  : svg(`<circle cx="32" cy="41" r="18" fill="rgb(0 0 0 / .22)" stroke="currentColor" stroke-width="3" stroke-dasharray="6 6" opacity=".45"/>`));
+export const starIcon = (on) => svg(`<path d="M32 5l8.300 17.300 19 2.500-13.900 13.200 3.500 18.900L32 47.700l-16.900 9.200 3.500-18.900L4.700 24.800l19-2.500z" ${on ? `fill="#ffd21f" ${S}` : 'fill="rgb(0 0 0 / .3)" stroke="currentColor" stroke-width="3" stroke-linejoin="round" opacity=".4"'}/>`);
+
 export const UI = {
   flag: svg(`<path d="M16 58V8" ${line('currentColor', 6)}/><path d="M16 10h34l-7 12 7 12H16z" fill="currentColor" ${line('currentColor', 4)}/>`),
   cup: svg(`<path d="M18 8h28v18a14 14 0 0 1-28 0z" fill="currentColor" ${line('currentColor', 4)}/><path d="M18 14H8c0 10 4 15 11 16M46 14h10c0 10-4 15-11 16" fill="none" ${line('currentColor', 4.5)}/><path d="M32 40v10M21 56h22" ${line('currentColor', 6)}/>`),

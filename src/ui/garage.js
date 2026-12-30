@@ -29,14 +29,16 @@ const PICK = {
 
 export class Garage {
   /** `onStep(passo)`: si è passati a un'altra scelta; `portraits()`: le foto per le schede. */
-  constructor({ onChange, onStart, onStep, portraits, isOnline = () => false, isTime = () => false }) {
+  /** `kartOnly()`: si sceglie solo il kart, il circuito è già deciso (Multiplayer, Gran premio); `doneLabel()`: il pulsante alla fine. */
+  constructor({ onChange, onStart, onStep, portraits, kartOnly = () => false, doneLabel = () => 'Avanti', isTime = () => false }) {
     this.build = store.current;
     this.step = 'driver';
     this.onChange = onChange;
     this.onStart = onStart;
     this.onStep = onStep;
     this.portraits = portraits;
-    this.isOnline = isOnline;
+    this.kartOnly = kartOnly;
+    this.doneLabel = doneLabel;
     this.isTime = isTime;
     this.paintTracks();
     this.rows = {};
@@ -97,7 +99,7 @@ export class Garage {
   /** Impedisce di aprire la scelta del circuito finché non sono stati assegnati tutti i punti. */
   tryGoTo(step) {
     if (step === 'track') {
-      if (this.isOnline()) return;
+      if (this.kartOnly()) return;
       const left = STAT_POINTS - pointsUsed(this.build);
       if (left > 0) {
         if (this.step !== 'setup') this.goTo('setup');
@@ -114,7 +116,7 @@ export class Garage {
       this.warnPointsLeft(left);
       return;
     }
-    if (this.isOnline()) this.onStart();
+    if (this.kartOnly()) this.onStart();
     else this.goTo('track');
   }
 
@@ -125,7 +127,7 @@ export class Garage {
 
   /** Apre uno dei quattro passi: personaggio, kart, assetto o circuito. */
   goTo(step) {
-    if (step === 'track' && this.isOnline()) step = 'setup';
+    if (step === 'track' && this.kartOnly()) step = 'setup';
     this.step = step;
     $('#garage').dataset.step = step;
     for (const b of document.querySelectorAll('#steps button')) {
@@ -300,7 +302,7 @@ export class Garage {
       ? `Tutti e ${STAT_POINTS} i punti assegnati!`
       : `${left} ${ptsWord(left)} da assegnare`;
     $('#points-sub').textContent = ready
-      ? `Assetto pronto! Premi ${this.isOnline() ? 'Fatto' : 'Avanti'}.`
+      ? `Assetto pronto! Premi ${this.doneLabel()}.`
       : `Assegna tutti e ${STAT_POINTS} i punti dove preferisci`;
     $('#points-fill').style.width = `${(used / STAT_POINTS) * 100}%`;
     $('#points').classList.toggle('has', left > 0);

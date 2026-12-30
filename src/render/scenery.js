@@ -122,7 +122,7 @@ export function skyClouds(sky, { n = 16, seed = 12, R = 760, y = [90, 260], size
 // --- materiali che si muovono da soli ---------------------------------------
 
 /** Infila un pezzo di codice nel programma dei vertici di un materiale, con il tempo in `uT`. */
-function animate(mat, time, key, body, head = '') {
+export function animate(mat, time, key, body, head = '') {
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uT = time;
     sh.vertexShader = `uniform float uT;\n${head}\n${sh.vertexShader}`.replace('#include <begin_vertex>', `#include <begin_vertex>

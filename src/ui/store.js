@@ -57,6 +57,21 @@ export const store = {
   get cpu() { return ['none', 'easy', 'normal', 'hard'].includes(read('cpu')) ? read('cpu') : 'normal'; },
   set cpu(v) { write('cpu', v); },
 
+  /** Gran premio: l'ultima difficoltà scelta e il risultato migliore di ognuno ({ medal, stars }), diviso per difficoltà. */
+  get gpLevel() { return ['easy', 'normal', 'hard'].includes(read('gpLevel')) ? read('gpLevel') : 'normal'; },
+  set gpLevel(v) { write('gpLevel', v); },
+  gpResult(level, cup) {
+    const r = read('gp', {})?.[level]?.[cup];
+    const int = (v, max) => (Number.isInteger(v) && v >= 0 && v <= max ? v : 0);
+    const medal = int(r?.medal, 3);
+    return medal ? { medal, stars: medal === 1 ? int(r.stars, 3) : 0 } : null;
+  },
+  saveGpResult(level, cup, result) {
+    const all = read('gp', {});
+    const safe = all && typeof all === 'object' ? all : {};
+    return write('gp', { ...safe, [level]: { ...safe[level], [cup]: result } });
+  },
+
   get taught() { return read('taught', false); },
   set taught(v) { write('taught', v); },
 

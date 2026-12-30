@@ -140,7 +140,7 @@ export class GamepadControls {
   }
 }
 
-const BACK = { garage: '#back', online: '#online-back', paused: '#resume' };
+const BACK = { garage: '#back', gp: '#gp-back', online: '#online-back', paused: '#resume' };
 const LISTS = '#tracks, #builds'; // elenchi che scorrono
 
 /** Muove il riquadro di selezione tra i pulsanti della schermata aperta. */
@@ -181,7 +181,7 @@ class PadMenu {
     if (woke) return;
     if (start && scope.id === 'paused') return $('#resume').click();
     if (cancel) return this.back();
-    if (ok && !(scope.id === 'results' && now - this.openAt < RESULTS_GUARD)) this.choose();
+    if (ok && !(['results', 'gp-board', 'podium'].includes(scope.id) && now - this.openAt < RESULTS_GUARD)) this.choose();
   }
 
   items() {

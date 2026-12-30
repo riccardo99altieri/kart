@@ -46,12 +46,15 @@ export class Stage {
 }
 
 /** Luce di giorno; un tema può averne una sua (`light`): tramonto, notte... */
-function lights(scene, { sky = '#dff4ff', ground = '#7a5fb0', hemi = 1.7, sun = '#fff0cf', power = 2.3, pos = [40, 80, 25] } = {}) {
+export function lights(scene, { sky = '#dff4ff', ground = '#7a5fb0', hemi = 1.7, sun = '#fff0cf', power = 2.3, pos = [40, 80, 25] } = {}) {
   scene.add(new THREE.HemisphereLight(sky, ground, hemi));
   const d = new THREE.DirectionalLight(sun, power);
   d.position.set(...pos);
   scene.add(d);
 }
+
+/** Un kart fermo in posa, con tutto quello che `KartView.update` si aspetta di trovare. */
+export const IDLE = { steer: 0, v: 0, plane: 0, drifting: false, driftDir: 0, slide: 0, air: false, vy: 0, slope: 0, spin: 0, shrink: 0, energy: 0, plug: 0, tyres: 0, shield: 0, shieldMax: 1, shieldHits: 0, immune: 0, boostT: 0, boostMul: 1, finish: 0, level: 0, tricking: false, trickT: 0, trickStyle: 0, trickDir: 1 };
 
 /** Vetrina del garage: il kart gira su una pedana. */
 export class GarageView {
@@ -69,7 +72,7 @@ export class GarageView {
     this.scene.add(this.stand);
     this.view = new KartView(build, color);
     this.view.addTo(this.scene);
-    this.idle = { steer: 0, v: 0, plane: 0, drifting: false, driftDir: 0, slide: 0, air: false, vy: 0, slope: 0, spin: 0, shrink: 0, energy: 0, plug: 0, tyres: 0, shield: 0, shieldMax: 1, shieldHits: 0, immune: 0, boostT: 0, boostMul: 1, finish: 0, level: 0, tricking: false, trickT: 0, trickStyle: 0, trickDir: 1 };
+    this.idle = { ...IDLE };
     this.angle = 0.7;
     this.drag = 0;
     this.close = this.wantClose = 0; // 1 = inquadratura stretta sul pilota

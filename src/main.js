@@ -1,6 +1,7 @@
 import '@fontsource/lilita-one/latin-400.css';
 import '@fontsource/nunito/latin-800.css';
 import './style.css';
+import { finishOrder, GrandPrix, STAR_GAPS } from './gp.js';
 import { RACERS, TICK } from './sim/config.js';
 import { createAi } from './sim/ai.js';
 import { createKart } from './sim/kart.js';
@@ -11,12 +12,16 @@ import { trackById } from './sim/tracks.js';
 import { makeRng } from './sim/util.js';
 import { applyInput, GuestNet, HostNet } from './net/netplay.js';
 import { cleanName, COLORS, LEVEL, rivalBuild } from './net/room.js';
+import { CupView, takeCupPhotos } from './render/cupView.js';
 import { loadKartModel } from './render/kartModel.js';
+import { PodiumView } from './render/podiumView.js';
 import { GarageView, RaceView, Stage } from './render/stage.js';
 import { Garage, toast } from './ui/garage.js';
 import { GamepadControls } from './ui/gamepad.js';
+import { GpBoard } from './ui/gpBoard.js';
+import { GpMenu, starRow } from './ui/gpMenu.js';
 import { formatTime, Hud } from './ui/hud.js';
-import { UI } from './ui/icons.js';
+import { medalIcon, UI } from './ui/icons.js';
 import { bindItemButton, Input } from './ui/input.js';
 import { canThrowBack } from './sim/items.js';
 import { setupInstall } from './ui/install.js';
@@ -58,7 +63,10 @@ const pad = new GamepadControls({
   },
 });
 let showroom = null;
-let mode = 'race'; // 'race' = partita veloce, 'time' = prova a tempo, 'online' = stanza con gli amici: lo sceglie la home, lo seguono garage e gara
+let cups = null; // vetrina delle coppe, solo nella scelta del Gran premio
+let podium = null; // premiazione in corso
+let gp = null; // Gran premio in corso: resta tra una gara e l'altra
+let mode = 'race'; // 'race' = partita veloce, 'gp' = Gran premio, 'time' = prova a tempo, 'online' = stanza con gli amici: lo sceglie la home, lo seguono garage e gara
 
 for (const el of document.querySelectorAll('[data-icon]')) el.innerHTML = UI[el.dataset.icon];
 for (const [id, icon] of [
@@ -71,19 +79,33 @@ for (const [id, icon] of [
   ['#turn-icon', UI.rotate],
 ]) $(id).innerHTML = icon;
 
-// nel Multiplayer il garage serve solo a scegliere il kart: il suo pulsante riporta alla stanza
+// nel Multiplayer e nel Gran premio il garage serve solo a scegliere il kart: il suo pulsante riporta alla stanza, o dà il via
 const garage = new Garage({
   onChange: (b) => showroom?.setBuild(b),
-  onStart: () => (mode === 'online' ? openOnline() : startRace()),
+  onStart: () => (mode === 'online' ? openOnline() : mode === 'gp' ? startGp() : startRace()),
   onStep: (step) => {
     showroom?.focus(step === 'driver');
-    $('#back').textContent = step !== 'driver' ? '‹ Indietro' : mode === 'online' ? '‹ Stanza' : '‹ Menu';
+    $('#back').textContent = step !== 'driver' ? '‹ Indietro' : { online: '‹ Stanza', gp: '‹ Coppe' }[mode] ?? '‹ Menu';
   },
   portraits: () => portraitsOf(online.color),
-  isOnline: () => mode === 'online',
+  kartOnly: () => mode === 'online' || mode === 'gp',
+  doneLabel,
   isTime: () => mode === 'time',
 });
 const online = new Online({ getBuild: () => garage.build, onStart: startOnline, onLobby: () => { if (game) openOnline(); }, onLeave: openOnline, onColor: repaintKart });
+
+const gpMenu = new GpMenu({
+  onView: (i) => cups?.select(i),
+  onGo: () => openGarage(),
+  photos: () => (cupPhotos ??= takeCupPhotos(stage)),
+});
+let cupPhotos = null;
+const gpBoard = new GpBoard({ onNext: nextRound, onQuit: quitGp });
+
+/** Il pulsante che chiude la scelta dell'assetto: dopo c'è il circuito, la stanza o subito la gara. */
+function doneLabel() {
+  return { online: 'Fatto', gp: 'Via!' }[mode] ?? 'Avanti';
+}
 
 function show(name) {
   document.body.dataset.screen = name;
@@ -99,15 +121,31 @@ function portraitsOf(color) {
 /** Il kart sulla pedana è lo stesso per home e garage: si cambia solo schermata. */
 function openScreen(name) {
   endRace();
+  closeStages();
   showroom ??= new GarageView(stage, garage.build, online.color);
   document.body.dataset.mode = mode;
   showroom.focus(false);
-  $('#garage-title').textContent = { time: 'Prova a tempo', online: 'Il mio kart' }[mode] ?? 'Garage';
-  $('#setup-next').textContent = mode === 'online' ? 'Fatto' : 'Avanti';
+  $('#garage-title').textContent = { time: 'Prova a tempo', online: 'Il mio kart', gp: 'Gran premio' }[mode] ?? 'Garage';
+  $('#setup-next').textContent = doneLabel();
   $('#start').textContent = 'Corri';
   show(name);
 }
+/** Vetrina delle coppe e podio: esistono solo finché si vedono. */
+function closeStages() {
+  cups?.dispose();
+  podium?.dispose();
+  cups = podium = null;
+}
+/** Scelta del Gran premio. `view`: 'level' (difficoltà) o 'cup'; `fresh`: quello appena vinto. */
+function openGp(view = 'level', fresh = null) {
+  mode = 'gp';
+  gp = null;
+  openScreen('gp');
+  cups = new CupView(stage);
+  gpMenu.open(view, fresh);
+}
 function openHome() {
+  gp = null;
   online.leave();
   openScreen('home');
 }
@@ -133,33 +171,40 @@ function openGarage(step = 'driver') {
   garage.goTo(step);
 }
 
-// il Gran premio non è ancora pronto: avvisa che arriverà
 const MODES = {
   quick: () => { mode = 'race'; openGarage(); },
-  gp: () => soon('Gran premio'),
+  gp: () => openGp(),
   online: openOnline,
   time: () => { mode = 'time'; openGarage(); },
 };
-function soon(name) {
-  toast(`${name}: disponibile a breve`);
-}
 
-function startRace() {
+/** Dai menu alla pista: via la pedana, il podio e la gara di prima. */
+function clearStage() {
   goFullscreen();
   showroom?.dispose();
   showroom = null;
+  closeStages();
   endRace();
+}
 
+/** Bravura e passo di un pilota della CPU, un po' diversi per ognuno. */
+function rivalForm(rng, level) {
+  const [skill, pace] = LEVEL[level];
+  return { build: rivalBuild(rng), skill: Math.min(1, skill + (rng() - 0.5) * 0.2), pace: pace * (0.985 + rng() * 0.03) };
+}
+function makeRival(rng, { name, color, build, skill, pace }) {
+  const k = createKart(0, build, { name, color, ai: createAi(rng, skill) });
+  k.p.vmax *= pace;
+  return k;
+}
+
+function startRace() {
+  clearStage();
   const seed = (Math.random() * 2 ** 31) | 0;
   const rng = makeRng(seed);
-  const [skill, pace] = LEVEL[store.level];
   const trial = mode === 'time';
   // prova a tempo: sei solo in pista, senza cubi strumento e con tre scatti in mano
-  const karts = trial ? [] : RIVALS.slice(0, RACERS - 1).map(([name, color]) => {
-    const k = createKart(0, rivalBuild(rng), { name, color, ai: createAi(rng, Math.min(1, skill + (rng() - 0.5) * 0.2)) });
-    k.p.vmax *= pace * (0.985 + rng() * 0.03);
-    return k;
-  }).sort(() => rng() - 0.5);
+  const karts = trial ? [] : RIVALS.slice(0, RACERS - 1).map(([name, color]) => makeRival(rng, { name, color, ...rivalForm(rng, store.level) })).sort(() => rng() - 0.5);
   const me = createKart(0, garage.build, { name: 'Tu', color: MY_COLOR, isPlayer: true });
   karts.splice(trial ? 0 : 5, 0, me);
 
@@ -167,12 +212,88 @@ function startRace() {
   beginRace({ race, me, trial, best: trial ? store.bestTime(store.track) : null });
 }
 
+/** Comincia un Gran premio: gli avversari, coi loro kart e la loro bravura, restano gli stessi per tutte e tre le gare. */
+function startGp() {
+  const rng = makeRng((Math.random() * 2 ** 31) | 0);
+  const racers = RIVALS.slice(0, RACERS - 1).map(([name, color]) => ({ name, color, ...rivalForm(rng, gpMenu.level) })).sort(() => rng() - 0.5);
+  racers.splice(5, 0, { name: 'Tu', color: MY_COLOR, build: { ...garage.build }, isPlayer: true });
+  gp = new GrandPrix(gpMenu.cup, gpMenu.level, racers);
+  startRound();
+}
+
+function startRound() {
+  clearStage();
+  const seed = (Math.random() * 2 ** 31) | 0, rng = makeRng(seed);
+  const karts = gp.grid.map((r) => (r.isPlayer ? createKart(0, r.build, { name: r.name, color: r.color, isPlayer: true }) : makeRival(rng, r)));
+  const me = karts.find((k) => k.isPlayer), taught = store.taught;
+  beginRace({ race: createRace({ track: trackFor(gp.track), karts, seed }), me });
+  if (taught) game.hud.hint(`Gara ${gp.round + 1} di ${gp.rounds}: ${trackById(gp.track).name}`, 3.2);
+}
+
+/** Dal traguardo di chi gioca si manda avanti la gara degli altri, a pezzetti, per avere i distacchi veri. */
+function settleRace() {
+  const { race } = game, t0 = performance.now(), all = race.karts.length;
+  game.settling ||= t0;
+  while (race.finished < all && performance.now() - t0 < 14) {
+    stepRace(race);
+    race.events.length = 0;
+  }
+  // un telefono lento non deve aspettare: per chi manca il tempo si stima
+  if (race.finished < all && t0 - game.settling < 1500) return;
+  game.settling = 0;
+  game.settled = true;
+  game.view.snap = true;
+  game.view.savePrev();
+  const label = `Gara ${gp.round + 1} di ${gp.rounds} · ${trackById(gp.track).name}`;
+  const rows = gp.score(finishOrder(race).map(({ id, time }) => ({ racer: gp.grid[id], time })));
+  // il torneo è finito: il risultato si salva subito, anche se si esce senza guardare il podio
+  if (gp.last) gp.record = gpMenu.save(gp.cup.id, gp.level, gp.result);
+  const after = gp.last ? ['Gran premio finito', 'Tutti in piazza: si va sul podio!'] : [`Dopo ${gp.round + 1} ${gp.round ? 'gare' : 'gara'} su ${gp.rounds}`, `Prossima gara: ${trackById(gp.cup.tracks[gp.round + 1]).name}`];
+  gpBoard.open({ rows, label, after, me: gp.me, level: gp.level });
+}
+
+/** "Continua" sotto la classifica: la gara dopo, o il podio. */
+function nextRound() {
+  gpBoard.close();
+  if (gp.last) return openPodium();
+  gp.next();
+  startRound();
+}
+
+/** Uscire a metà fa perdere i punti: serve un secondo tocco. A torneo finito no, il risultato è già salvo. */
+let quitAt = -Infinity;
+function quitGp() {
+  if (!(gp.last && game?.settled) && performance.now() - quitAt > 4000) {
+    quitAt = performance.now();
+    return toast('Perdi i punti di questo Gran premio. Tocca di nuovo per uscire');
+  }
+  quitAt = -Infinity;
+  gpBoard.close();
+  openGp('cup');
+}
+
+function openPodium() {
+  clearStage();
+  const { place, medal, stars } = gp.result, [first] = gp.standings;
+  podium = new PodiumView(stage, gp.cup.id, gp.standings);
+  $('#podium-card').classList.remove('on');
+  $('#podium-cup').textContent = gp.cup.cup;
+  $('#podium-medal').innerHTML = medal ? medalIcon(medal) : '';
+  $('#podium-title').textContent = medal ? { 1: "Medaglia d'oro!", 2: "Medaglia d'argento!", 3: 'Medaglia di bronzo!' }[medal] : `${place}º posto`;
+  $('#podium-stars').innerHTML = medal === 1 ? starRow(stars) : '';
+  const [two, three] = STAR_GAPS[gp.level];
+  $('#podium-text').textContent = !medal ? 'Fuori dal podio: la prossima volta tocca a te.'
+    : medal > 1 ? `La coppa va a ${first.name}, con ${first.points} punti. Tu ne hai ${gp.me.points}.`
+      : ['Per la prima stella vinci tutte e tre le gare.', `Per la seconda stella vinci ogni gara con ${two} s di stacco.`, `Per la terza stella vinci ogni gara con ${three} s di stacco.`, 'Tre stelle: meglio di così non si può!'][stars];
+  show('podium');
+}
+function leavePodium() {
+  openGp('cup', gp.record ? gp.cup.id : null);
+}
+
 /** Gara con gli amici: la griglia arriva da chi ospita ed è uguale per tutti. */
 function startOnline(grid) {
-  goFullscreen();
-  showroom?.dispose();
-  showroom = null;
-  endRace();
+  clearStage();
   if ($('#name-dialog').open) $('#name-dialog').close();
 
   const { room } = online;
@@ -249,6 +370,7 @@ function finishRace() {
   const id = game;
   setTimeout(() => {
     if (game !== id) return;
+    if (gp) return settleRace();
     $('#results-title').textContent = game.trial ? (game.result.record ? 'Nuovo record!' : 'Prova completata') : me.rank === 1 ? 'Hai vinto!' : `${me.rank}º posto`;
     paintResults();
     $('#results').classList.add('on');
@@ -293,7 +415,14 @@ function frame(now) {
 function tick(raw) {
   const dt = Math.min(0.1, raw);
   pad.poll(performance.now());
-  if (!game) return showroom?.update(dt);
+  if (podium) {
+    if (raw < 0.2 && !document.hidden) stage.watch(raw);
+    podium.update(dt);
+    if (podium.arrived) $('#podium-card').classList.add('on');
+    return;
+  }
+  if (!game) return (cups ?? showroom)?.update(dt);
+  if (game.settling) return settleRace();
 
   const { race, me, view, hud, net } = game;
   // in rete la gara non si ferma per nessuno, nemmeno con la pausa aperta
@@ -409,19 +538,14 @@ for (const b of document.querySelectorAll('[data-go=leave]')) b.addEventListener
 for (const b of document.querySelectorAll('[data-go=lobby]')) b.addEventListener('click', backToRoom);
 for (const b of document.querySelectorAll('[data-go=garage]')) b.addEventListener('click', () => openGarage('setup'));
 for (const b of document.querySelectorAll('[data-go=home]')) b.addEventListener('click', openHome);
-$('#back').addEventListener('click', () => garage.back() || (mode === 'online' ? openOnline() : openHome()));
+$('#back').addEventListener('click', () => garage.back() || (mode === 'online' ? openOnline() : mode === 'gp' ? openGp('cup') : openHome()));
+$('#gp-back').addEventListener('click', () => gpMenu.back() || openHome());
+$('[data-go=gp-quit]').addEventListener('click', quitGp);
+$('#podium-next').addEventListener('click', leavePodium);
+$('#podium-skip').addEventListener('click', () => podium?.skip());
 $('#online-back').addEventListener('click', openHome);
 $('#my-kart').addEventListener('click', () => openGarage());
-for (const b of document.querySelectorAll('.mode')) {
-  b.addEventListener('click', () => {
-    if (b.classList.contains('soon')) {
-      b.classList.remove('shake');
-      void b.offsetWidth;
-      b.classList.add('shake');
-    }
-    MODES[b.dataset.mode]();
-  });
-}
+for (const b of document.querySelectorAll('.mode[data-mode]')) b.addEventListener('click', () => MODES[b.dataset.mode]());
 document.addEventListener('visibilitychange', () => {
   if (game?.net) game.net.setAway(document.hidden);
   else if (document.hidden) pause(true);
@@ -430,7 +554,7 @@ document.addEventListener('contextmenu', (e) => e.preventDefault());
 document.addEventListener('gesturestart', (e) => e.preventDefault());
 
 // in home e nel garage il kart si gira trascinando
-for (const t of document.querySelectorAll('.turntable')) t.addEventListener('pointermove', (e) => { if (showroom && e.buttons) showroom.drag = e.movementX * 0.004; });
+for (const t of document.querySelectorAll('.turntable')) t.addEventListener('pointermove', (e) => { const v = cups ?? showroom; if (v && e.buttons) v.drag = e.movementX * 0.004; });
 
 /** Aperto da un link d'invito: si va dritti alla stanza. */
 function openInvite() {
@@ -453,7 +577,9 @@ loadKartModel().then(() => {
 
 if (import.meta.env.DEV) {
   window.kart = {
-    get game() { return game; }, input, stage, garage, online, fire, trick: doTrick, start: startRace,
+    get game() { return game; }, get gp() { return gp; }, get podium() { return podium; }, get cups() { return cups; }, openGp, startGp, openPodium, gpMenu, gpBoard, input, stage, garage, online, fire, trick: doTrick, start: startRace,
+    /** Dopo `advance` il tempo è fermo: questo lo fa ripartire. */
+    live() { manual = false; },
     /** Fa scorrere il gioco di `secs` secondi; `drive(me, race)` restituisce -1, 0 o 1. */
     async advance(secs, drive = 'auto') {
       manual = true;

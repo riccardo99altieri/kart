@@ -27,10 +27,9 @@
         <span class="mode-icon" data-icon="flag"></span>
         <span class="mode-text"><strong>Partita veloce</strong><small>Sfida 7 piloti controllati dalla CPU</small></span>
       </button>
-      <button class="mode soon" data-mode="gp" aria-disabled="true">
+      <button class="mode" data-mode="gp">
         <span class="mode-icon" data-icon="cup"></span>
-        <span class="mode-text"><strong>Gran premio</strong><small>Una coppa, più circuiti</small></span>
-        <em>Presto</em>
+        <span class="mode-text"><strong>Gran premio</strong><small>Tre gare, una coppa da vincere</small></span>
       </button>
       <button class="mode" data-mode="online">
         <span class="mode-icon" data-icon="people"></span>
@@ -42,6 +41,30 @@
       </button>
     </nav>
     <button id="install" class="ghost" hidden>Installa</button>
+  </section>
+
+  <!-- GRAN PREMIO: prima la difficoltà, poi la coppa -->
+  <section id="gp" class="screen" data-view="level">
+    <div class="turntable"></div>
+    <header>
+      <button id="gp-back" class="ghost">‹ Menu</button>
+      <h1>Gran premio</h1>
+      <span id="gp-level-tag"></span>
+    </header>
+    <nav id="gp-levels" aria-label="Difficoltà"></nav>
+    <div id="gp-pick">
+      <p id="gp-cup-name"></p>
+      <div id="gp-info">
+        <h2 id="gp-name" class="track-wordart"><span></span></h2>
+        <p id="gp-blurb"></p>
+        <ol id="gp-tracks"></ol>
+        <ul id="gp-goals" aria-label="Come si vincono le stelle"></ul>
+      </div>
+      <footer>
+        <div id="gp-tabs" role="radiogroup" aria-label="Gran premio"></div>
+        <button id="gp-go" class="main">Avanti</button>
+      </footer>
+    </div>
   </section>
 
   <!-- GARAGE -->
@@ -186,6 +209,7 @@
       <button data-go="garage" class="plain">Torna al garage</button>
       <button data-go="home" class="plain">Menu principale</button>
       <button data-go="leave" class="plain">Esci dalla stanza</button>
+      <button data-go="gp-quit" class="plain">Esci dal Gran premio</button>
     </div>
 
     <div id="results" class="sheet">
@@ -198,6 +222,29 @@
         <button data-go="lobby" class="plain">Stanza</button>
         <button data-go="restart" class="main">Rivincita</button>
       </div>
+    </div>
+
+    <div id="gp-board" class="sheet">
+      <div class="gp-board-head"><span id="gp-race-tag"></span><h2 id="gp-board-title" aria-live="polite"></h2></div>
+      <p id="gp-note"></p>
+      <ol id="gp-rows"></ol>
+      <div class="sheet-row">
+        <button id="gp-quit" class="plain">Esci</button>
+        <button id="gp-next" class="main">Continua</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- PODIO -->
+  <section id="podium" class="screen">
+    <div id="podium-skip"></div>
+    <div id="podium-card">
+      <p id="podium-cup"></p>
+      <div id="podium-medal"></div>
+      <h2 id="podium-title"></h2>
+      <div id="podium-stars"></div>
+      <p id="podium-text"></p>
+      <button id="podium-next" class="main">Continua</button>
     </div>
   </section>
 
