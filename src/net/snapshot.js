@@ -1,5 +1,6 @@
 // Fotografia binaria della gara: chi ospita la manda agli amici 20 volte al secondo, loro ripartono da lì.
 // Ci sta tutto quello che serve a continuare la simulazione, non solo a disegnarla.
+import { placeThwomp } from '../sim/hazards.js';
 import { ITEMS } from '../sim/items.js';
 
 const TYPES = Object.keys(ITEMS);
@@ -13,20 +14,22 @@ const FLOATS = [
 /** Conti alla rovescia in secondi: bastano i millesimi. */
 const TIMERS = [
   'boostT', 'spin', 'immune', 'shrink', 'energy', 'plane', 'plug', 'tyres', 'shield', 'shieldGrace',
-  'trickBuf', 'trickCool', 'roulette', 'padT', 'stuck', 'wrong', 'scrape',
+  'trickBuf', 'trickCool', 'roulette', 'padT', 'stuck', 'wrong', 'scrape', 'flat',
 ];
 const SMALL = ['dir', 'driftDir', 'level', 'hops', 'shieldHits', 'trickStyle', 'trickDir', 'rank', 'lap', 'section'];
 const FLAGS = ['driftCmd', 'drifting', 'boostSafe', 'trickAir', 'tricking', 'offroad', 'air', 'void'];
-const AI = 1 << 8, SAFE = 1 << 9, CANNON = 1 << 10, DROP = 1 << 11, DRONE = 1 << 12;
-const KIND = { cannon: CANNON, drop: DROP, drone: DRONE };
+const AI = 1 << 8, SAFE = 1 << 9, CANNON = 1 << 10, DROP = 1 << 11, DRONE = 1 << 12, LOOP = 1 << 13, TOSS = 1 << 14;
+const KIND = { cannon: CANNON, drop: DROP, drone: DRONE, loop: LOOP, toss: TOSS };
 const FLIGHT = {
   cannon: ['u', 'lat0', 'v'],
   drop: ['u', 'T', 'v', 'x0', 'z0', 'Y0', 'gy0', 'vx0', 'vz0', 'dh', 'x1', 'z1', 'Y1', 'vx1', 'vz1', 'a1', 'i1'],
   drone: ['t', 'T', 'x0', 'z0', 'Y0', 'a0', 'x1', 'z1', 'Y1', 'a1', 's1', 'cut1'],
+  loop: ['u', 'lat', 'rx', 'rz', 'nx', 'ny', 'nz'],
+  toss: ['t', 'vx', 'vy', 'vz'],
 };
 const THWOMP = ['dropY', 'timer', 'bobT', 'stun'];
 const PATROL = ['x', 'y', 'z', 'a', 'walkT', 'stun'];
-const LASER = ['x', 'y', 'z', 'a', 'speed', 't', 'dive', 'cruise'];
+const LASER = ['x', 'y', 'z', 'a', 'speed', 't', 'dive', 'cruise', 'lu', 'll'];
 
 export const SNAPSHOT = 2; // primo byte del pacchetto
 const ACK_AT = 2;
@@ -181,6 +184,7 @@ export function applySnapshot(race, buf) {
       for (const f of THWOMP) e[f] = r.f32();
       e.shake = e.phase === 'warn' && e.stun <= 0 ? 1 : 0;
       e.y = e.baseY + e.dropY;
+      placeThwomp(e);
     } else {
       e.wpIdx = r.u8(); e.dir = r.i8();
       for (const f of PATROL) e[f] = r.f32();

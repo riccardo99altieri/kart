@@ -1,5 +1,5 @@
 import { ITEM } from './config.js';
-import { hitKart, isDangerous } from './kart.js';
+import { flattenKart, hitKart, isDangerous } from './kart.js';
 import { clamp, wrapAngle } from './util.js';
 
 /**
@@ -111,11 +111,15 @@ export function stepHazards(race, dt) {
         race.emit({ type: 'hitEnemy', id: e.id, kart: k.id, x: e.x, y: e.y + 1.2, z: e.z });
         break;
       }
+      if (e.effect === 'flatten' && (e.phase === 'slam' || k.flat > 0)) {
+        flattenKart(k, race.emit, e.flat ?? 1.5); // preso in pieno dall'alto: resta sotto, piatto
+        continue;
+      }
       const d = Math.sqrt(d2) || 1;
       const nx = dx / d, nz = dz / d;
       k.x = e.x + nx * minD;
       k.z = e.z + nz * minD;
-      if (e.effect === 'bounce') bounceOff(race, k, e, nx, nz, 'bumper');
+      if (e.effect === 'bounce' || e.effect === 'flatten') bounceOff(race, k, e, nx, nz, 'bumper');
       else hitKart(k, race.emit, null, 'enemy');
     }
   }
@@ -136,7 +140,9 @@ function bounceOff(race, k, o, nx, nz, type = 'squeak') {
 
 function stepThwomp(e, race, dt) {
   const { karts } = race;
-  e.bobT += dt;
+  // chi oscilla si muove solo da sospeso: dal momento in cui mira resta dov'è
+  if (!e.sway || e.stun > 0 || e.phase === 'hover' || e.phase === 'rise') e.bobT += dt;
+  placeThwomp(e);
   if (e.stun > 0) {
     e.dropY = Math.min(e.hoverH + 2.0, e.dropY + dt * 14);
     e.shake = 0;
@@ -187,7 +193,7 @@ function stepThwomp(e, race, dt) {
         e.timer += dt;
         e.dropY = 0;
         e.shake = 0;
-        if (e.timer >= 0.85) {
+        if (e.timer >= e.rest) {
           e.phase = 'rise';
           e.timer = 0;
         }
@@ -195,10 +201,10 @@ function stepThwomp(e, race, dt) {
       }
       case 'rise': {
         e.timer += dt;
-        const u = clamp(e.timer / 1.25, 0, 1);
+        const u = clamp(e.timer / e.rise, 0, 1);
         e.dropY = e.hoverH * (u * u * (3 - 2 * u));
         e.shake = 0;
-        if (e.timer >= 1.25) {
+        if (e.timer >= e.rise) {
           e.dropY = e.hoverH;
           e.phase = 'hover';
           e.timer = 0;
@@ -208,6 +214,14 @@ function stepThwomp(e, race, dt) {
     }
   }
   e.y = e.baseY + e.dropY;
+}
+
+/** Un Thwomp che oscilla: di lato sopra la strada, seguendo il suo orologio `bobT`. */
+export function placeThwomp(e) {
+  if (!e.sway) return;
+  const off = Math.sin(e.bobT * e.swaySpeed) * e.sway;
+  e.x = e.cx + e.rx * off;
+  e.z = e.cz + e.rz * off;
 }
 
 function stepPatrol(e, track, dt) {

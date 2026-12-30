@@ -14,6 +14,7 @@ const UP = new THREE.Vector3(0, 1, 0);
 const _targetUp = new THREE.Vector3();
 const _shadowUp = new THREE.Vector3();
 const _qYaw = new THREE.Quaternion();
+const _basis = new THREE.Matrix4(), _bx = new THREE.Vector3(), _bz = new THREE.Vector3();
 
 const USE_POSES = {
   forward: {
@@ -147,6 +148,7 @@ export class KartView {
     this.wasDrifting = false;
     this.wasTricking = false;
     this.landT = 0;
+    this.squash = 1; // schiacciamento del Thwomp: 1 = intero
     this.zapClock = 99; // secondi dalla scarica del fulmine; negativo = sta per arrivare
     this.spinWheel = 0;
     this.scale = 1;
@@ -306,7 +308,14 @@ export class KartView {
       // su una rampa l'assetto deve seguire subito il piano, o il muso ci entra dentro
       this.upVec.lerp(_targetUp, 1 - Math.exp(-(!k.air && k.lift > 0 ? 120 : 14) * dt)).normalize();
     }
-    this.root.quaternion.setFromUnitVectors(UP, this.upVec).multiply(_qYaw.setFromAxisAngle(UP, pose.h));
+    if (pose.loop) {
+      // giro della morte: base esplicita dell'anello, che a testa in giù non ha ambiguità
+      const { t, n, r } = pose.loop;
+      this.upVec.set(...n);
+      this.root.quaternion.setFromRotationMatrix(_basis.makeBasis(_bx.set(-r[0], -r[1], -r[2]), this.upVec, _bz.set(...t)));
+      this.root.quaternion.multiply(_qYaw.setFromAxisAngle(UP, wrapAngle(pose.h - pose.loop.a)));
+    } else if (k.flight?.kind === 'toss') this.root.rotateX(dt * 3.2); // cade capriolando
+    else this.root.quaternion.setFromUnitVectors(UP, this.upVec).multiply(_qYaw.setFromAxisAngle(UP, pose.h));
 
     // hop visivo all'attacco della derapata (non tocca la fisica)
     if (k.drifting && !this.wasDrifting && !k.air && !flying) this.hopT = 0.16;
@@ -366,7 +375,11 @@ export class KartView {
     const sx = this.base * this.scale * (1 + landSquash * 0.6 + wob);
     const sy = this.base * this.scale * bob * hopStretch * (1 - landSquash - wob);
     const sz = this.base * this.scale * (1 + landSquash * 0.6 + wob);
-    this.tilt.scale.set(sx, sy, sz);
+    // schiacciato dal Thwomp: una frittella per un secondo e mezzo, poi si rigonfia con un rimbalzo
+    const flat = k.flat > 0 ? 1 : 0;
+    this.squash += ((flat ? 0.16 : 1) - this.squash) * (1 - Math.exp(-(flat ? 40 : 13) * dt));
+    const wide = 1 + (1 - this.squash) * 0.42;
+    this.tilt.scale.set(sx * wide, sy * this.squash, sz * wide);
     this.bubble.update(k, this.base * this.scale, dt);
 
     // ruote
@@ -512,7 +525,12 @@ export class KartView {
     this.shadow.scale.set(sh, 1, sh * 1.25);
     // sulle rampe ripide l'ombra si stende sulla strada; in volo guidato o sopra il vuoto non c'è
     this.shadow.quaternion.setFromUnitVectors(UP, _shadowUp).multiply(_qYaw.setFromAxisAngle(UP, pose.h + this.yaw));
-    this.shadow.visible = !k.flight && !k.void;
+    if (pose.loop) {
+      const { n } = pose.loop;
+      this.shadow.position.set(pose.x + n[0] * 0.06, pose.y + n[1] * 0.06, pose.z + n[2] * 0.06);
+      this.shadow.quaternion.copy(this.root.quaternion);
+    }
+    this.shadow.visible = (!k.flight || !!pose.loop) && !k.void;
   }
 
   addTo(scene) {

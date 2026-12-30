@@ -11,7 +11,7 @@ import { makeRng, wrapAngle } from '../src/sim/util.js';
 import { checkCollection, checkKart } from '../tools/check-kart.mjs';
 import { runRace, track } from '../tools/sim.mjs';
 import { buildTrack, segDist } from '../src/sim/track.js';
-import { BAGNO, CENTRO, EIGHT, ISLAND, LAGUNA, LUNA, LUNGOLARGO, PEAK, ROYAL, TRACKS } from '../src/sim/tracks.js';
+import { BAGNO, CENTRO, COSMO, EIGHT, ISLAND, LAGUNA, LUNA, LUNGOLARGO, PEAK, ROYAL, TRACKS } from '../src/sim/tracks.js';
 import { createAi } from '../src/sim/ai.js';
 import { autoDrive } from '../src/devdrive.js';
 
@@ -592,7 +592,7 @@ test('ogni circuito si costruisce e si corre: nessuno resta fuori dal mondo', ()
         stepRace(race);
         race.events.length = 0;
         for (const k of karts) {
-          if (k.air || k.void || t.inGap(k.x, k.z)) continue;
+          if (k.air || k.void || k.flight || t.inGap(k.x, k.z)) continue; // sull'anello del giro della morte la strada non è quella in pianta
           assert.ok(t.wallDist(k.x, k.z, k.cut) < 1, `${def.id}: kart fuori dal muro, seme ${seed}`);
         }
       }
@@ -1358,8 +1358,8 @@ test('rampe: il kart sale sul piano che si vede, stacca dal bordo e atterra in p
         const race = createRace({ track: t, karts: [k], seed: 1, countdown: 0 });
         race.boxes.length = race.obstacles.length = race.enemies.length = 0;
         const x = r.a.x - r.ux * 6, z = r.a.z - r.uz * 6;
-        const loc = t.locate(x, z);
-        Object.assign(k, { x, z, gy: t.heightAt(loc.s, loc.lat), h: r.dir, mh: r.dir, s: loc.s, prog: loc.s, v, idx: loc.i });
+        const loc = t.locate(x, z, -1, r.cut !== undefined, r.a.y);
+        Object.assign(k, { x, z, gy: loc.cut >= 0 ? t.cutAt(loc.cut).y : t.heightAt(loc.s, loc.lat), h: r.dir, mh: r.dir, s: loc.s, prog: loc.s, v, idx: loc.i });
         const tag = `${def.id}, rampa a ${Math.round(r.s)} m, ${v} m/s`;
         let off = null, landed = false;
         run(race, 3.5, () => { // il tuffo nella vasca del Bagno dura quasi tre secondi
@@ -2246,4 +2246,176 @@ test('Monza Centro: dal dosso di San Gerardino si salta il Lambro senza strument
   };
   assert.ok(fly(796), 'con l\'acrobazia in cima al dosso si arriva di là');
   assert.ok(!fly(0), 'senza acrobazia si fa il bagno');
+});
+
+// --- Nello Spazio ---------------------------------------------------------------
+const cosmo = buildTrack(COSMO);
+/** Un kart già lanciato in un punto della strada arcobaleno, senza cubi e senza Thwomp. */
+function inCosmo(s, lat = 0, v = 33, n = 1) {
+  const karts = Array.from({ length: n }, () => moving());
+  const race = createRace({ track: cosmo, karts, seed: 1, countdown: 0 });
+  race.boxes.length = race.enemies.length = 0;
+  karts.forEach((k, i) => {
+    const p = cosmo.at(s - i * 8, lat);
+    Object.assign(k, { x: p.x, z: p.z, gy: p.y, h: p.a, mh: p.a, s: s - i * 8, prog: s - i * 8, v, idx: -1 });
+  });
+  return { race, k: karts[0], karts };
+}
+/** Avanza finché il kart è a `u` metri sull'anello. */
+function toLoop(race, k, u) {
+  for (let i = 0; i < 400 && !(k.flight?.kind === 'loop' && k.flight.u >= u); i++) { stepRace(race); race.events.length = 0; }
+  assert.equal(k.flight?.kind, 'loop', 'non è sul giro della morte');
+}
+const LOOP = cosmo.loop;
+
+test('Nello Spazio: il giro della morte si fa da ogni corsia, anche piano, ed è tutto un turbo', () => {
+  for (const lat of [-3.5, 0, 3.5]) for (const v of [9, 33, 44]) {
+    const { race, k } = inCosmo(LOOP.from - 3, lat, v);
+    let top = 0, upside = false, out = 0;
+    run(race, 5, () => {
+      if (k.flight?.kind === 'loop') {
+        top = Math.max(top, k.gy + k.y - LOOP.entry.y);
+        upside ||= LOOP.at(k.flight.u).n[1] < -0.98;
+        assert.ok(k.boostT > 0, 'niente turbo sull\'anello');
+        assert.ok(Math.abs(k.flight.lat) < LOOP.half, 'fuori dalle sponde');
+      } else if (upside && !out) out = race.time;
+    });
+    assert.ok(top > 2 * LOOP.R - 1 && upside, `corsia ${lat}: non è salito fino in cima`);
+    assert.ok(out > 1.5 && out < 4.5, `corsia ${lat}, ${v} m/s: anello in ${out.toFixed(1)} s`);
+    assert.equal(k.stats.hits, 0);
+  }
+});
+
+test('Nello Spazio: entrata e uscita del giro della morte non si toccano, e la strada ci arriva combaciando', () => {
+  for (let u = 0; u < LOOP.len; u += 2) for (let w = u + 40; w < LOOP.len; w += 2) {
+    const a = LOOP.at(u), b = LOOP.at(w);
+    const flat = Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+    assert.ok(flat > 2 * LOOP.half || (u < 25 && w > LOOP.len - 25 && flat > 2 * LOOP.half - 0.5), `si toccano a ${u} e ${w} m: ${flat.toFixed(1)}`);
+  }
+  for (const [s, e] of [[LOOP.from, LOOP.entry], [LOOP.to, LOOP.exit]]) {
+    const p = cosmo.at(s);
+    assert.ok(Math.hypot(p.x - e.x, p.z - e.z) < 0.05 && Math.abs(p.y - e.y) < 0.05, 'scalino tra strada e anello');
+    assert.ok(Math.abs(cosmo.roadHalfAt(s) - LOOP.half) < 0.05);
+  }
+});
+
+test('Nello Spazio: colpiti sul giro della morte si cade nel vuoto e si riparte da prima', () => {
+  const hits = {
+    olio: (race, k, o) => { const q = LOOP.at(k.flight.u + 12, k.flight.lat, 0.02); race.oils.push({ id: 99, owner: o.id, x: q.x, y: q.y, z: q.z, t: 0 }); },
+    verde: (race, k, o) => give(race, o, 'green'),
+    fulmine: (race, k, o) => give(race, o, 'lightning'),
+  };
+  for (const [name, hit] of Object.entries(hits)) {
+    const { race, k, karts: [, o] } = inCosmo(LOOP.from - 2, 0, 33, 2);
+    toLoop(race, o, 35);
+    o.flight.lat = k.flight.lat = 0;
+    k.immune = o.immune = 0;
+    hit(race, k, o);
+    const ev = run(race, 6);
+    assert.ok(ev.some((e) => e.type === 'loopFall' && e.kart === k.id), `${name}: è rimasto attaccato`);
+    assert.ok(ev.some((e) => e.type === 'fall' && e.kart === k.id), `${name}: non è finito nel vuoto`);
+    const back = ev.find((e) => e.type === 'respawn' && e.kart === k.id);
+    assert.ok(back, `${name}: il drone non lo riporta`);
+  }
+  // lo scudo para
+  const { race, k } = inCosmo(LOOP.from - 2);
+  toLoop(race, k, 40);
+  raiseShield(k, 'shield');
+  assert.ok(!hitKart(k, race.emit, null, 'green'));
+  assert.equal(k.flight.kind, 'loop');
+});
+
+test('Nello Spazio: l\'olio si lascia anche a testa in giù, e chi passa di sotto non lo tocca', () => {
+  const { race, k } = inCosmo(LOOP.from - 2);
+  toLoop(race, k, LOOP.len / 2);
+  give(race, k, 'oil');
+  const o = race.oils[0];
+  assert.ok(o.y > LOOP.entry.y + 2 * LOOP.R - 2, `olio a ${o.y.toFixed(1)} m`);
+  const q = LOOP.find(o.x, o.y, o.z);
+  assert.ok(q && Math.abs(q.u - LOOP.len / 2) < 5);
+  // un kart sulla strada piana, proprio lì sotto
+  const p = cosmo.at(LOOP.to + 6), c = moving();
+  Object.assign(c, { x: o.x, z: o.z, gy: p.y, y: 0 });
+  race.karts.push(Object.assign(c, { id: 1, rank: 2, s: LOOP.to + 6, prog: LOOP.to + 6, splits: [] }));
+  o.t = 1;
+  stepRace(race);
+  assert.equal(c.spin, 0);
+});
+
+test('Nello Spazio: nel buco si casca, con la rampa lo si salta, di fianco si passa', () => {
+  const [hole] = cosmo.holes;
+  for (const v of [15, 33, 45]) {
+    const { race, k } = inCosmo(hole.s - 5, hole.lat, v);
+    if (v > 40) boost(k, 2, 1.36);
+    const ev = run(race, 5);
+    assert.ok(ev.some((e) => e.type === 'fall'), `a ${v} m/s ci passa sopra`);
+    assert.ok(k.s < hole.s, 'si riparte da prima della rampa');
+  }
+  for (const [lat, name] of [[-0.9, 'rampa'], [-6, 'sinistra'], [7.5, 'destra']]) {
+    const { race } = inCosmo(hole.s - 30, lat);
+    assert.ok(!run(race, 1.8).some((e) => e.type === 'fall'), `${name}: è caduto`);
+  }
+});
+
+test('Nello Spazio: le sponde ci sono solo dove si vedono, altrove si cade', () => {
+  const railed = (s, side) => cosmo.barriers.some((b) => b.side === side && Math.abs(cosmo.wrapS(s - b.s + 20) - 20) < 12);
+  const solid = (s, side) => cosmo.barriers.some((b) => b.side === side && cosmo.wrapS(s - b.s) < 3);
+  let falls = 0;
+  for (let s = 0; s < cosmo.length; s += 9) for (const side of [1, -1]) {
+    if (cosmo.wrapS(s - LOOP.from + 40) < 90 || cosmo.at(s).k * side > 1 / 16) continue; // sull'anello, o all'interno di un tornante: di là c'è di nuovo strada
+    const { race, k } = inCosmo(s, side * (cosmo.roadHalfAt(s) - 2.5), 26);
+    k.h = k.mh = k.h - side * 1.1;
+    let off = false;
+    run(race, 0.6, () => { off ||= k.void || k.air; });
+    if (solid(s, side) && solid(cosmo.wrapS(s + 9), side)) assert.ok(!off, `si passa attraverso la sponda a s=${s}, lato ${side}`);
+    else if (!railed(s, side)) { assert.ok(off, `muro invisibile a s=${s}, lato ${side}`); falls++; }
+  }
+  assert.ok(falls > 200, `${falls}`);
+});
+
+test('Nello Spazio: il Thwomp che oscilla schiaccia ogni 3 secondi e lascia piatti per un secondo e mezzo', () => {
+  const { race, k } = inCosmo(100);
+  const e = createRace({ track: cosmo, karts: [moving()], seed: 1, countdown: 0 }).enemies[1];
+  race.enemies.push(e);
+  const slams = [], xs = [];
+  run(race, 12, () => { k.v = 0; k.stuck = 0; xs.push(e.x); if (e.phase === 'rest' && e.timer === 0) slams.push(race.time); });
+  assert.ok(slams.length >= 3);
+  for (let i = 1; i < slams.length; i++) assert.ok(Math.abs(slams[i] - slams[i - 1] - 3) < 0.15, `uno schianto ogni ${(slams[i] - slams[i - 1]).toFixed(2)} s`);
+  assert.ok(Math.max(...xs) - Math.min(...xs) > 6, 'non oscilla');
+  while (e.phase !== 'slam') { k.v = 0; stepRace(race); }
+  Object.assign(k, { x: e.x + 0.5, z: e.z, gy: e.baseY, y: 0, air: false, flight: null, v: 5, idx: -1, immune: 0, spin: 0 });
+  race.events.length = 0;
+  const ev = run(race, 0.4);
+  assert.ok(ev.some((q) => q.type === 'flatten'), 'non lo schiaccia');
+  assert.ok(k.flat > 0.9 && k.flat <= 1.5 && k.spin === 0);
+  run(race, 1.6);
+  assert.equal(k.flat, 0);
+});
+
+test('Nello Spazio: la scorciatoia si prende senza strumenti, ma il salto è stretto', () => {
+  // si gira a destra a `turn` metri e si punta il nastro; da lì in poi si guida e basta
+  const steerTo = (k, x, z) => {
+    const e = wrapAngle(Math.atan2(x - k.x, z - k.z) - k.mh), w = -Math.sign(e) * Math.min(1, Math.abs(e) * 5);
+    k.dir = Math.abs(e) < 0.02 ? 0 : Math.abs(k.steer) < Math.abs(w) || k.steer * w < 0 ? Math.sign(w) : 0;
+  };
+  const jumpAt = (turn) => {
+    const { race, k } = inCosmo(890, -0.5);
+    let landed = false;
+    for (let T = 0; T < 14; T += TICK) {
+      if (k.s < turn && !landed && k.cut < 0) { const p = cosmo.at(k.s + 14, -0.5); steerTo(k, p.x, p.z); }
+      else if (!landed) { const q = cosmo.cutAt(0.2); steerTo(k, q.x, q.z); landed = k.cut >= 0 && !k.air; }
+      else if (k.x > -24) { const u = k.cut + 12 / cosmo.cut.length, q = cosmo.cutAt(Math.min(1, u)); if (k.cut >= 0 && u < 1) steerTo(k, q.x, q.z); else steerTo(k, -46, 30); }
+      else { const p = cosmo.at(k.s + 13); steerTo(k, p.x, p.z); }
+      stepRace(race);
+      if (race.events.some((e) => e.type === 'fall')) return 0;
+      race.events.length = 0;
+      if (landed && k.s > 1250 && !k.air) return race.time;
+      if (!landed && k.s > 1010 && k.cut < 0) return 0;
+    }
+    return 0;
+  };
+  const good = [];
+  for (let s = 915; s <= 985; s += 5) if (jumpAt(s)) good.push(s);
+  assert.ok(good.length >= 1, 'non ci si arriva mai');
+  assert.ok(good.length <= 7, `troppo facile: ${good}`);
 });

@@ -34,6 +34,21 @@ export function thinkAi(race, k, dt) {
   const distTo = (targetS) => (track.distAhead ? track.distAhead(k.s, targetS) : track.wrapS(targetS - k.s));
   // quanto manca alla scorciatoia che si prende in volo: il nitro lì serve tutto
   const jumpIn = track.cut && track.def.shortcut.jump ? distTo(track.cutFrom) : Infinity;
+  if (k.flight?.kind === 'loop' && k.plane <= 0) {
+    // sul giro della morte si cerca una corsia libera da olio e si usano gli strumenti come sempre
+    const f = k.flight;
+    let lane = clamp(m.lane * 0.4, -2.4, 2.4);
+    for (const o of race.oils) {
+      const q = m.skill > 0.45 && Math.hypot(o.x - k.x, o.y - k.gy, o.z - k.z) < 26 ? track.loop.find(o.x, o.y, o.z) : null;
+      if (q && q.u > f.u + 1 && Math.abs(q.lat - f.lat) < 2.6) lane = q.lat > 0 ? q.lat - 3.2 : q.lat + 3.2;
+    }
+    const want = clamp((f.lat - lane) * 0.09, -0.3, 0.3) - wrapAngle(k.h - track.loop.a);
+    k.dir = Math.abs(want) < 0.03 ? 0 : -Math.sign(want);
+    k.driftCmd = false;
+    m.drift = 0;
+    thinkItem(race, k, dt, 0);
+    return;
+  }
   if (k.spin > 0 || k.plane > 0 || k.flight) {
     k.dir = 0;
     k.driftCmd = false;
@@ -56,7 +71,7 @@ export function thinkAi(race, k, dt) {
   // scorciatoia: conviene con uno strumento giusto o con un kart pesante.
   // Se ci si entra in volo (`jump`), senza turbo si finisce dritti in acqua: niente azzardi.
   if (track.routes) chooseRoute(race, k);
-  else if (track.cut) {
+  else if (track.cut && !track.def.shortcut.human) { // `human`: un salto per chi guida davvero, la CPU non ci prova
     const toCut = distTo(track.cutFrom);
     const jump = track.def.shortcut.jump;
     // sulla rampa sospesa ormai ci si è: tornare verso la pista vorrebbe dire cadere
@@ -109,7 +124,9 @@ export function thinkAi(race, k, dt) {
   }
 
   // --- punto da raggiungere ---
-  const look = 7 + k.v * 0.36;
+  // `aiLine`: su una strada senza sponde la CPU guarda più avanti e sta più al centro
+  const { base = 7, ahead = 0.36, spread } = track.def.aiLine ?? {};
+  const look = base + k.v * ahead;
   let near = track.turnAhead(k.s, 26); // curva imminente
   let far = track.turnAhead(k.s + 4, 60);
   let aim;
@@ -151,9 +168,9 @@ export function thinkAi(race, k, dt) {
     const bridge = track.isBridge?.(k.s);
     const localRoad = track.roadHalfAt ? track.roadHalfAt(k.s) : track.road;
     const tub = track.inBasin?.(k.s) ? track.basin.halfAt(track.basinU(k.s)) : 0;
-    const maxLat = tub ? Math.max(9.5, tub - 18) : bridge ? Math.max(4.5, localRoad - 3.5) : (track.road > 9.5 ? track.road - 3.0 : 6.4);
+    const maxLat = tub ? Math.max(9.5, tub - 18) : bridge ? Math.max(4.5, localRoad - 3.5) : (track.road > 9.5 ? (track.loop ? localRoad : track.road) - 3.0 : 6.4);
     const laneScale = wide ? 1.65 : (track.road > 9.5 ? 0.85 : 0.6);
-    let lat = m.lane * laneScale + clamp(curve * 4.5, -5, 5);
+    let lat = m.lane * (spread ?? laneScale) + clamp(curve * 4.5, -5, 5);
     if (tub) lat = tubLane(track, m, k, lat, maxLat);
     if (m.useCut && toCut < 45) lat = (track.def.shortcut.boost ? 4 : 5.5) * track.cutSide;
     // la rampa sospesa si apre di fianco alla pista: chi non la vuole resta dall'altra parte
@@ -164,6 +181,11 @@ export function thinkAi(race, k, dt) {
       lat = track.shortcutRamp.lat < 0 ? Math.max(lat, -8) : Math.min(lat, 8);
     }
     lat = avoid(race, k, lat, look, wide, maxLat);
+    if (track.holes.length) lat = skipHoles(track, k, lat, maxLat);
+    // le rampe che tagliano nel vuoto (`human`) la CPU le lascia a chi guida: ci passa di fianco
+    for (const r of track.ramps ?? []) if (r.human && distTo(r.s) < 45) lat = r.lat > 0 ? Math.min(lat, r.lat - r.half - 2.6) : Math.max(lat, r.lat + r.half + 2.6);
+    // un turbo subito prima di una curva senza sponde (`wild`): la CPU sa che finirebbe di sotto
+    for (const q of track.pads) if (q.wild && distTo(q.s) < 45 && Math.abs(lat - q.lat) < q.half + 2.4) lat = q.lat + (q.lat > 0 ? -1 : 1) * (q.half + 2.4);
     // davanti a una rampa di lancio sul vuoto ci si allinea dritti al centro
     for (const r of track.ramps ?? []) {
       if (!r.launch || tub) continue;
@@ -268,6 +290,20 @@ function tubLane(track, m, k, lat, maxLat) {
   return clamp(lat + (m.lane / 4) * 26 * spread, -maxLat, maxLat) * (u > len - 45 ? 0.5 : 1);
 }
 
+/** Un buco davanti: chi è in linea con la rampa che lo salta tira dritto, gli altri gli passano accanto. */
+function skipHoles(track, k, lat, maxLat) {
+  for (const o of track.holes) {
+    const d = track.wrapS(o.s - k.s);
+    if (d > 55 || k.air || k.lift > 0) continue;
+    if (track.ramps.some((r) => track.wrapS(o.s - r.s) < 20 && d > 12 && Math.abs(k.lat - r.lat) < r.half - 1.2)) return o.lat - 1.5;
+    if (Math.abs(lat - o.lat) < o.r + 2.6 || Math.abs(k.lat - o.lat) < o.r + 2.6) {
+      const side = k.lat < o.lat ? -1 : 1;
+      return clamp(o.lat + side * (o.r + 4), -maxLat, maxLat);
+    }
+  }
+  return lat;
+}
+
 /** Sposta la traiettoria per prendere un blocco, schivare olio/ostacoli/nemici o prendere un boost. */
 function avoid(race, k, lat, look, wide = false, maxLat = 6.4) {
   const { track } = race;
@@ -324,6 +360,7 @@ function avoid(race, k, lat, look, wide = false, maxLat = 6.4) {
   if ((wide || track.road > 9.5) && k.ai.skill > 0.5 && track.pads?.length) {
     let bestPad = null, bd = 44;
     for (const p of track.pads) {
+      if (p.wild) continue;
       const f = track.distAhead ? track.distAhead(k.s, p.s) : p.s - k.s;
       if (f < 8 || f > 42) continue;
       const dLat = Math.abs(p.lat - k.lat);

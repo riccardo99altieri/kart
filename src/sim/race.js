@@ -84,7 +84,7 @@ function shockwaves(race) {
     e.done = true;
     const me = race.karts[e.kart];
     for (const k of race.karts) {
-      if (k !== me && k.y - k.lift < 1.5 && Math.hypot(k.x - e.x, k.z - e.z) < ITEM.spring.radius) hitKart(k, race.emit, me, 'shockwave');
+      if (k !== me && k.y - k.lift < 1.5 && Math.hypot(k.x - e.x, k.z - e.z) < ITEM.spring.radius && Math.abs(k.gy + k.y - me.gy - me.y) < 8) hitKart(k, race.emit, me, 'shockwave');
     }
     hitHazardsByShockwave(race, e);
   }
@@ -94,7 +94,12 @@ function updateProgress(race, k, dt) {
   const { track } = race;
   if (k.flight?.kind === 'drone') return; // appesi al drone non si avanza: il posto in gara è già quello del ritorno
   // sparati dal cannone si vola sopra la linea centrale, anche dove la rampa turbo le passa accanto
-  const loc = track.locate(k.x, k.z, k.idx, k.flight?.kind !== 'cannon', k.gy + k.y);
+  if (k.flight?.kind === 'toss') return;
+  const onLoop = k.flight?.kind === 'loop' ? track.loop : null;
+  // sull'anello conta quanto se n'è fatto, non il punto della strada che ci sta sotto
+  const loc = onLoop
+    ? { s: onLoop.from + (onLoop.gap * k.flight.u) / onLoop.len, i: Math.round((onLoop.from + (onLoop.gap * k.flight.u) / onLoop.len) / track.ds) % track.n, lat: k.flight.lat, cut: -1 }
+    : track.locate(k.x, k.z, k.idx, k.flight?.kind !== 'cannon', k.gy + k.y);
   k.idx = loc.i;
   k.lat = loc.lat;
   k.cut = loc.cut;

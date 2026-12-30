@@ -1,6 +1,6 @@
 import { ITEM } from './config.js';
 import { hitHazardsByLaser } from './hazards.js';
-import { absorbHit, boost, hitKart, isInvulnerable, jump, raiseShield } from './kart.js';
+import { absorbHit, boost, dropFromLoop, hitKart, isInvulnerable, jump, raiseShield } from './kart.js';
 import { segDist } from './track.js';
 import { clamp, lerp, wrapAngle } from './util.js';
 
@@ -53,7 +53,7 @@ export function useItem(race, k, back = false) {
   if (!k.item || k.roulette > 0 || k.spin > 0 || k.plane > 0 || k.finish) return false;
   const type = k.item.type;
   // sparati dal cannone o in caduta dal ponte: aereo e molle aspettano l'atterraggio
-  if (k.flight && (type === 'plane' || type === 'spring')) return false;
+  if (k.flight && (type === 'spring' || (type === 'plane' && k.flight.kind !== 'loop'))) return false;
   back = back && canThrowBack(k.item);
   (back ? BACK : USE)[type](race, k);
   race.emit({ type: 'use', kart: k.id, item: type, back });
@@ -63,6 +63,12 @@ export function useItem(race, k, back = false) {
 
 /** `back`: parte da dietro il kart e va nel verso opposto a dove guarda. */
 const laser = (race, k, type, speed, extra, back = false) => {
+  if (k.flight?.kind === 'loop' && type !== 'blue') {
+    // sul giro della morte il laser corre sull'anello: `lu` e `ll` sono i metri percorsi e lo scarto di lato
+    const l = { id: race.nextId++, type, owner: k.id, x: k.x, y: k.gy + 0.6, z: k.z, a: back ? wrapAngle(k.h + Math.PI) : k.h, speed, t: 0, idx: k.idx, ...extra, lu: k.flight.u + (back ? -2.4 : 2.4), ll: k.flight.lat };
+    race.lasers.push(l);
+    return;
+  }
   const p = front(k, back ? -2.4 : 2.4);
   race.lasers.push({
     id: race.nextId++, type, owner: k.id, x: p.x, y: k.gy + 0.6, z: p.z, a: back ? wrapAngle(k.h + Math.PI) : k.h, speed, t: 0, idx: k.idx, ...extra,
@@ -72,6 +78,13 @@ const laser = (race, k, type, speed, extra, back = false) => {
 const USE = {
   oil(race, k) {
     const p = front(k, -2.8);
+    if (k.flight?.kind === 'loop') {
+      // sull'anello la macchia resta attaccata alla strada, anche a testa in giù
+      const q = race.track.loop.at(k.flight.u - 2.8, k.flight.lat, 0.02);
+      race.oils.push({ id: race.nextId++, owner: k.id, x: q.x, y: q.y, z: q.z, t: 0 });
+      if (race.oils.length > 30) race.oils.shift();
+      return;
+    }
     if (race.track.wallDist(p.x, p.z, k.cut) > -0.5) Object.assign(p, { x: k.x, z: k.z });
     race.oils.push({ id: race.nextId++, owner: k.id, x: p.x, y: k.gy + 0.02, z: p.z, t: 0 });
     if (race.oils.length > 30) race.oils.shift();
@@ -111,6 +124,7 @@ const USE = {
       o.item = null;
       o.roulette = 0;
       race.emit({ type: 'struck', kart: o.id, by: k.id });
+      if (o.flight?.kind === 'loop') dropFromLoop(o, race.emit); // colpito sul giro della morte: giù
     }
   },
   plug: (race, k) => (k.plug = ITEM.plug.t),
@@ -177,6 +191,7 @@ export function stepItems(race, dt) {
     if (o.t > ITEM.oilLife) o.dead = true;
     for (const k of karts) {
       if (o.dead || k.y > 0.6 || (o.owner === k.id && o.t < 0.6)) continue;
+      if (track.loop && Math.abs(k.gy + k.y - (o.y ?? 0)) > 2.2) continue; // la strada passa anche sopra e sotto
       if ((k.x - o.x) ** 2 + (k.z - o.z) ** 2 < 4) {
         o.dead = true;
         hitKart(k, emit, karts[o.owner], 'oil');
@@ -200,6 +215,7 @@ function stepLaser(race, l, dt) {
   if (l.type === 'blue') return stepBlue(race, l, dt);
   // il rosso lanciato all'indietro (`straight`) non insegue nessuno: da qui in poi è un laser normale
   const homing = l.type === 'red' && !l.straight;
+  if (track.loop && loopLaser(race, l, homing, dt)) return;
   if (homing) steerRed(race, l, dt);
 
   l.x += Math.sin(l.a) * l.speed * dt;
@@ -262,10 +278,66 @@ function stepLaser(race, l, dt) {
   if (hitHazardsByLaser(race, l)) return;
   for (const k of karts) {
     if (k.id === l.owner && (homing || l.t < 0.35)) continue;
+    if (track.loop && Math.abs(k.gy + k.y - l.y) > 3) continue;
     if (k.y - k.lift > 1.8 || (k.x - l.x) ** 2 + (k.z - l.z) ** 2 > (k.p.radius + 0.5) ** 2) continue;
     hitKart(k, emit, karts[l.owner], l.type);
     return burst(race, l);
   }
+}
+
+/** Un laser sul giro della morte: corre lungo l'anello, rimbalza sulle sponde e fa cadere chi tocca. Falso se è altrove. */
+function loopLaser(race, l, homing, dt) {
+  const { track, karts, emit } = race, r = track.loop, fx = Math.sin(r.a), fz = Math.cos(r.a);
+  if (l.lu === undefined) {
+    // ci entra dall'imbocco (o dall'uscita, se corre al contrario)
+    const back = Math.cos(l.a - r.a) < 0, e = back ? r.exit : r.entry;
+    const u = (l.x - e.x) * fx + (l.z - e.z) * fz, lat = -(l.x - e.x) * fz + (l.z - e.z) * fx;
+    if (Math.abs(lat) > r.half + 0.5 || Math.abs(l.y - e.y) > 3 || (back ? u > 0 || u < -3 : u < 0 || u > 3)) return false;
+    l.lu = back ? r.len + u : u;
+    l.ll = lat;
+  }
+  let rel = wrapAngle(l.a - r.a);
+  if (homing) {
+    const t = karts[l.target], f = t?.flight?.kind === 'loop' && t.flight.u > l.lu ? t.flight : null;
+    const want = Math.atan2(-((f ? f.lat : 0) - l.ll), f ? Math.max(3, f.u - l.lu) : 14);
+    rel += clamp(wrapAngle(want - rel), -7.5 * dt, 7.5 * dt);
+  }
+  l.lu += Math.cos(rel) * l.speed * dt;
+  l.ll -= Math.sin(rel) * l.speed * dt;
+  const max = r.half - 0.6;
+  if (Math.abs(l.ll) > max) {
+    if (l.bounces >= ITEM.greenBounces) return burst(race, l), true;
+    l.ll = Math.sign(l.ll) * max;
+    if (-Math.sin(rel) * l.ll > 0) {
+      rel = wrapAngle(-rel);
+      if (!homing) l.bounces++;
+    }
+  }
+  l.a = wrapAngle(r.a + rel);
+  if (l.lu < 0 || l.lu > r.len) {
+    // di nuovo sulla strada piana
+    const e = l.lu < 0 ? r.entry : r.exit, past = l.lu < 0 ? l.lu : l.lu - r.len;
+    Object.assign(l, { x: e.x + fx * past - fz * l.ll, z: e.z + fz * past + fx * l.ll, y: e.y + 0.6, idx: Math.round((l.lu < 0 ? r.from : r.to) / track.ds) % track.n });
+    delete l.lu;
+    delete l.ll;
+    return true;
+  }
+  const p = r.at(l.lu, l.ll, 0.6);
+  Object.assign(l, { x: p.x, y: p.y, z: p.z });
+  if (l.t > (homing ? ITEM.redLife : ITEM.greenLife)) return burst(race, l), true;
+  for (const o of race.oils) {
+    if (!o.dead && (o.x - l.x) ** 2 + (o.y - l.y) ** 2 + (o.z - l.z) ** 2 < 2.6) {
+      o.dead = true;
+      return burst(race, l), true;
+    }
+  }
+  for (const k of karts) {
+    if (k.flight?.kind !== 'loop' || (k.id === l.owner && (homing || l.t < 0.35))) continue;
+    if ((k.flight.u - l.lu) ** 2 + (k.flight.lat - l.ll) ** 2 > (k.p.radius + 0.6) ** 2) continue;
+    hitKart(k, emit, karts[l.owner], l.type);
+    return burst(race, l), true;
+  }
+  return true;
 }
 
 function steerRed(race, l, dt) {

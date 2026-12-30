@@ -372,7 +372,7 @@ h1, h2 { font: 400 28px/1 var(--title); }
     4px 8px 0 var(--wa-stroke);
 }
 
-/* Stile unico per ciascuno dei 9 circuiti */
+/* Stile unico per ciascuno dei 10 circuiti */
 .track-wordart[data-track='otto'] {
   --wa-grad: linear-gradient(180deg, #fffbd1 0%, #ffd21f 42%, #ff8a1f 75%, #58d649 100%);
   --wa-stroke: #2f200b; --wa-depth: #1f3c11; --wa-glow: rgb(255 210 31 / .65); --wa-rot: -3.5deg; --wa-skew: -6deg;
@@ -408,6 +408,10 @@ h1, h2 { font: 400 28px/1 var(--title); }
 .track-wordart[data-track='centro'] {
   --wa-grad: linear-gradient(180deg, #ffffff 0%, #ffe6e8 36%, #ff4757 74%, #ffc62b 100%);
   --wa-stroke: #2a1820; --wa-depth: #8a1622; --wa-glow: rgb(255 71 87 / .55); --wa-rot: -2deg; --wa-skew: -6deg;
+}
+.track-wordart[data-track='cosmo'] {
+  --wa-grad: linear-gradient(90deg, #ff8ad8 0%, #ffe98a 26%, #8dffb0 50%, #6fe9ff 74%, #c79bff 100%);
+  --wa-stroke: #0b1040; --wa-depth: #2b2a9c; --wa-glow: rgb(111 233 255 / .72); --wa-rot: -3deg; --wa-skew: -10deg;
 }
 
 /* striscia di miniature sotto l'anteprima */

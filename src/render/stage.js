@@ -122,6 +122,7 @@ export class GarageView {
   }
 }
 
+const LOOK = new THREE.Vector3();
 const NO_ERR = { x: 0, y: 0, z: 0, h: 0, mh: 0 };
 /**
  * Dove disegnare un kart: la sua altezza è relativa alla strada, che può essere in quota.
@@ -178,6 +179,10 @@ export class RaceView {
     this.steep = (race.track.pitch ?? 0) > 0.5;
     this.camPitch = this.steep ? this.wantCamPitch(player) : 0;
     this.camJump = 0;
+    this.camPos = new THREE.Vector3(); // dove stava la telecamera nell'ultimo fotogramma
+    this.camQuat = new THREE.Quaternion();
+    this.toss = null; // ripresa ferma di chi cade dal giro della morte
+    this.loopK = 0; // 1 = telecamera agganciata al giro della morte
     this.snap = true;
     this.scene.add(this.track);
     this.karts = race.karts.map((k) => {
@@ -212,6 +217,7 @@ export class RaceView {
     for (const k of this.race.karts) {
       const p = placeOf(k);
       this.store(`k${k.id}`, p.x, p.y, p.z, p.h, p.mh, p.gy, p.roadA, p.roadSlope, p.roadBank);
+      this.prev.get(`k${k.id}`).u = k.flight?.kind === 'loop' ? k.flight.u : -1;
     }
     for (const l of this.race.lasers) this.store(`l${l.id}`, l.x, l.y, l.z, l.a);
   }
@@ -252,7 +258,13 @@ export class RaceView {
 
   kartPose(k) {
     const p = placeOf(k);
-    return this.pose(`k${k.id}`, p, p.h, p.mh, p.gy, p.roadA, p.roadSlope, p.roadBank);
+    const pose = this.pose(`k${k.id}`, p, p.h, p.mh, p.gy, p.roadA, p.roadSlope, p.roadBank);
+    if (k.flight?.kind === 'loop') { // sul giro della morte conta il piano dell'anello in quel punto, non l'alto del mondo
+      const u0 = this.prev.get(`k${k.id}`)?.u ?? -1;
+      const { loop } = this.race.track;
+      pose.loop = { ...loop.at(u0 >= 0 ? u0 + (k.flight.u - u0) * this.alpha : k.flight.u, k.flight.lat), a: loop.a };
+    }
+    return pose;
   }
 
   /** Traduce gli eventi della simulazione in particelle e scossoni. */
@@ -289,6 +301,20 @@ export class RaceView {
         fx.ring(e.x, e.z, 6.5, '#ffe27a', k.gy + 0.15);
         fx.puff(e.x, k.gy + 0.2, e.z, 12, '#fff3d6', 14);
         if (mine) this.shake = Math.max(this.shake, 0.5);
+        break;
+      case 'loopIn':
+        fx.explode(k.x, k.gy + 0.3, k.z, '#ffd21f', 16, 8, k);
+        fx.ring(k.x, k.z, 5, '#58f3ff', k.gy + 0.2);
+        break;
+      case 'loopFall': // si stacca dal soffitto
+        fx.explode(e.x, e.y, e.z, '#ff6fc0', 18, 8);
+        fx.puff(e.x, e.y, e.z, 8, '#ffffff', 5);
+        if (mine) this.shake = Math.max(this.shake, 0.7);
+        break;
+      case 'flatten':
+        fx.puff(e.x, e.y + 0.2, e.z, 14, '#fff3d6', 11);
+        fx.ring(e.x, e.z, 4.5, '#ffd21f', e.y + 0.15);
+        if (mine) this.shake = Math.max(this.shake, 0.9);
         break;
       case 'jump':
         fx.puff(k.x, k.gy + 0.2, k.z, 6, '#ffffff', 4);
@@ -427,7 +453,7 @@ export class RaceView {
       fx.puff(k.x - Math.sin(k.h) * 1.8, k.y + k.gy + 0.4, k.z - Math.cos(k.h) * 1.8, 1, '#ffffff', 1);
       return;
     }
-    const ground = !k.air && k.v > 4;
+    const ground = !k.air && k.v > 4 && !k.flight;
     // nell'acqua (vasca, water) le ruote sollevano spruzzi
     const zone = ground && this.race.track.zoneAt ? this.race.track.zoneAt(k.x, k.z, k.s, k.lat, k.cut) : null;
     if (zone?.kind === 'water' && Math.random() < dt * 30) {
@@ -610,9 +636,59 @@ export class RaceView {
       );
       cam.lookAt(p.x + sx * 5 - outX * 0.9, 0.95 + this.camY, p.z + cz * 5 - outZ * 0.9);
     }
+    this.loopCamera(p, back, snap, dt);
+    this.camPos.copy(cam.position);
+    this.camQuat.copy(cam.quaternion);
     cam.fov = this.fov;
     cam.updateProjectionMatrix();
     this.sky.position.copy(cam.position);
+  }
+
+  /** Staccati dall'anello: la telecamera resta dov'era e guarda il kart cadere nel vuoto, poi torna da lui. */
+  tossCamera(p, snap, dt) {
+    const cam = this.stage.camera, f = this.player.flight;
+    if (snap) this.toss = null;
+    if (f?.kind === 'toss') {
+      this.toss ??= { pos: this.camPos.clone(), from: this.camQuat.clone(), quat: this.camQuat.clone(), t: 0 };
+      const o = this.toss, u = Math.min(1, (o.t += dt) / 0.45);
+      o.k = 1;
+      // gli resta dietro di qualche metro, un po' più in alto: si vede il volo e si vede il vuoto
+      LOOK.set(p.x, p.y + 2, p.z);
+      const far = o.pos.distanceTo(LOOK);
+      cam.position.copy(o.pos).lerp(LOOK, Math.max(0, 1 - 9 / far));
+      cam.up.set(0, 1, 0);
+      cam.lookAt(p.x, p.y, p.z);
+      cam.quaternion.copy(o.quat.copy(o.from).slerp(cam.quaternion, u * u * (3 - 2 * u)));
+      this.loopK = 0;
+    } else if (this.toss) {
+      const o = this.toss, u = (o.k = Math.max(0, o.k - 1.8 * dt)), k = u * u * (3 - 2 * u);
+      cam.position.lerp(o.last, k);
+      cam.quaternion.slerp(o.quat, k);
+      if (!u) this.toss = null;
+    } else return false;
+    if (f?.kind === 'toss') this.toss.last = cam.position.clone();
+    return true;
+  }
+
+  /**
+   * Sul giro della morte la telecamera sta dietro al kart e "sopra" rispetto all'anello, quindi si capovolge con lui.
+   * Entra ed esce sfumando dalla telecamera normale, che intanto continua a essere calcolata.
+   */
+  loopCamera(p, back, snap, dt) {
+    if (this.tossCamera(p, snap, dt)) return;
+    if (p.loop) this.loopAt = p.loop;
+    const want = p.loop ? 1 : 0;
+    this.loopK = snap ? want : Math.max(0, Math.min(1, this.loopK + (want ? 4 : -2.8) * dt));
+    if (!this.loopK || !this.loopAt) return;
+    const cam = this.stage.camera, { t, n } = this.loopAt, u = this.loopK, k = u * u * (3 - 2 * u);
+    const from = cam.position.clone(), q = cam.quaternion.clone();
+    // lo sguardo punta un po' in alto: la strada davanti sale sempre
+    const at = (f, h) => [p.x + t[0] * f + n[0] * h, p.y + t[1] * f + n[1] * h, p.z + t[2] * f + n[2] * h];
+    cam.up.set(...n);
+    cam.position.set(...at(-back, 3.1));
+    cam.lookAt(...at(7, 2.3));
+    cam.position.lerpVectors(from, cam.position, k);
+    cam.quaternion.copy(q.slerp(cam.quaternion, k));
   }
 
   dispose() {

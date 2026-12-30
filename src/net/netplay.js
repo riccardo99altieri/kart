@@ -163,7 +163,7 @@ export class HostNet {
 /** Eventi del proprio kart mostrati subito, senza aspettare la conferma. I colpi subiti li decide sempre chi ospita. */
 const INSTANT = new Set([
   'drift', 'level', 'miniturbo', 'jump', 'trick', 'trickBoost', 'wall', 'pad', 'use', 'bump', 'cannon', 'landing', 'splash', 'fall',
-  'respawn', 'smash', 'box', 'planeEnd', 'lap', 'section', 'shockwave', 'shieldEnd', 'smashObstacle', 'hitEnemy',
+  'loopIn', 'respawn', 'smash', 'box', 'planeEnd', 'lap', 'section', 'shockwave', 'shieldEnd', 'smashObstacle', 'hitEnemy',
 ]);
 const keyOf = (e) => (e.type === 'lap' ? `lap${e.lap}` : e.type === 'section' ? `section${e.section}` : e.type);
 

@@ -352,7 +352,7 @@ export function bends(track, { min = 0.75, look = 30, gap = 48, clear = 0.4 } = 
   return out;
 }
 /** Pannelli a freccia all'esterno delle curve: [[s, lato, verso]], tre per curva, girati verso chi arriva. */
-export function arrowBoards(track, list, { bg = '#e8364a', fg = '#fff6ea', d = 1.6, y = 2.6 } = {}) {
+export function arrowBoards(track, list, { bg = '#e8364a', fg = '#fff6ea', d = 1.6, y = 2.6, post = '#6f4430' } = {}) {
   const paint = new FlatPaint();
   for (const [s, sd, turn] of list) for (let k = -1; k <= 1; k++) {
     const p = outside(track, s + k * 5, sd, d), o = track.at(s - 26, 0), b = Math.atan2(o.x - p.x, o.z - p.z), ux = Math.cos(b), uz = -Math.sin(b);
@@ -360,7 +360,7 @@ export function arrowBoards(track, list, { bg = '#e8364a', fg = '#fff6ea', d = 1
     paint.quad(Q(-1.9, -1.3), Q(1.9, -1.3), Q(1.9, 1.3), Q(-1.9, 1.3), bg);
     paint.quad(R(-1.1, 1), R(-0.1, 1), R(1, 0), R(0, 0), fg);
     paint.quad(R(0, 0), R(1, 0), R(-0.1, -1), R(-1.1, -1), fg);
-    for (const l of [-1.4, 1.4]) paint.quad(Q(l - 0.12, -y - 0.6), Q(l + 0.12, -y - 0.6), Q(l + 0.12, -1.3), Q(l - 0.12, -1.3), '#6f4430');
+    for (const l of [-1.4, 1.4]) paint.quad(Q(l - 0.12, -y - 0.6), Q(l + 0.12, -y - 0.6), Q(l + 0.12, -1.3), Q(l - 0.12, -1.3), post);
   }
   return flatMesh(paint, 1);
 }

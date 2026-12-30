@@ -28,8 +28,9 @@ export function createKart(id, build, extra = {}) {
     shield: 0, shieldMax: 1, shieldHits: 0, shieldGrace: 0, // scudo: secondi rimasti, durata totale, colpi che può ancora parare
     trickBuf: 0, trickAir: false, tricking: false, trickT: 0, trickStyle: 0, trickDir: 1, trickCool: 0,
     item: null, roulette: 0,
+    flat: 0, // schiacciato da un Thwomp: secondi rimasti
     offroad: false, air: false,
-    flight: null, // volo guidato: cannone o caduta dal guardrail fragile
+    flight: null, // volo guidato: cannone o caduta dal guardrail fragile; anche il giro della morte ('loop') e la caduta da lì ('toss')
     void: false, // sopra il vuoto (solo per la grafica)
     safe: null, padT: 0, // ultimo punto a terra (per rimettere in pista chi cade) e pannello turbo
     idx: -1, s: 0, lat: 0, cut: -1, prog: 0, rank: 1, lap: 1, section: 1, finish: 0,
@@ -48,7 +49,8 @@ export const driftTurnRate = (steer) => Math.sign(steer) * Math.abs(steer) ** DR
 /** Inversa: quale inclinazione ruote serve per ottenere `omega` in derapata. */
 export const driftSteerFor = (omega) => clamp(Math.sign(omega) * (Math.abs(omega) / DRIFT.omegaMax) ** (1 / DRIFT.exp), -1, 1);
 
-export const isInvulnerable = (k) => k.energy > 0 || k.plane > 0 || k.immune > 0 || k.finish > 0 || !!k.flight;
+const inLoop = (k) => k.flight?.kind === 'loop';
+export const isInvulnerable = (k) => k.energy > 0 || k.plane > 0 || k.immune > 0 || k.finish > 0 || (!!k.flight && !inLoop(k));
 export const isDangerous = (k) => k.energy > 0 || k.plane > 0;
 
 export function boost(k, t, mul, safe = false) {
@@ -95,7 +97,34 @@ export function hitKart(k, emit, by = null, kind = '') {
   clearTrick(k);
   k.stats.hits++;
   emit({ type: 'hit', kart: k.id, by: by?.id ?? -1, kind, x: k.x, y: k.y, z: k.z });
+  if (inLoop(k)) dropFromLoop(k, emit);
   return true;
+}
+
+/** Schiacciato sotto un Thwomp: il kart resta piatto e lento per `t` secondi. Restituisce false se era protetto. */
+export function flattenKart(k, emit, t) {
+  if (isInvulnerable(k) || k.flat > 0 || k.spin > 0) return false;
+  if (absorbHit(k, emit, null, 'enemy')) return false;
+  k.flat = t;
+  k.immune = t + 0.4;
+  k.boostT = 0;
+  k.v *= 0.25;
+  stopDrift(k);
+  k.driftCmd = false;
+  clearTrick(k);
+  k.stats.hits++;
+  emit({ type: 'flatten', kart: k.id, x: k.x, y: k.gy + k.y, z: k.z });
+  return true;
+}
+
+/** Colpito sul giro della morte: si stacca dalla strada e finisce nel vuoto, di fianco all'anello. */
+export function dropFromLoop(k, emit) {
+  const f = k.flight, side = f.lat >= 0 ? 1 : -1;
+  // verso l'interno dell'anello (la normale) quel tanto che basta a staccarsi, poi di lato e giù
+  k.flight = { kind: 'toss', t: 0, vx: f.rx * side * 17 + f.nx * 5, vy: f.ny * 5 + 3, vz: f.rz * side * 17 + f.nz * 5 };
+  k.air = true;
+  k.drifting = false;
+  emit({ type: 'loopFall', kart: k.id, x: k.x, y: k.gy + k.y, z: k.z });
 }
 
 function stopDrift(k) {
@@ -315,6 +344,7 @@ export function stepKart(k, track, dt, emit) {
   if (boosting) target *= k.boostMul;
   if (k.energy > 0) target *= ITEM.energy.mul;
   if (k.shrink > 0) target *= ITEM.lightning.mul;
+  if (k.flat > 0) target *= 0.45;
   const slowed = (k.offroad || !!zone) && !safe;
   if (slowed) {
     target *= zone ? zone.keep : k.p.offroadKeep;
@@ -359,7 +389,18 @@ export function stepKart(k, track, dt, emit) {
   k.ex *= damp;
   k.ez *= damp;
 
+  if (track.loop && enterLoop(k, track, emit)) return;
   let gr = syncGround(k, track, { allowDrop: true });
+  // il buco inghiotte chi ci passa sopra con le ruote, anche lanciato
+  const hole = !k.air || k.vy > -9 ? track.holes?.length && gr.overVoid && track.holeAt(k.x, k.z) : null;
+  if (hole && k.plane <= 0 && k.gy + k.y < hole.y + 0.4) {
+    if (k.vy > -12) k.vy = -12;
+    k.air = true;
+    k.airCos = 1;
+    k.v = Math.min(k.v, 7);
+    k.ex = k.ez = 0;
+    clearTrick(k);
+  }
 
   // oltre il bordo aperto sul mare non c'è terreno: si cade
   const overSea = !track.hasVoid && track.inGap ? track.inGap(k.x, k.z) : false;
@@ -489,6 +530,21 @@ const smooth01 = (t) => { const u = clamp(t, 0, 1); return u * u * (3 - 2 * u); 
 function stepFlight(k, track, dt, emit) {
   const f = k.flight;
   if (f.kind === 'drone') return stepRescue(k, track, dt, emit);
+  if (f.kind === 'loop') return stepLoop(k, track, dt, emit);
+  if (f.kind === 'toss') {
+    f.t += dt;
+    f.vy -= GRAVITY * dt;
+    k.x += f.vx * dt;
+    k.gy += f.vy * dt;
+    k.z += f.vz * dt;
+    k.y = 0;
+    k.spin = Math.max(k.spin, 0.1);
+    if (f.t > 1.5) {
+      k.safe = { s: track.loop.from, cut: -1 }; // si riparte da prima dell'anello, con la rincorsa
+      fall(k, track, emit);
+    }
+    return;
+  }
   if (k.tricking) k.trickT += dt;
   else if (k.trickBuf > 0 && k.trickCool <= 0 && k.spin <= 0) beginTrick(k, emit);
   if (f.kind === 'cannon') {
@@ -535,6 +591,99 @@ function stepFlight(k, track, dt, emit) {
   }
 }
 
+/** All'imbocco del giro della morte le ruote passano dalla strada piana all'anello. */
+function enterLoop(k, track, emit) {
+  const l = track.loop, dx = k.x - l.entry.x, dz = k.z - l.entry.z, fx = Math.sin(l.a), fz = Math.cos(l.a);
+  const u = dx * fx + dz * fz, lat = -dx * fz + dz * fx, up = k.gy + k.y - l.entry.y;
+  if (u < 0 || u > 5 || Math.abs(lat) > l.half + 0.6 || up < -1.5 || up > 14 || Math.cos(k.mh - l.a) < 0.2) return false;
+  if (k.tricking) land(k, emit);
+  clearTrick(k);
+  Object.assign(k, { flight: { kind: 'loop', u, lat }, air: false, airCos: 1, hops: 0, vy: 0, lift: 0, void: false, y: Math.max(0, up), roadSlope: 0, roadBank: 0, slope: 0, cut: -1, ex: 0, ez: 0 });
+  if (k.plane <= 0) boost(k, 0.35, 1.36, true);
+  placeOnLoop(k, l);
+  emit({ type: 'loopIn', kart: k.id });
+  return true;
+}
+
+function placeOnLoop(k, l) {
+  const f = k.flight, h = k.plane > 0 ? 1.5 : k.y, p = l.at(f.u, f.lat, h);
+  Object.assign(f, { rx: p.r[0], rz: p.r[2], nx: p.n[0], ny: p.n[1], nz: p.n[2] });
+  k.x = p.x;
+  k.z = p.z;
+  k.gy = p.y - k.y; // `gy + y` resta la quota vera delle ruote
+}
+
+/**
+ * Sul giro della morte si guida come su una strada dritta, srotolata: `u` avanti, `lat` di lato, e il muso
+ * (h, mh) misurato rispetto alla sua direzione. È tutto un turbo e le sponde tengono dentro.
+ */
+function stepLoop(k, track, dt, emit) {
+  const l = track.loop, f = k.flight;
+  k.trickBuf = 0;
+  if (k.spin > 0) {
+    k.spin = Math.max(0, k.spin - dt);
+    if (k.spin === 0) k.immune = HIT.immune;
+    k.omega = 0;
+  } else {
+    updateSteer(k, dt);
+    updateDrift(k, dt, emit);
+  }
+  updateSlide(k, dt);
+  if (k.padT <= 0) emit({ type: 'pad', kart: k.id });
+  k.padT = 0.3;
+  if (k.plane > 0) {
+    k.plane = Math.max(0, k.plane - dt);
+    k.h = k.mh = l.a;
+    f.lat *= Math.exp(-4 * dt);
+    if (k.plane === 0) emit({ type: 'planeEnd', kart: k.id });
+  } else boost(k, 0.35, 1.36, true);
+
+  const normalW = turnRate(k.steer), targetW = normalW + (driftTurnRate(k.steer) - normalW) * k.slide;
+  k.omega += (targetW - k.omega) * (1 - Math.exp(-STEER.omegaSmooth * dt));
+  let rel = wrapAngle(k.h - l.a) - k.omega * dt, mov = wrapAngle(k.mh - l.a);
+  // le sponde e la forza centrifuga raddrizzano: di traverso sull'anello non ci si resta
+  rel = clamp(rel * Math.exp(-1.5 * dt), -0.9, 0.9);
+  mov = clamp(mov + (rel - mov) * (1 - Math.exp(-(DRIFT.grip + (DRIFT.gripDrift - DRIFT.grip) * k.slide) * dt)), -0.9, 0.9);
+
+  let target = k.plane > 0 ? 32 * ITEM.plane.mul : k.p.vmax * k.boostMul;
+  if (k.energy > 0) target *= ITEM.energy.mul;
+  if (k.shrink > 0) target *= ITEM.lightning.mul;
+  if (k.v < target) k.v = Math.min(target, Math.max(k.v, 20) + SPEED.boostAccel * dt);
+  else k.v = Math.max(target, k.v - SPEED.overDecel * dt);
+
+  f.u = Math.max(0, f.u) + k.v * Math.cos(mov) * dt;
+  f.lat -= k.v * Math.sin(mov) * dt;
+  const max = l.half - 0.4 - k.p.radius * 0.8, over = Math.abs(f.lat) - max;
+  if (over > 0) {
+    const sg = Math.sign(f.lat);
+    f.lat = sg * max;
+    if (-mov * sg > 0) {
+      const into = Math.sin(-mov * sg);
+      if (into * k.v > 3 && k.scrape <= 0) emit({ type: 'wall', kart: k.id, power: into * k.v, x: k.x, z: k.z });
+      k.scrape = 0.25;
+      k.v *= 1 - 0.3 * into;
+      mov *= -0.15;
+      rel *= 0.6;
+    }
+  }
+  k.h = wrapAngle(l.a + rel);
+  k.mh = wrapAngle(l.a + mov);
+  k.y = k.y < 0.02 ? 0 : k.y * Math.exp(-9 * dt); // chi arriva saltando si posa sull'anello
+  if (f.u < l.len) return placeOnLoop(k, l);
+
+  // fuori dall'anello: di nuovo sulla strada piana, dalla parte destra
+  const past = f.u - l.len, fx = Math.sin(l.a), fz = Math.cos(l.a);
+  k.flight = null;
+  k.x = l.exit.x + fx * past - fz * f.lat;
+  k.z = l.exit.z + fz * past + fx * f.lat;
+  k.gy = l.exit.y;
+  k.y = 0;
+  k.idx = Math.round(l.to / track.ds) % track.n;
+  k.safe = null;
+  if (k.plane <= 0) boost(k, 0.6, 1.36, true);
+  syncGround(k, track, { allowDrop: false });
+}
+
 /** Caduto nel vuoto: il drone lo riporta dove era a terra l'ultima volta. */
 function fall(k, track, emit) {
   emit({ type: 'fall', kart: k.id, x: k.x, y: k.gy + k.y, z: k.z });
@@ -576,7 +725,7 @@ function stepRescue(k, track, dt, emit) {
 
 function tickTimers(k, dt, emit) {
   const shielded = k.shield > 0;
-  for (const t of ['scrape', 'boostT', 'immune', 'shrink', 'energy', 'plug', 'tyres', 'trickBuf', 'trickCool', 'padT', 'shield', 'shieldGrace']) if (k[t] > 0) k[t] = Math.max(0, k[t] - dt);
+  for (const t of ['scrape', 'flat', 'boostT', 'immune', 'shrink', 'energy', 'plug', 'tyres', 'trickBuf', 'trickCool', 'padT', 'shield', 'shieldGrace']) if (k[t] > 0) k[t] = Math.max(0, k[t] - dt);
   if (k.boostT === 0) k.boostSafe = false;
   if (shielded && k.shield <= 0) {
     k.shieldHits = 0; // scaduto da solo (se si è rotto per un colpo, `absorbHit` l'ha già annunciato)
@@ -875,6 +1024,7 @@ function stepPlane(k, track, dt, emit) {
 
 /** Urto tra due kart: il più leggero viene sbalzato di più. */
 export function collideKarts(a, b, emit) {
+  if (inLoop(a) && inLoop(b)) return collideInLoop(a, b, emit);
   if (a.flight || b.flight) return;
   if (Math.abs(a.y + a.gy - b.y - b.gy) > 1.6) return;
   const dx = b.x - a.x, dz = b.z - a.z;
@@ -906,6 +1056,20 @@ export function collideKarts(a, b, emit) {
   emit({ type: 'bump', a: a.id, b: b.id, power, x: a.x + nx * a.p.radius, z: a.z + nz * a.p.radius });
 }
 
+/** Due kart sul giro della morte: ci si spinge di lato; chi è lanciato dall'energy drink fa cadere l'altro. */
+function collideInLoop(a, b, emit) {
+  const du = b.flight.u - a.flight.u, dl = b.flight.lat - a.flight.lat;
+  const min = a.p.radius * scaleOf(a) + b.p.radius * scaleOf(b), d = Math.hypot(du, dl);
+  if (d >= min || d === 0) return;
+  if (isDangerous(a) && !isDangerous(b)) return void hitKart(b, emit, a, 'contact');
+  if (isDangerous(b) && !isDangerous(a)) return void hitKart(a, emit, b, 'contact');
+  const ma = massOf(a) ** 1.6, mb = massOf(b) ** 1.6, shareA = mb / (ma + mb), push = (min - d) / d;
+  a.flight.u -= du * push * shareA;
+  a.flight.lat -= dl * push * shareA;
+  b.flight.u += du * push * (1 - shareA);
+  b.flight.lat += dl * push * (1 - shareA);
+}
+
 const scaleOf = (k) => (k.shrink > 0 ? 0.65 : 1);
 const massOf = (k) => k.p.mass * (k.shrink > 0 ? 0.5 : 1) * (isDangerous(k) ? 6 : 1);
 
@@ -930,6 +1094,7 @@ function respawnSpot(k, track) {
         const near = track.open ? s > g.from - 16 && s < g.to + 8 : track.wrapS(s - g.from + 16) < track.wrapS(span) + 24;
         if (near) s = g.from - 26;
       }
+      for (const q of track.holes ?? []) if (track.wrapS(s - q.s + 20) < 28) s = q.s - 42; // prima della rampa che lo salta
       if (track.open) s = clamp(s, 0, track.length - 10);
       rs = track.wrapS(s);
       p = track.at(rs, 0);

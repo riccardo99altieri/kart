@@ -19,7 +19,7 @@ const HOLE = new THREE.Vector3(3150, 330, -290);
 const SUITS = ['#7dff9a', '#ff8ad8', '#8fd4ff', '#ffd966', '#c79bff', '#ff9a5c'];
 
 /** Rumore 3D a più ottave, per nebulose e pianeti. */
-function fbm(seed, oct = 5) {
+export function fbm(seed, oct = 5) {
   const hash = (i, j, k) => { let h = (i * 374761393 + j * 668265263 + k * 2147483647 + seed * 1274126177) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967295; };
   const sm = (t) => t * t * (3 - 2 * t), mix = (a, b, t) => a + (b - a) * t;
   const n = (x, y, z) => {
@@ -31,12 +31,13 @@ function fbm(seed, oct = 5) {
 
 // --- cielo ------------------------------------------------------------------
 
+const NEBULA = { deep: '#07041f', low: '#26105c', violet: '#7b3cf0', teal: '#1fb0e0', pink: '#ff4aa8', gold: '#ffc271' };
 /** Nebulose dipinte una volta sola su una texture, stelle che luccicano, una galassia a spirale e un sole. */
-function cosmos(time) {
+export function cosmos(time, { cols = NEBULA, seeds = [3, 8], sun = SUN, spiral = [1080, 640, -820] } = {}) {
   const sky = new THREE.Group();
   sky.name = 'sky';
-  const W = 512, H = 256, data = new Uint8Array(W * H * 4), F = fbm(3), G = fbm(8, 4), c = new THREE.Color(), K = (h) => new THREE.Color(h);
-  const deep = K('#07041f'), low = K('#26105c'), violet = K('#7b3cf0'), teal = K('#1fb0e0'), pink = K('#ff4aa8'), gold = K('#ffc271');
+  const W = 512, H = 256, data = new Uint8Array(W * H * 4), F = fbm(seeds[0]), G = fbm(seeds[1], 4), c = new THREE.Color();
+  const [deep, low, violet, teal, pink, gold] = ['deep', 'low', 'violet', 'teal', 'pink', 'gold'].map((k) => new THREE.Color(cols[k]));
   for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
     const th = (j / (H - 1)) * Math.PI, ph = (i / W) * TAU, y = -Math.cos(th), r = Math.sin(th), x = -Math.cos(ph) * r, z = Math.sin(ph) * r;
     const a = F(x * 2.1 + 4, y * 3.2 + 4, z * 2.1 + 4), b = G(x * 1.5 + 9, y * 2 + 9, z * 1.5 + 9), belt = Math.exp(-(((y - 0.22 - 0.25 * Math.sin(ph * 2 + 1)) / 0.42) ** 2));
@@ -64,7 +65,7 @@ function cosmos(time) {
     g.setAttribute('color', new THREE.Float32BufferAttribute(list.flatMap((q) => { k.set(q[3]); return [k.r, k.g, k.b]; }), 3));
     g.setAttribute('aS', new THREE.Float32BufferAttribute(list.map((q) => q[4]), 1));
     const mat = new THREE.ShaderMaterial({
-      transparent: true, depthTest: false, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { uT: time, uS: { value: size } },
+      depthTest: false, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { uT: time, uS: { value: size } },
       vertexShader: `attribute vec3 color; attribute float aS; uniform float uT, uS; varying vec3 vC;
         void main() { float r = fract(position.x * .137 + position.y * .071); vC = color * (1. - ${twinkle.toFixed(2)} * (.5 + .5 * sin(uT * (1. + 3. * r) + r * 50.)));
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); gl_PointSize = aS * uS; }`,
@@ -90,23 +91,23 @@ function cosmos(time) {
   }
   arms.push([0, 0, 0, '#ffe6b0', 34], [0, 0, 0, '#8a5a30', 90]);
   const gal = points(arms, 1, 0.2, -38.5);
-  gal.position.set(1080, 640, -820);
-  skyDiscs(sky, SUN, [[210, '#7fb8ff', 0.16], [130, '#bfe0ff', 0.3], [74, '#e8f6ff', 0.6], [44, '#ffffff', 1]], 1500, -38);
+  gal.position.set(...spiral);
+  skyDiscs(sky, sun, [[210, '#7fb8ff', 0.16], [130, '#bfe0ff', 0.3], [74, '#e8f6ff', 0.6], [44, '#ffffff', 1]], 1500, -38);
   return { sky, update: (t) => { gal.rotation.set(0.9, t * 0.02, 0.5, 'ZXY'); } };
 }
 
+const PLANETS = [
+  { x: -620, y: 330, z: -1150, r: 215, cols: ['#ffbe3d', '#ff9d3a', '#ffd98a', '#f07f3c', '#ffe9b8'], air: '#ffcf6a', ring: ['#ffe6a8', '#d9a35c', '#fff3d0'], tilt: [0.32, 0.25], band: 7 },
+  { x: 560, y: 260, z: 1180, r: 190, cols: ['#2fc0ff', '#48e0e8', '#1f86e0', '#a8f6ff'], air: '#6fe0ff', ring: ['#b873ff', '#7f4fe0', '#e6c4ff'], tilt: [-0.35, 0.3], band: 5 },
+  { x: 1500, y: 380, z: -1150, r: 150, cols: ['#ff6fb8', '#ff97c8', '#d94a9a', '#ffc4de'], air: '#ff9ad0', band: 6 },
+  { x: -2500, y: 260, z: 700, r: 130, cols: ['#a07cff', '#7d58e8', '#c9b0ff'], air: '#b89aff', ring: ['#2fd4ff', '#8ff0ff'], tilt: [0.5, 0.2], band: 5 },
+  { x: 1900, y: 210, z: 980, r: 120, cols: ['#57d977', '#2f9fd9', '#8ff09a', '#2f86c8'], air: '#9affc0', band: 0 },
+  { x: -1450, y: 150, z: -980, r: 74, cols: ['#b9b3cc', '#a59dbd', '#cfc9de'], air: '#d9d2f0', band: 0, craters: true },
+  { x: 260, y: 180, z: -900, r: 58, cols: ['#d98f6a', '#c47a58', '#eab08c'], air: '#ffc4a0', band: 0, craters: true },
+];
 /** Pianeti a fasce, con crateri, anelli e un velo d'atmosfera: una mesh per i corpi, una per il velo. */
-function planets() {
+export function planets(list = PLANETS, sun = SUN) {
   const bodies = [], shells = [], c = new THREE.Color(), n = new THREE.Vector3(), q = new THREE.Color();
-  const list = [
-    { x: -620, y: 330, z: -1150, r: 215, cols: ['#ffbe3d', '#ff9d3a', '#ffd98a', '#f07f3c', '#ffe9b8'], air: '#ffcf6a', ring: ['#ffe6a8', '#d9a35c', '#fff3d0'], tilt: [0.32, 0.25], band: 7 },
-    { x: 560, y: 260, z: 1180, r: 190, cols: ['#2fc0ff', '#48e0e8', '#1f86e0', '#a8f6ff'], air: '#6fe0ff', ring: ['#b873ff', '#7f4fe0', '#e6c4ff'], tilt: [-0.35, 0.3], band: 5 },
-    { x: 1500, y: 380, z: -1150, r: 150, cols: ['#ff6fb8', '#ff97c8', '#d94a9a', '#ffc4de'], air: '#ff9ad0', band: 6 },
-    { x: -2500, y: 260, z: 700, r: 130, cols: ['#a07cff', '#7d58e8', '#c9b0ff'], air: '#b89aff', ring: ['#2fd4ff', '#8ff0ff'], tilt: [0.5, 0.2], band: 5 },
-    { x: 1900, y: 210, z: 980, r: 120, cols: ['#57d977', '#2f9fd9', '#8ff09a', '#2f86c8'], air: '#9affc0', band: 0 },
-    { x: -1450, y: 150, z: -980, r: 74, cols: ['#b9b3cc', '#a59dbd', '#cfc9de'], air: '#d9d2f0', band: 0, craters: true },
-    { x: 260, y: 180, z: -900, r: 58, cols: ['#d98f6a', '#c47a58', '#eab08c'], air: '#ffc4a0', band: 0, craters: true },
-  ];
   list.forEach((P, i) => {
     const F = fbm(20 + i, 4), rng = makeRng(70 + i), pits = P.craters ? Array.from({ length: 16 }, () => [new THREE.Vector3(rng() - 0.5, rng() - 0.5, rng() - 0.5).normalize(), 0.1 + rng() * 0.22]) : [];
     const tint = (g, body) => {
@@ -117,7 +118,7 @@ function planets() {
         const u = P.band ? (n.y * 0.5 + 0.5) * P.band + (f - 0.5) * 2.2 : clamp01((f - 0.3) * 2.8) * (M - 0.01);
         c.set(P.cols[((Math.floor(u) % M) + M) % M]);
         for (const [d, r] of pits) { const w = n.distanceTo(d); if (w < r) c.multiplyScalar(w > r * 0.8 ? 1.12 : 0.72); }
-        const l = n.dot(SUN);
+        const l = n.dot(sun);
         c.multiplyScalar(l > 0.35 ? 1 : l > -0.05 ? 0.72 : 0.36).lerp(q.set('#2a1466'), l > -0.05 ? 0 : 0.35);
         col.push(c.r, c.g, c.b);
       }
@@ -204,7 +205,7 @@ const withS = (g, f) => { const P = g.attributes.position, a = new Float32Array(
 // --- cose che volano --------------------------------------------------------
 
 /** Una flotta di copie mosse a mano: `at(i, t, O)` riempie posizione, rotazione e scala. */
-function fleet(geo, mat, N, at, colors) {
+export function fleet(geo, mat, N, at, colors) {
   const m = still(new THREE.InstancedMesh(geo, mat, N)), M = new THREE.Matrix4(), O = { p: new THREE.Vector3(), r: new THREE.Euler(0, 0, 0, 'YXZ'), s: new THREE.Vector3(1, 1, 1) }, Q = new THREE.Quaternion(), K = new THREE.Color();
   if (colors) for (let i = 0; i < N; i++) m.setColorAt(i, K.set(colors[i % colors.length]));
   return { group: m, update(t) { for (let i = 0; i < N; i++) { at(i, t, O); m.setMatrixAt(i, M.compose(O.p, Q.setFromEuler(O.r), O.s)); } m.instanceMatrix.needsUpdate = true; } };

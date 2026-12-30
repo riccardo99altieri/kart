@@ -8,9 +8,11 @@ import { FlatPaint, part } from './geo.js';
  */
 export function rampParts(track, r, { color, accent, stripes, stripe = 0.32 }) {
   const NL = Math.max(4, Math.ceil(r.len)), NW = Math.max(2, Math.ceil(r.half / 1.5));
+  const cut = r.cut !== undefined; // rampa sulla scorciatoia: poggia sul suo piano, non sulla strada
   const hint = track.locate((r.a.x + r.b.x) / 2, (r.a.z + r.b.z) / 2, -1, false, (r.a.y + r.b.y) / 2).i;
   const at = (along, perp, up) => {
     const x = r.a.x + r.ux * along + r.uz * perp, z = r.a.z + r.uz * along - r.ux * perp;
+    if (cut) return [x, track.cutAt(track.locateCut(x, z).t).y + up, z];
     const y = r.a.y + ((r.b.y - r.a.y) * along) / r.len;
     const q = track.locate(x, z, hint, false, y);
     return [x, track.heightAt(q.s, q.lat) + up, z];

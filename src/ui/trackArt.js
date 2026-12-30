@@ -7,6 +7,7 @@ import bagno from '../assets/tracks/bagno.jpg';
 import luna from '../assets/tracks/luna.jpg';
 import laguna from '../assets/tracks/laguna.jpg';
 import centro from '../assets/tracks/centro.jpg';
+import cosmo from '../assets/tracks/cosmo.jpg';
 
 /** Immagini di anteprima dei circuiti (stile Mario Kart), incluse nel bundle per funzionare anche offline. */
 export const TRACK_ART = {
@@ -19,4 +20,5 @@ export const TRACK_ART = {
   luna,
   laguna,
   centro,
+  cosmo,
 };

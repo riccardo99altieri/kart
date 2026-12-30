@@ -1,4 +1,5 @@
 import { addLayers, makeBasin } from './layers.js';
+import { makeLoop } from './loop.js';
 import { clamp, wrapAngle } from './util.js';
 
 // Convenzioni: piano x/z, y in alto. Direzione = (sin a, cos a), destra = (-cos a, sin a).
@@ -464,6 +465,9 @@ export function buildTrack(def) {
   const cell = def.cell ?? CELL;
   const far = Math.max(FAR, wall + 14);
   const cannon = def.cannon ? cannonArc(def.cannon, pts, ds, length) : null;
+  // giro della morte: sposta la linea centrale nell'imbuto e stringe la strada attorno all'anello
+  const loop = def.loop ? makeLoop(def.loop, pts, ds, length) : null;
+  const widthProfile = loop ? (s) => { const w = def.widthProfile?.(s) ?? road; return w + (loop.half - w) * loop.squeeze(s); } : def.widthProfile;
   const cut = def.shortcut ? filletPath(def.shortcut.path, false) : null;
   const cutHalf = def.shortcut?.half ?? 0;
   if (cut && def.shortcut.profile) {
@@ -486,6 +490,7 @@ export function buildTrack(def) {
   const wrapIndexS = (s) => (open ? clamp(s, sMin, sMax) : ((s % length) + length) % length);
   const resolveS = (q) => (typeof q === 'number' ? q : (project(pts, ds, q).i - startIdx) * ds);
   const jumpGaps = (def.jumpGaps ?? []).map((g) => ({ from: resolveS(g.from), to: resolveS(g.to) }));
+  if (loop) jumpGaps.push({ from: loop.from, to: loop.to }); // sotto l'anello la strada non c'è
   const inJumpGap = (s) => jumpGaps.some((g) => s > g.from + 0.5 && s < g.to - 0.5);
   const bridgeRanges = def.bridgeRanges ?? [];
   const inBridge = (s) => {
@@ -495,10 +500,10 @@ export function buildTrack(def) {
   // bordi senza guardrail: da `from` a `to`, sul lato `side` (+1 = destra), non c'è muro e si cade
   const openEdges = def.openEdges ?? [];
   const openAt = (s, lat = 0) => openEdges.some((e) => lat * e.side > 0 && wrapIndexS(s) >= e.from && wrapIndexS(s) <= e.to);
-  const hasCustomLayout = !!(bridgeRanges.length || def.widthProfile || def.shoulderProfile);
+  const hasCustomLayout = !!(bridgeRanges.length || widthProfile || def.shoulderProfile);
   for (let i = 0; i < n; i++) {
     const si = (i - startIdx) * ds;
-    pts[i].rw = def.widthProfile ? def.widthProfile(si) : road;
+    pts[i].rw = widthProfile ? widthProfile(si) : road;
     const sh = def.shoulderProfile ? def.shoulderProfile(si) : { l: def.shoulder, r: def.shoulder };
     pts[i].sl = sh.l;
     pts[i].sr = sh.r;
@@ -513,7 +518,7 @@ export function buildTrack(def) {
       let f = 1;
       if (b.fadeIn > 0 && ws < b.from + b.fadeIn) f = smooth01((ws - b.from) / b.fadeIn);
       else if (b.fadeOut > 0 && ws > b.to - b.fadeOut) f = smooth01((b.to - ws) / b.fadeOut);
-      const rw = def.widthProfile ? def.widthProfile(ws) : road;
+      const rw = widthProfile ? widthProfile(ws) : road;
       const side = b.side ?? 1;
       const signed = lat * side;
       const u = clamp((signed + rw) / (2 * rw), 0, 1.35);
@@ -709,12 +714,12 @@ export function buildTrack(def) {
   const wallGrid = (cutT) => (under && cutT >= 0 && cutT < surfaceFrom + 0.02 ? dUnder : dWall);
 
   const track = {
-    def, pts, n, ds, length, road, wall, cut, cutHalf, cannon,
+    def, pts, n, ds, length, road, wall, cut, cutHalf, cannon, loop,
     open, startIdx, finishIdx, sMin, sMax, jumpGaps, inJumpGap,
     bridgeRanges, isBridge: inBridge, bankAt,
     hasWallAt: (s, lat = 0) => !def.noWalls && !inJumpGap(s) && !inBridge(s) && !openAt(s, lat),
     roadHalfAt(s) {
-      if (!def.widthProfile) return road;
+      if (!widthProfile) return road;
       const f = open ? clamp(s / ds + startIdx, 0, n - 1.0001) : track.wrapS(s) / ds;
       const i = Math.floor(f) % n;
       const t = f - Math.floor(f);
@@ -731,6 +736,7 @@ export function buildTrack(def) {
     noWalls: !!def.noWalls,
     barriers: [...(def.barriers ?? [])],
     ramps: [],
+    holes: [],
     tricks: def.tricks ?? [],
     pads: [],
     gaps,
@@ -783,12 +789,12 @@ export function buildTrack(def) {
             onLocal = Math.abs(lat) <= rw + 0.4;
           } else {
             const sh = track.shoulderAt(s);
-            onLocal = (lat >= -(rw + sh.l + 0.4) && lat <= rw + sh.r + 0.4) || (!openAt(s, lat) && sample(dWall, x, z) <= 1.2);
+            onLocal = (lat >= -(rw + sh.l + 0.4) && lat <= rw + sh.r + 0.4) || (!def.noWalls && !openAt(s, lat) && sample(dWall, x, z) <= 1.2);
           }
         } else {
           onLocal = Math.abs(lat) <= wall + 0.4;
         }
-        if (onLocal) {
+        if (onLocal && !track.holeAt(x, z)) {
           const y = track.heightAt(s, lat);
           if (y <= top + step) local = { y, cut: -1, s };
         }
@@ -798,6 +804,7 @@ export function buildTrack(def) {
       if (below) return below;
       // in volo: la strada più alta tra quelle che passano sotto (o ponte raggiungibile col salto)
       let best = local;
+      const hole = track.holeAt(x, z);
       for (let i = 0; i < n; i++) {
         const p = pts[i];
         const si = (i - startIdx) * ds;
@@ -815,6 +822,7 @@ export function buildTrack(def) {
         }
         const distS = open ? Math.abs(si - s) : Math.min(Math.abs(si - s), length - Math.abs(si - s));
         const remote = distS > 40;
+        if (hole && !remote) continue;
         const candY = p.y;
         const limit = top + (remote ? LEDGE : step);
         if (candY > limit) continue;
@@ -844,6 +852,9 @@ export function buildTrack(def) {
       }
       return hit;
     },
+
+    /** Il buco nella strada in cui si trova il centro del kart, o null. */
+    holeAt: (x, z) => track.holes.find((q) => (x - q.x) ** 2 + (z - q.z) ** 2 < q.r * q.r) ?? null,
 
     /** Distanza dal muro: negativa dentro la pista. */
     wallDist: (x, z, cutT = -1) => sample(wallGrid(cutT), x, z),
@@ -1037,6 +1048,11 @@ export function buildTrack(def) {
         const r = segDist(x, z, cut.pts[i], cut.pts[i + 1]);
         if (r.d < dist) { dist = r.d; t = (i + r.t) / m; }
       }
+      // `openEnds`: un nastro sospeso finisce di netto, senza la testata tonda oltre i due capi
+      if (def.shortcut.openEnds && (t <= 0 || t >= 1)) {
+        const e = t <= 0 ? cut.pts[0] : cut.pts[m], out = ((x - e.x) * Math.sin(e.a) + (z - e.z) * Math.cos(e.a)) * (t <= 0 ? -1 : 1);
+        if (out > (t <= 0 ? 0.4 : 1.2)) dist = Infinity;
+      }
       return { dist, t };
     },
 
@@ -1132,7 +1148,7 @@ export function buildTrack(def) {
     const ps = p.s !== undefined ? (open ? p.s : wrapIndexS(p.s)) : (q.i - startIdx) * ds;
     track.pads.push({
       s: ps, lat: p.lat ?? q.lat, len: p.len ?? 6, half: p.half ?? 2.3,
-      t: p.t ?? 1.2, mul: p.mul ?? 1.36, strong: !!p.strong,
+      t: p.t ?? 1.2, mul: p.mul ?? 1.36, strong: !!p.strong, wild: !!p.wild,
     });
   }
   // `vy`: spinta allo stacco (a 26 m/s); di norma quella naturale di chi esce dal piano inclinato
@@ -1140,7 +1156,7 @@ export function buildTrack(def) {
     const len = Math.hypot(b.x - a.x, b.z - a.z), height = r.height ?? 1.6;
     track.ramps.push({
       a, b, len, height, ux: (b.x - a.x) / len, uz: (b.z - a.z) / len, dir: Math.atan2(b.x - a.x, b.z - a.z),
-      slope: height / len, half: r.half ?? 3.6, vy: r.vy ?? (26 * height) / len, minV: r.minV ?? 0, launch: !!r.launch, ...extra,
+      slope: height / len, half: r.half ?? 3.6, vy: r.vy ?? (26 * height) / len, minV: r.minV ?? 0, launch: !!r.launch, human: !!r.human, ...extra,
     });
   };
   for (const r of def.ramps ?? []) {
@@ -1171,6 +1187,27 @@ export function buildTrack(def) {
     }
     addRamp(a, b, r, { s: rs, lat });
   }
+  // rampe sulla scorciatoia: `t` è dove finisce il piano inclinato, frazione della sua lunghezza
+  for (const r of def.shortcut?.ramps ?? []) {
+    const len = r.len ?? 5, b = track.cutAt(r.t), a = track.cutAt(r.t - len / cut.length);
+    addRamp(a, r.aim ? { ...b, x: a.x + Math.sin(r.aim) * len, z: a.z + Math.cos(r.aim) * len } : b, r, { s: track.cutFrom, cut: r.t });
+  }
+  // buchi nella strada: chi ci passa sopra con le ruote ci casca dentro
+  for (const o of def.holes ?? []) {
+    const q = project(pts, ds, o.at), s = q.s - startIdx * ds, p = track.at(s, o.lat ?? q.lat);
+    track.holes.push({ x: p.x, y: p.y, z: p.z, r: o.r, s, lat: o.lat ?? q.lat });
+  }
+  // sponde lungo i bordi della strada, anche in pendenza: `rails` = [{ from, to, side }]
+  for (const r of [...(def.rails ?? []), ...(loop ? [-1, 1].flatMap((side) => [{ from: loop.from - loop.ease, to: loop.from, side }, { from: loop.to, to: loop.to + loop.ease, side }]) : [])]) {
+    const s0 = resolveS(r.from);
+    let s1 = resolveS(r.to);
+    if (s1 < s0) s1 += length;
+    const p = (s) => track.at(s, r.side * (track.roadHalfAt(s) - 0.15));
+    for (let s = s0; s < s1 - 0.1; s += 3) {
+      const e = Math.min(s1, s + 3), a = p(s), b = p(e);
+      track.barriers.push({ a: { x: a.x, z: a.z }, b: { x: b.x, z: b.z }, y0: a.y, y1: b.y, r: 0.25, h: 1.6, kind: 'rail', side: r.side, s });
+    }
+  }
   // ostacoli fissi (pile di barili): barriere puntiformi alla quota della strada
   for (const o of def.props ?? []) {
     const q = project(pts, ds, o.at);
@@ -1184,7 +1221,7 @@ export function buildTrack(def) {
   });
   track.enemies = (def.enemies ?? []).map((e) => {
     if (e.kind === 'thwomp') {
-      const p = track.at(e.s, e.lat ?? 0);
+      const p = track.at(e.at ? sOf(e.at) : e.s, e.lat ?? 0);
       return {
         ...e,
         x: p.x,
@@ -1197,6 +1234,10 @@ export function buildTrack(def) {
         triggerR: e.triggerR ?? 28,
         interval: e.interval ?? 2.4,
         phaseOffset: e.phaseOffset ?? 0,
+        rest: e.rest ?? 0.85,
+        rise: e.rise ?? 1.25,
+        // `sway`: metri che percorre di lato, avanti e indietro sopra la strada
+        ...(e.sway && { sway: e.sway, swaySpeed: e.swaySpeed ?? 1.2, cx: p.x, cz: p.z, rx: -Math.cos(p.a), rz: Math.sin(p.a) }),
       };
     }
     const waypoints = e.waypoints.map((w) => {

@@ -1137,5 +1137,101 @@ export const CENTRO = {
   ],
 };
 
-export const TRACKS = [EIGHT, ISLAND, PEAK, LUNGOLARGO, ROYAL, BAGNO, LUNA, LAGUNA, CENTRO];
+// --- Nello Spazio ----------------------------------------------------------
+// La strada arcobaleno: un nastro di luce iridescente sospeso nel cosmo, quasi senza sponde. Si sale fino a
+// 85 metri, ci si butta giù da una discesa all'80% e in mezzo c'è un giro della morte tutto turbo.
+// I nodi sono quelli dell'editor (`y` è la quota); lunghezze e posizioni degli oggetti anche, dove la fisica lo permette.
+
+export const COSMO = {
+  id: 'cosmo',
+  name: 'Nello Spazio',
+  blurb: 'Una strada di luce nel vuoto, quasi senza sponde: giro della morte, un buco nero e un salto per chi ha coraggio.',
+  theme: 'cosmo',
+  spline: true,
+  noWalls: true,
+  hasVoid: true,
+  aiLine: { base: 9, ahead: 0.45, spread: 0.6 },
+  roadHalf: 10,
+  shoulder: 0,
+  pitch: 0.75,
+  start: { x: -90, z: -140 },
+  path: [
+    { x: -80, z: -45, y: 31 },        // #1
+    { x: -88.4, z: -62.7, y: 30.7 },  // #2
+    { x: -105, z: -90, y: 27.5 },     // #3
+    { x: -103.7, z: -101.5, y: 26.5 }, // #4
+    { x: -55, z: -190, y: 20 },       // #5
+    { x: 0, z: -205, y: 18.5 },       // #6
+    { x: 35, z: -185, y: 19.5 },      // #7
+    { x: 75, z: -180, y: 21.1 },      // #8
+    { x: 95, z: -160, y: 23 },        // #9
+    { x: 345, z: -85, y: 27.1 },      // #10
+    { x: 390, z: -35, y: 28.1 },      // #11
+    { x: 345, z: 15, y: 28.4 },       // #12
+    { x: 240, z: -10, y: 29.1 },      // #13
+    { x: 115, z: -45, y: 32 },        // #14
+    { x: 80, z: 65, y: 41 },          // #15
+    { x: -35, z: 130, y: 84.5 },      // #16 la cima
+    { x: -40.5, z: 119, y: 79 },      // (la strada comincia subito a cadere: discesa costante, senza muro in mezzo)
+    { x: -40, z: 45, y: 16.5 },       // #17 in fondo alla discesa
+    { x: -70, z: 15, y: 8 },          // #18
+    { x: -81.6, z: -1, y: 0 },        // #19
+    { x: -160, z: -70, y: -0.9 },     // #20
+    { x: -200, z: -75, y: 0 },        // #21
+    { x: -230, z: -30, y: -1.4 },     // #22
+    { x: -215, z: 60, y: -2.4 },      // #23
+    { x: -175, z: 74.4, y: 0 },       // #24
+    { x: -127, z: 34.2, y: 13.3 },    // #25
+  ],
+  // N1: al posto del rettilineo, un giro della morte alto 36 metri
+  loop: { at: { x: 235, z: -120 }, R: 18, gap: 8, shift: 12, half: 5, ease: 36 },
+  // le uniche sponde: a sinistra da #1 a #4, da tutti e due i lati nel cavalcavia da #25 a #1
+  rails: [
+    { from: { x: -80, z: -45 }, to: { x: -103.7, z: -101.5 }, side: -1 },
+    { from: { x: -127, z: 34.2 }, to: { x: -80, z: -45 }, side: -1 },
+    { from: { x: -127, z: 34.2 }, to: { x: -80, z: -45 }, side: 1 },
+  ],
+  holes: [{ at: { x: 155.4, z: -141.6 }, lat: 1.66, r: 2.5 }], // O1: il buco nero nella strada
+  // SC1: si salta giù dalla salita e si atterra su un nastro largo 8 metri. Nessuno strumento, tanta mira.
+  shortcut: {
+    half: 4.2, paved: true, human: true, openEnds: true,
+    from: { x: 84, z: 45 }, to: { x: -46, z: 38 },
+    path: [{ x: 45, z: 35 }, { x: 20, z: 40, r: 60 }, { x: 0, z: 40 }],
+    profile: [[0, 21.5], [0.5, 20.2], [1, 19.1]],
+    ramps: [
+      { t: 0.4, len: 2.5, half: 4.2, height: 1.01, vy: 3.4 }, // J4: 22 gradi, da un bordo all'altro; un saltello per l'acrobazia
+      { t: 1, len: 5, half: 4.2, height: 1.62, vy: 12, minV: 33, aim: -1.78 }, // J5: 18 gradi; lancia verso la discesa anche chi arriva piano
+    ],
+  },
+  jumps: [
+    { at: { x: 56.2, z: -172.9 }, lat: 5.2, len: 5, half: 3.8, height: 2.02, aim: { x: 71.7, z: -168.8 }, human: true }, // J1: taglia la curva
+    { at: { x: 144.79, z: -144.12 }, lat: -0.9, len: 5, half: 3.8, height: 2.02 }, // J2: salta il buco
+    { at: { x: 208.13, z: -15.2 }, lat: 5.15, len: 5, half: 3.8, height: 2.02 },   // J3
+    { at: { x: -125.33, z: -44.63 }, lat: 0.5, len: 5, half: 3.8, height: 2.02 },  // J6
+  ],
+  pads: [
+    { at: { x: -73.35, z: -168.84 }, lat: -2 },  // B1
+    { at: { x: 16.47, z: -196.95 }, lat: 2.4, wild: true }, // B2: dà la spinta proprio prima delle curve a S
+    { at: { x: 177.08, z: -29.33 }, lat: -4.8 }, // B3
+    { at: { x: 99.5, z: -15.1 }, lat: -0.5 },    // B4: la spinta per la scorciatoia
+    { at: { x: 45.5, z: 95.7 }, lat: 0.9 },      // B5
+    { at: { x: -213.5, z: -63.7 }, lat: 1.9 },   // B6
+    { at: { x: -189.96, z: 74.8 }, lat: 0.2 },   // B7
+    { at: { x: -107.24, z: 12.06 }, lat: -3.4 }, // B8
+  ],
+  enemies: [
+    { kind: 'thwomp', at: { x: 265, z: -2 }, lat: -2, r: 3, triggerR: 12, interval: 60 }, // E1: si butta quando passi
+    // E2: va da un bordo all'altro e si schianta ogni 3 secondi; chi c'è sotto resta piatto per un secondo e mezzo
+    { kind: 'thwomp', at: { x: -230, z: 15 }, lat: 0, r: 3, triggerR: 0, interval: 0.8, rest: 1, rise: 0.6, sway: 6, swaySpeed: 1.3, effect: 'flatten', flat: 1.5 },
+  ],
+  boxRows: [
+    { at: { x: -100.17, z: -115.05 }, lats: [-5, 0, 5], moving: true, moveAmp: 2.6 }, // IB1
+    { x: 64.1, z: -169.6, y: 21.8, aerial: true },                                    // IB2: solo saltando da J1
+    { at: { x: 126, z: -148.8 }, lats: [-7, -3.5, 0, 3.5, 7] },                       // IB3
+    { at: { x: 4.9, z: 119.8 }, lats: [-7, -3.5, 0, 3.5, 7] },                        // IB4
+    { at: { x: -156.1, z: 63.6 }, lats: [-6, -2, 2, 6] },                             // IB5
+  ],
+};
+
+export const TRACKS = [EIGHT, ISLAND, PEAK, LUNGOLARGO, ROYAL, BAGNO, LUNA, LAGUNA, CENTRO, COSMO];
 export const trackById = (id) => TRACKS.find((t) => t.id === id) ?? TRACKS[0];

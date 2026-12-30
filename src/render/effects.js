@@ -9,6 +9,7 @@ const V = new THREE.Vector3();
 const S = new THREE.Vector3();
 const UP = new THREE.Vector3(0, 1, 0);
 const C = new THREE.Color();
+const C3 = new THREE.Vector3();
 
 /** Particelle in un'unica mesh istanziata: una sola chiamata di disegno per tipo. */
 class Particles {
@@ -98,6 +99,7 @@ function genBolt(s) {
 export class Effects {
   /** `boxCount`: quanti cubi strumento disegnare (nella prova a tempo sono zero, anche se il circuito ne ha). */
   constructor(scene, track, boxCount = track.boxes.length) {
+    this.loop = track.loop; // giro della morte: olio e laser vanno orientati sull'anello
     this.group = new THREE.Group();
     scene.add(this.group);
     const g = this.group;
@@ -226,8 +228,8 @@ export class Effects {
 
   makeThwompMark() {
     return merge([
-      part(new THREE.RingGeometry(2.55, 3.35, 8), '#ff5a2b', { r: [-Math.PI / 2, Math.PI / 8, 0], p: [0, 0.06, 0] }),
-      part(new THREE.CircleGeometry(2.55, 8), '#1f1538', { r: [-Math.PI / 2, Math.PI / 8, 0], p: [0, 0.05, 0] }),
+      part(new THREE.RingGeometry(2.55, 3.35, 8), '#ff5a2b', { r: [-Math.PI / 2, 0, Math.PI / 8], p: [0, 0.06, 0] }),
+      part(new THREE.CircleGeometry(2.55, 8), '#1f1538', { r: [-Math.PI / 2, 0, Math.PI / 8], p: [0, 0.05, 0] }),
     ]);
   }
 
@@ -237,7 +239,7 @@ export class Effects {
     const baseScale = (e.r ?? 3.4) / 3.4;
     const shadow = new THREE.Mesh(
       this.thwompMarkGeo,
-      new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.72, depthWrite: false, side: THREE.DoubleSide }),
+      new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.72, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -40 }),
     );
     shadow.scale.setScalar(baseScale);
     grp.add(shadow);
@@ -584,7 +586,9 @@ export class Effects {
       const grow = Math.min(1, 0.3 + o.t * 4);
       const bounce = o.t < 0.7 ? Math.sin(o.t * 15) * Math.exp(-o.t * 6) * 0.3 : 0;
       m.position.set(o.x, o.y ?? 0, o.z);
-      m.rotation.y = o.id;
+      m.userData.on ??= this.onLoop(o) ?? 0;
+      if (m.userData.on) this.stick(m, m.userData.on, o.id);
+      else m.rotation.y = o.id;
       m.scale.set(grow * (1 - bounce * 0.4), grow * (1 + bounce + 0.025 * Math.sin(t * 3 + o.id)), grow * (1 - bounce * 0.4));
     });
 
@@ -602,7 +606,9 @@ export class Effects {
     }, (m, l) => {
       const p = poseOf(l);
       m.position.set(p.x, p.y + 0.15, p.z);
-      m.rotation.set(l.dive ? 0.9 : 0, l.a, 0, 'YXZ');
+      const on = l.lu >= 0 ? this.onLoop(p) : null;
+      if (on) this.stick(m, on);
+      else m.rotation.set(l.dive ? 0.9 : 0, l.a, 0, 'YXZ');
       if (Math.random() < 0.7) this.sparks.add(p.x, p.y + 0.1, p.z, { size: 0.16, life: 0.3, color: LASER_COLOR[l.type], vy: Math.random() });
     });
 
@@ -683,6 +689,18 @@ export class Effects {
 
     this.smoke.update(dt);
     this.sparks.update(dt);
+  }
+
+  /** Il piano dell'anello sotto a un punto, se quel punto ci sta sopra. */
+  onLoop(o) {
+    const q = this.loop?.find(o.x, o.y ?? 0, o.z, 1.6);
+    return q && q.u > 0.5 && q.u < this.loop.len - 0.5 ? this.loop.at(q.u) : null;
+  }
+
+  /** Appoggia una mesh sull'anello, girata di `yaw`. */
+  stick(m, { t, n, r }, yaw = 0) {
+    M.makeBasis(V.set(-r[0], -r[1], -r[2]), S.set(...n), C3.set(...t));
+    m.quaternion.setFromRotationMatrix(M).multiply(Q.setFromAxisAngle(UP, yaw));
   }
 
   /** Tiene allineate le mesh agli oggetti della simulazione, per id. */
