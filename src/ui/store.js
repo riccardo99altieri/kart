@@ -20,11 +20,17 @@ const write = (key, value) => {
 };
 
 export const store = {
+  /** Solo pilota e kart restano memorizzati: i punti assetto ripartono sempre da zero. */
   get current() {
     const raw = read('current', null);
-    return raw ? sanitizeBuild(raw) : { ...DEFAULT_BUILD };
+    if (!raw) return { ...DEFAULT_BUILD };
+    const { driver, kart } = sanitizeBuild(raw);
+    return { ...DEFAULT_BUILD, driver, kart };
   },
-  set current(b) { write('current', b); },
+  set current(b) {
+    const { driver, kart } = sanitizeBuild(b);
+    write('current', { driver, kart });
+  },
 
   /** Gli assetti salvati: solo i 20 punti, valgono con qualunque pilota e kart. */
   get builds() {

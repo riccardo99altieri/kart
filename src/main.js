@@ -126,8 +126,9 @@ function repaintKart(color) {
   showroom.focus(wantClose);
   if (document.body.dataset.screen === 'garage') garage.goTo(garage.step); // anche le schede cambiano colore
 }
-/** `step`: da quale scelta si parte. Dopo una gara si torna direttamente all'assetto. */
+/** `step`: da quale scelta si parte. Ogni ingresso nel garage azzera i punti dell'assetto. */
 function openGarage(step = 'driver') {
+  garage.resetPoints();
   openScreen('garage');
   garage.goTo(step);
 }
