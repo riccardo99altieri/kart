@@ -314,16 +314,13 @@ export class Garage {
     const totals = totalStats(this.build);
 
     // riepilogo compatto di personaggio + kart sulla sinistra mentre si assegnano i punti
-    const negCount = STAT_KEYS.filter((k) => totals[k] < 0).length;
     const who = $('#setup-who');
     const modHtml = modTags(mods, SHORT);
     who.innerHTML = `<div class="who-names"><strong></strong><span>+</span><strong></strong></div>
-      <div class="who-mods">${modHtml || '<em class="neutral">Nessun bonus o malus</em>'}</div>
-      ${negCount ? `<div class="who-alert">⚠ ${negCount === 1 ? '1 statistica è sotto zero' : `${negCount} statistiche sono sotto zero`}</div>` : ''}`;
+      <div class="who-mods">${modHtml || '<em class="neutral">Nessun bonus o malus</em>'}</div>`;
     const names = who.querySelectorAll('strong');
     names[0].textContent = driver.name;
     names[1].textContent = kart.name;
-    who.classList.toggle('has-neg', negCount > 0);
 
     for (const k of STAT_KEYS) {
       const v = this.build[k];
@@ -360,7 +357,7 @@ export class Garage {
 
       const srcEl = row.querySelector('.stat-name .stat-src');
       if (isNeg) {
-        srcEl.textContent = `⚠ Sotto zero (${sources.join(', ')})`;
+        srcEl.textContent = `Sotto zero · ${sources.join(', ')}`;
         srcEl.className = 'stat-src neg';
       } else if (mod < 0) {
         srcEl.textContent = `${sources.join(', ')}`;
