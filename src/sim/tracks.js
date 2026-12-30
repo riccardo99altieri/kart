@@ -1171,8 +1171,14 @@ export const COSMO = {
     { x: 240, z: -10, y: 29.1 },      // #13
     { x: 115, z: -45, y: 32 },        // #14
     { x: 80, z: 65, y: 41 },          // #15
-    { x: -35, z: 130, y: 84.5 },      // #16 la cima
-    { x: -40.5, z: 119, y: 79 },      // (la strada comincia subito a cadere: discesa costante, senza muro in mezzo)
+    // #16, la cima: una curva tonda di raggio 28 m, che si apre in fuori e si fa quasi tutta salendo;
+    // la discesa comincia solo quando il muso è già dritto, così si vede dove si va
+    { x: 9, z: 146.5, y: 73 },
+    { x: -4.8, z: 155, y: 79 },
+    { x: -21.6, z: 154.3, y: 83 },
+    { x: -34.9, z: 144.1, y: 84.5 },
+    { x: -40, z: 128, y: 83.5 },
+    { x: -40.2, z: 117, y: 79 },      // (la strada comincia subito a cadere: discesa costante, senza muro in mezzo)
     { x: -40, z: 45, y: 16.5 },       // #17 in fondo alla discesa
     { x: -70, z: 15, y: 8 },          // #18
     { x: -81.6, z: -1, y: 0 },        // #19
@@ -1228,7 +1234,7 @@ export const COSMO = {
     { at: { x: -100.17, z: -115.05 }, lats: [-5, 0, 5], moving: true, moveAmp: 2.6 }, // IB1
     { x: 64.1, z: -169.6, y: 21.8, aerial: true },                                    // IB2: solo saltando da J1
     { at: { x: 126, z: -148.8 }, lats: [-7, -3.5, 0, 3.5, 7] },                       // IB3
-    { at: { x: 4.9, z: 119.8 }, lats: [-7, -3.5, 0, 3.5, 7] },                        // IB4
+    { at: { x: 27, z: 126 }, lats: [-7, -3.5, 0, 3.5, 7] },                          // IB4
     { at: { x: -156.1, z: 63.6 }, lats: [-6, -2, 2, 6] },                             // IB5
   ],
 };

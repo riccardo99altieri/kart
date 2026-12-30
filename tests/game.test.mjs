@@ -2357,6 +2357,14 @@ test('Nello Spazio: nel buco si casca, con la rampa lo si salta, di fianco si pa
   }
 });
 
+test('Nello Spazio: la curva in cima è larga, il bordo interno non si ripiega', () => {
+  const top = cosmo.pts.reduce((b, p, i) => (p.y > cosmo.pts[b].y ? i : b), 0) * cosmo.ds;
+  for (let s = top - 60; s < top + 40; s += 2) {
+    const r = 1 / Math.abs(cosmo.at(s).k);
+    assert.ok(r > 2 * cosmo.road, `raggio di ${r.toFixed(1)} m a s=${s.toFixed(0)}`);
+  }
+});
+
 test('Nello Spazio: le sponde ci sono solo dove si vedono, altrove si cade', () => {
   const railed = (s, side) => cosmo.barriers.some((b) => b.side === side && Math.abs(cosmo.wrapS(s - b.s + 20) - 20) < 12);
   const solid = (s, side) => cosmo.barriers.some((b) => b.side === side && cosmo.wrapS(s - b.s) < 3);
